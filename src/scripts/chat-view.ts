@@ -87,6 +87,14 @@ function renderDesigns(): void {
       rename.setAttribute('aria-label', `Rename design "${design.title}"`);
       rename.addEventListener('click', () => void renameDesign(design));
 
+      const duplicate = document.createElement('button');
+      duplicate.type = 'button';
+      duplicate.className = 'design-action';
+      duplicate.textContent = '⧉';
+      duplicate.title = 'Duplicate';
+      duplicate.setAttribute('aria-label', `Duplicate design "${design.title}"`);
+      duplicate.addEventListener('click', () => void duplicateDesign(design));
+
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'design-action';
@@ -95,7 +103,7 @@ function renderDesigns(): void {
       remove.setAttribute('aria-label', `Delete design "${design.title}"`);
       remove.addEventListener('click', () => void removeDesign(design));
 
-      item.append(open, rename, remove);
+      item.append(open, rename, duplicate, remove);
       return item;
     }),
   );
@@ -249,6 +257,15 @@ async function renameDesign(design: DesignInfo): Promise<void> {
   const title = window.prompt('Design title:', design.title);
   if (title === null) return;
   await postDesign({ action: 'rename', id: design.id, title });
+}
+
+/** Copy a design (canvas + design system); the copy opens right away with an empty conversation. */
+async function duplicateDesign(design: DesignInfo): Promise<void> {
+  if (abort) return;
+  if (await postDesign({ action: 'duplicate', id: design.id })) {
+    showTab('chat');
+    input.focus();
+  }
 }
 
 async function removeDesign(design: DesignInfo): Promise<void> {

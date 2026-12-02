@@ -6,9 +6,10 @@
  *   { action: "new", designSystem }   new design (a design system is required), active right away
  *   { action: "switch", id }          switch designs; its canvas is loaded too
  *   { action: "rename", id, title }   rename
+ *   { action: "duplicate", id }       copy the design (canvas + design system); the copy becomes active
  * DELETE /api/designs?id=...   -> delete the design along with its canvas
  *
- * Creating, switching, and deleting designs is rejected (409) while the agent is still working.
+ * Creating, duplicating, switching, and deleting designs is rejected (409) while the agent is still working.
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
@@ -18,6 +19,7 @@ import {
   DESIGN_ID_RE,
   createDesign,
   deleteDesign,
+  duplicateDesign,
   getDesigns,
   isChatRunning,
   renameDesign,
@@ -31,6 +33,7 @@ const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('new'), designSystem: designSystemSchema }),
   z.object({ action: z.literal('switch'), id: designId }),
   z.object({ action: z.literal('rename'), id: designId, title: z.string().max(200) }),
+  z.object({ action: z.literal('duplicate'), id: designId }),
 ]);
 
 const busy = () => json({ error: 'The agent is still working. Wait for it to finish or press Stop first.' }, 409);
@@ -49,7 +52,7 @@ export const POST: APIRoute = async ({ request }) => {
   }
   if (isChatRunning()) return busy();
   if (body.action === 'new') return json(await createDesign(body.designSystem));
-  const store = await switchDesign(body.id);
+  const store = body.action === 'duplicate' ? await duplicateDesign(body.id) : await switchDesign(body.id);
   return store ? json(store) : notFound();
 };
 

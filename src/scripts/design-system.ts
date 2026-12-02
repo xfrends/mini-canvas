@@ -6,12 +6,16 @@
  * - the design system button in the top bar: view/change the active design's
  *
  * Three steps:
- * 1. Source : choose Website or .md file
+ * 1. Source : choose Website, .md file, or a file exported from another design
  * 2. Import : website -> the server guesses colors & font from that site's CSS;
- *             .md file -> its content becomes the style notes, #hex colors in it are used too
+ *             .md file -> its content becomes the style notes, #hex colors in it are used too;
+ *             exported file -> the design system is taken over as is
  * 3. Review : the import result is checked/adjusted, then saved. "Re-import" goes back to step 1.
  *
  * A design that already has a design system opens straight at step 3.
+ *
+ * "Export" in the Review step downloads what is in the form as a .json file; that is the file
+ * the "Exported file" source reads, so a design system can be carried over to a new design.
  */
 import { getState, onCanvasChange, postAction, type DesignSystem } from './canvas-view.ts';
 
@@ -46,6 +50,8 @@ const stepPanes = [...dialog.querySelectorAll<HTMLElement>('[data-ds-step]')];
 const webPane = document.querySelector<HTMLElement>('#ds-web')!;
 const mdPane = document.querySelector<HTMLElement>('#ds-md')!;
 const originLabel = document.querySelector<HTMLElement>('#ds-origin')!;
+const fileLabel = document.querySelector<HTMLElement>('#ds-file-label')!;
+const exportBtn = document.querySelector<HTMLButtonElement>('#ds-export')!;
 const reimportBtn = document.querySelector<HTMLButtonElement>('#ds-reimport')!;
 const backBtn = document.querySelector<HTMLButtonElement>('#ds-back')!;
 
@@ -56,6 +62,14 @@ let source = 'form';
 /** The step on screen, and whether the Review step already has content to go back to. */
 let step: 1 | 2 | 3 = 1;
 let hasResult = false;
+
+type SourceKind = 'web' | 'md' | 'json';
+/** The file source chosen in step 1: decides what the file picker accepts and how the file is read. */
+let fileKind: 'md' | 'json' = 'md';
+const FILE_SOURCES = {
+  md: { label: 'Choose an .md file', accept: '.md,.markdown,.txt,text/markdown,text/plain' },
+  json: { label: 'Choose an exported .json file', accept: '.json,application/json' },
+};
 
 function goTo(next: 1 | 2 | 3): void {
   step = next;
@@ -76,9 +90,14 @@ function goTo(next: 1 | 2 | 3): void {
 }
 
 /** Step 2 for the source chosen in step 1. */
-function pickSource(kind: 'web' | 'md'): void {
+function pickSource(kind: SourceKind): void {
   webPane.hidden = kind !== 'web';
-  mdPane.hidden = kind !== 'md';
+  mdPane.hidden = kind === 'web';
+  if (kind !== 'web') {
+    fileKind = kind;
+    fileLabel.textContent = FILE_SOURCES[kind].label;
+    fileInput.accept = FILE_SOURCES[kind].accept;
+  }
   setStatus('');
   goTo(2);
   if (kind === 'web') urlInput.focus();
@@ -194,18 +213,73 @@ function parseMarkdown(markdown: string, fileName: string): Partial<DesignSystem
   };
 }
 
+// ---------- Export to / import from a .json file ----------
+
+/** Marks a file as a mini-canvas design system export. */
+const EXPORT_FORMAT = 'mini-canvas/design-system';
+
+function exportToFile(): void {
+  const designSystem = read();
+  const content = { format: EXPORT_FORMAT, version: 1, designSystem };
+  const slug = designSystem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'design-system';
+  const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2) + '\n'], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${slug}.design-system.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const isHexColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+
+/** Read an exported file. Throws an Error with a message for the user if it is not one. */
+function parseExport(text: string): Partial<DesignSystem> {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('This is not a JSON file.');
+  }
+  const file = (data ?? {}) as { format?: unknown; designSystem?: unknown };
+  const ds = file.designSystem as Partial<Record<keyof DesignSystem, unknown>> | null | undefined;
+  if (file.format !== EXPORT_FORMAT || !ds || typeof ds !== 'object') {
+    throw new Error('This file is not a design system exported from mini-canvas.');
+  }
+  const given = (ds.colors && typeof ds.colors === 'object' ? ds.colors : {}) as Record<string, unknown>;
+  if (!COLOR_KEYS.every((key) => isHexColor(given[key]))) {
+    throw new Error('The colors in this file are incomplete or invalid.');
+  }
+  return {
+    name: typeof ds.name === 'string' ? ds.name.trim().slice(0, 80) : '',
+    colors: Object.fromEntries(COLOR_KEYS.map((key) => [key, given[key]])) as DesignSystem['colors'],
+    fontFamily: ds.fontFamily === 'serif' || ds.fontFamily === 'mono' ? ds.fontFamily : 'sans',
+    notes: typeof ds.notes === 'string' ? ds.notes : '',
+    // The original source (a URL, a file name) is kept; a hand-filled one is credited to the file.
+    source: typeof ds.source === 'string' && ds.source.trim() && ds.source !== 'form' ? ds.source.trim().slice(0, 300) : '',
+  };
+}
+
 async function importFromFile(): Promise<void> {
   const file = fileInput.files?.[0];
   if (!file) return;
   try {
     const text = await file.text();
+    if (fileKind === 'json') {
+      const imported = parseExport(text);
+      fill({ ...imported, source: imported.source || file.name.slice(0, 300) });
+      goTo(3);
+      setStatus('');
+      return;
+    }
     fill(parseMarkdown(text, file.name));
     goTo(3);
     setStatus(
       text.length > MAX_NOTES ? `Style notes were truncated to ${MAX_NOTES.toLocaleString('en-US')} characters.` : '',
     );
-  } catch {
-    setStatus('The file could not be read.', 'error');
+  } catch (err) {
+    setStatus(fileKind === 'json' && err instanceof Error ? err.message : 'The file could not be read.', 'error');
   } finally {
     fileInput.value = '';
   }
@@ -267,8 +341,9 @@ export function initDesignSystem(): void {
   });
   fileInput.addEventListener('change', () => void importFromFile());
   for (const button of dialog.querySelectorAll<HTMLButtonElement>('.ds-source')) {
-    button.addEventListener('click', () => pickSource(button.dataset.source as 'web' | 'md'));
+    button.addEventListener('click', () => pickSource(button.dataset.source as SourceKind));
   }
+  exportBtn.addEventListener('click', exportToFile);
   reimportBtn.addEventListener('click', () => {
     setStatus('');
     goTo(1);

@@ -843,6 +843,11 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <strong>.md file</strong>
               <span class="muted">A style guide in a Markdown file</span>
             </button>
+            <button type="button" class="ds-source" data-source="json">
+              <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"></rect><circle cx="9" cy="10" r="1.6"></circle><circle cx="15" cy="10" r="1.6"></circle><path d="M8 15h8"></path></svg>
+              <strong>Exported file</strong>
+              <span class="muted">A design system exported from another design</span>
+            </button>
           </div>
         </section>
 
@@ -857,7 +862,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           </div>
           <label id="ds-md" class="ds-drop">
             <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"></path></svg>
-            <strong>Choose an .md file</strong>
+            <strong id="ds-file-label">Choose an .md file</strong>
             <input id="ds-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" />
           </label>
         </section>
@@ -868,6 +873,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <section class="ds-step" data-ds-step="3" aria-label="Review" hidden>
         <div class="ds-origin">
           <span id="ds-origin" class="muted"></span>
+          <button id="ds-export" type="button" class="btn" title="Download this design system as a file, to import into another design">Export</button>
           <button id="ds-reimport" type="button" class="btn">Import again</button>
         </div>
         <label class="ds-field">
