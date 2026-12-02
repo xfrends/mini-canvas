@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Canvas: design by chatting with your own AI agent</title>
+<meta name="description" content="Mini Canvas is an open source local web app: a chat panel on the left, a canvas on the right. You type a request, your AI agent CLI designs the slides.">
+<link rel="canonical" href="https://mini-canvas.frendi.web.id/en/">
+<link rel="alternate" hreflang="id" href="https://mini-canvas.frendi.web.id/">
+<link rel="alternate" hreflang="en" href="https://mini-canvas.frendi.web.id/en/">
+<link rel="alternate" hreflang="x-default" href="https://mini-canvas.frendi.web.id/">
+<meta property="og:title" content="Mini Canvas">
+<meta property="og:description" content="Type a request. Your AI agent designs the slides. Open source, runs on your own computer.">
+<meta property="og:image" content="https://mini-canvas.frendi.web.id/screenshots/ui-chat.png">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_US">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="mark" aria-hidden="true"></span>Mini Canvas</a>
+    <nav>
+      <a href="#results">Results</a>
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#start">Quick start</a>
+      <span class="lang" role="group" aria-label="Choose language"><a class="lang-link" href="../" lang="id" hreflang="id">ID</a><span aria-current="true">EN</span></span>
+      <a class="btn" href="https://github.com/xfrends/mini-canvas">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero wrap">
+    <span class="eyebrow">Open source · runs on your computer</span>
+    <h1>Type a request.<br>Your AI agent designs the slides.</h1>
+    <p class="lead">Mini Canvas is a local web app with a chat panel on the left and a canvas on the right. The agent CLI you already use builds the design, and everything it makes stays editable.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/xfrends/mini-canvas">Get the code on GitHub</a>
+      <a class="btn ghost" href="#start">Quick start</a>
+    </div>
+    <img class="shot" src="../screenshots/ui-chat.png" width="2160" height="1350" alt="Mini Canvas editor: a chat conversation with the agent on the left, an Instagram carousel slide on the canvas, and the Layers panel on the right">
+  </div>
+
+  <section id="results" class="soft">
+    <div class="wrap">
+      <h2>Made by the agent from a chat prompt</h2>
+      <p class="sub">Both designs below came out of a chat with the agent and were exported as PNG. The slide text is in Indonesian, the language the prompt was written in.</p>
+
+      <div class="strip-title">Slide deck <span>7 slides · 1200 × 675</span></div>
+      <div class="strip" tabindex="0" aria-label="Slide deck, 7 slides">
+        <img src="../slides/deck-1.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 1: cover">
+        <img src="../slides/deck-2.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 2: the problem">
+        <img src="../slides/deck-3.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 3: flow diagram from chat to canvas">
+        <img src="../slides/deck-4.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 4: features and elements">
+        <img src="../slides/deck-5.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 5: canvas sizes and export">
+        <img src="../slides/deck-6.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 6: API for integrations">
+        <img src="../slides/deck-7.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 7: closing call to action">
+      </div>
+
+      <div class="strip-title">Instagram feed carousel <span>6 slides · 1080 × 1440</span></div>
+      <div class="strip tall" tabindex="0" aria-label="Instagram feed carousel, 6 slides">
+        <img src="../slides/feed-1.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 1: cover">
+        <img src="../slides/feed-2.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 2: the problem">
+        <img src="../slides/feed-3.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 3: the solution">
+        <img src="../slides/feed-4.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 4: three things you can make">
+        <img src="../slides/feed-5.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 5: edit by hand and export">
+        <img src="../slides/feed-6.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 6: closing call to action">
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <p class="sub">No new AI account and no cloud service: Mini Canvas hands your chat to an agent CLI that is already installed and signed in on your machine.</p>
+      <ol class="steps">
+        <li><h3>You chat</h3><p>Describe the slide, poster, or carousel you want in the chat panel, in your own language.</p></li>
+        <li><h3>The agent designs</h3><p>Claude Code, Codex, or Antigravity edits the canvas through a small MCP server in the repo, and checks each slide before moving on.</p></li>
+        <li><h3>You refine and export</h3><p>Adjust anything by hand, then download PNGs or share the result with a link.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="features" class="soft">
+    <div class="wrap">
+      <h2>What you get</h2>
+      <p class="sub">A small editor with enough tools to finish the job yourself when the agent gets it almost right.</p>
+      <div class="grid">
+        <div><h3>Three canvas sizes</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, and IG Reels 1080 × 1920. One slide is a single image; several make a carousel.</p></div>
+        <div><h3>Real elements, not a flat image</h3><p>Text, shapes, lines and arrows, tables, charts, flowcharts, network diagrams, icons, and images, each one selectable.</p></div>
+        <div><h3>Editable by hand</h3><p>Select any element and change it in the toolbar or in the Properties and Layers panel.</p></div>
+        <div><h3>A design system per design</h3><p>Colors, font, and style notes the agent follows. It can be picked up automatically from a website.</p></div>
+        <div><h3>Export and share</h3><p>Download one slide as PNG, all slides as a ZIP, or share the design with a link.</p></div>
+        <div><h3>An API for other apps</h3><p><code>/api/v1</code> lets tools such as n8n create designs, send chat, and download the results.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tour">
+    <div class="wrap">
+      <h2>A look around the editor</h2>
+      <p class="sub">The left menu switches between Chat, Elements, Text, and Designs. The canvas sits in the middle with its slide strip below.</p>
+      <div class="tour">
+        <figure><img src="../screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Elements panel with uploads and shapes, a flowchart node selected on the canvas"><figcaption><b>Elements.</b> Uploads, shapes, lines, and flowchart or network items to add by hand.</figcaption></figure>
+        <figure><img src="../screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Text panel with heading presets, a slide title selected on the canvas"><figcaption><b>Text.</b> Heading and body presets, with font, size, and style in the toolbar.</figcaption></figure>
+        <figure><img src="../screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Designs panel listing two saved designs"><figcaption><b>Designs.</b> Each design keeps its own canvas, slides, and design system.</figcaption></figure>
+        <figure><img src="../screenshots/ui-chat.png" width="2160" height="1350" loading="lazy" alt="Chat panel with a conversation next to the canvas"><figcaption><b>Chat.</b> Ask for a change and the agent replies with what it did.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="start" class="soft">
+    <div class="wrap">
+      <h2>Quick start</h2>
+      <p class="sub">The app listens on <code>127.0.0.1</code> only, and your designs are stored in the project's <code>data/</code> folder.</p>
+<pre><span class="c"># get the code</span>
+git clone https://github.com/xfrends/mini-canvas.git
+cd mini-canvas
+
+<span class="c"># install and run</span>
+npm install
+npm run dev        <span class="c"># open http://127.0.0.1:4321</span></pre>
+      <p class="need">You need Node.js 22 or newer and the Claude Code CLI installed and signed in. Codex and Antigravity can be used as the agent too. The <a href="https://github.com/xfrends/mini-canvas#readme">README</a> covers production mode, sign-in, and the API.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Mini Canvas by <a href="https://frendi.web.id">Frendi Triarista</a></span>
+    <span>Open source under the <a href="https://github.com/xfrends/mini-canvas/blob/main/LICENSE">Apache License 2.0</a>. Forks must keep the credit in <a href="https://github.com/xfrends/mini-canvas/blob/main/NOTICE">NOTICE</a>.</span>
+  </div>
+</footer>
+
+</body>
+</html>
