@@ -4,6 +4,37 @@ A local web app: a chat panel on the left, a canvas on the right. Chat is forwar
 **Claude Code CLI** (`claude`) that is already installed and signed in on this laptop, and
 the agent edits the canvas through a small MCP server in this repo.
 
+## Results
+
+Both designs below were made by the agent from a chat prompt and exported as PNG.
+
+A 7-slide deck (1200 × 675):
+
+![7-slide deck made by the agent](docs/screenshots/result-slide.png)
+
+A 6-slide Instagram feed carousel (1080 × 1440):
+
+![6-slide feed carousel made by the agent](docs/screenshots/result-feed.png)
+
+## Screenshots
+
+**Chat.** Ask the agent to build or change the design; its replies stay in the panel next to the canvas.
+
+![Chat panel with a conversation next to the canvas](docs/screenshots/ui-chat.png)
+
+**Elements.** Uploads, shapes, lines, flowchart and network items to add by hand; the selected
+element can be edited in the toolbar and in the Properties + Layers panel.
+
+![Elements panel with a flowchart node selected](docs/screenshots/ui-elements.png)
+
+**Text.** Heading and body presets, with font, size and style controls in the toolbar.
+
+![Text panel with a title selected](docs/screenshots/ui-text.png)
+
+**Designs.** Every design is kept with its own canvas, slides and design system.
+
+![Designs panel listing saved designs](docs/screenshots/ui-designs.png)
+
 ## Prerequisites
 
 - Node.js 22 or newer
