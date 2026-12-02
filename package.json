@@ -2,6 +2,8 @@
   "name": "mini-canvas",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "author": "Frendi Triarista (https://frendi.web.id)",
   "type": "module",
   "description": "Mini canvas + chat agent lokal (Astro SSR + Claude Code CLI + MCP)",
   "scripts": {

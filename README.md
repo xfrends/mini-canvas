@@ -514,3 +514,16 @@ data/                   canvas.json, designs.json, canvases/, uploads/ (created 
 - Every chat message is one `claude -p` invocation and uses your Claude account's quota.
 - Optional variables: `CLAUDE_BIN` (path to the `claude` binary), `CANVAS_DATA_DIR` (location of the data folder),
   `PORT` (production mode port).
+
+## License
+
+Open source under the [Apache License 2.0](LICENSE) — free to use, modify, fork, and redistribute,
+including commercially.
+
+**Credit is required.** If you fork this project or rebuild it under a new name or branding, you must
+keep the attribution in [NOTICE](NOTICE) and show it in your version (a NOTICE file, the README/docs,
+or an "About"/credits screen), for example:
+
+> Based on Mini Canvas by Frendi Triarista (https://frendi.web.id)
+
+Copyright 2026 Frendi Triarista ([frendi.web.id](https://frendi.web.id)).
