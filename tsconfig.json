@@ -1,0 +1,5 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "src/**/*", "mcp-server/**/*"],
+  "exclude": ["dist", "node_modules"]
+}

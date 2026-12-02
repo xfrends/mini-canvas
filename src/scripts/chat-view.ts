@@ -1,0 +1,799 @@
+/**
+ * Browser side of chat and designs.
+ *
+ * A design = one canvas + one conversation. The active design is stored on the server;
+ * switching designs switches the canvas too. Chat messages always go to the
+ * active design (POST /api/chat) and the reply is read as SSE.
+ */
+import { refreshCanvas } from './canvas-view.ts';
+import { askDesignSystem } from './design-system.ts';
+
+interface DesignInfo {
+  id: string;
+  title: string;
+  updatedAt: string;
+  /** This design's agent CLI, and its conversation id in that CLI (null = never chatted). */
+  agent: string;
+  model: string | null;
+  claudeSessionId: string | null;
+}
+interface AgentInfo {
+  id: string;
+  label: string;
+  command: string;
+  available: boolean;
+  /** Models that CLI offers (empty if the list could not be fetched). */
+  models: { id: string; label: string }[];
+}
+interface DesignStore {
+  activeId: string;
+  designs: DesignInfo[];
+}
+
+const HISTORY_PREFIX = 'mini-canvas:chat:';
+const TOOL_PREFIX = 'mcp__canvas__';
+
+const messages = document.querySelector<HTMLElement>('#messages')!;
+const form = document.querySelector<HTMLFormElement>('#composer')!;
+const input = document.querySelector<HTMLTextAreaElement>('#input')!;
+const agentSelect = document.querySelector<HTMLSelectElement>('#agent')!;
+const modelSelect = document.querySelector<HTMLSelectElement>('#model')!;
+const agentBtnLabel = document.querySelector<HTMLElement>('#agent-btn-label')!;
+const sendBtn = document.querySelector<HTMLButtonElement>('#send')!;
+const stopBtn = document.querySelector<HTMLButtonElement>('#stop')!;
+const newDesignBtn = document.querySelector<HTMLButtonElement>('#new-design')!;
+const designList = document.querySelector<HTMLUListElement>('#design-list')!;
+const topbarTitle = document.querySelector<HTMLElement>('#topbar-title')!;
+const topbarDesign = document.querySelector<HTMLButtonElement>('#topbar-design')!;
+
+let activeId: string | null = null;
+let designs: DesignInfo[] = [];
+let abort: AbortController | null = null;
+
+// ---------- Designs ----------
+
+const showTab = (tab: string) => document.dispatchEvent(new CustomEvent('mini-canvas:show-tab', { detail: tab }));
+
+const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+
+/** Redraw the design list and the active design's title in the top bar. */
+function renderDesigns(): void {
+  topbarTitle.textContent = designs.find((s) => s.id === activeId)?.title ?? '';
+
+  designList.replaceChildren(
+    ...designs.map((design) => {
+      const current = design.id === activeId;
+      const item = document.createElement('li');
+      item.className = 'design-item' + (current ? ' current' : '');
+
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'design-open';
+      if (current) open.setAttribute('aria-current', 'true');
+      const title = document.createElement('span');
+      title.className = 'design-title';
+      title.textContent = design.title; // textContent: the title comes from a user message
+      const date = document.createElement('span');
+      date.className = 'design-date';
+      date.textContent = dateFormat.format(new Date(design.updatedAt));
+      open.append(title, date);
+      open.addEventListener('click', () => void switchDesign(design.id));
+
+      const rename = document.createElement('button');
+      rename.type = 'button';
+      rename.className = 'design-action';
+      rename.textContent = '✎';
+      rename.title = 'Rename';
+      rename.setAttribute('aria-label', `Rename design "${design.title}"`);
+      rename.addEventListener('click', () => void renameDesign(design));
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'design-action';
+      remove.textContent = '×';
+      remove.title = 'Delete design';
+      remove.setAttribute('aria-label', `Delete design "${design.title}"`);
+      remove.addEventListener('click', () => void removeDesign(design));
+
+      item.append(open, rename, remove);
+      return item;
+    }),
+  );
+}
+
+// ---------- Agent picker ----------
+
+const AGENT_PREF_KEY = 'mini-canvas:agent';
+let agents: AgentInfo[] = [];
+/** The user's manual pick for the design on screen (cleared when switching designs). */
+let pickedAgent: string | null = null;
+let pickedModel: string | null = null; // '' = the CLI's default model
+const modelPrefKey = (agent: string) => `mini-canvas:model:${agent}`;
+
+/**
+ * Fill the model options for the selected agent. The value is resolved in the same order
+ * as the agent: manual pick, the design's model (if the agent matches and it has chatted),
+ * then the model last used for that agent in this browser.
+ */
+function syncModel(): void {
+  const agent = agents.find((a) => a.id === agentSelect.value);
+  const models = agent?.models ?? [];
+  modelSelect.replaceChildren(new Option('Default model', ''), ...models.map((m) => new Option(m.label, m.id)));
+  const active = designs.find((s) => s.id === activeId);
+  let preferred: string | null = null;
+  try {
+    preferred = localStorage.getItem(modelPrefKey(agentSelect.value));
+  } catch {
+    /* ignore */
+  }
+  const fromDesign = active?.claudeSessionId && active.agent === agentSelect.value ? (active.model ?? '') : null;
+  const known = (id: string | null) => id === '' || models.some((m) => m.id === id);
+  modelSelect.value = [pickedModel, fromDesign, preferred].find((id) => id !== null && known(id)) ?? '';
+  modelSelect.disabled = agentSelect.disabled;
+  showAgentLabel();
+}
+
+/** Summary of the picks in the panel header pill, e.g. "Codex CLI · GPT-6 Sol". */
+function showAgentLabel(): void {
+  const agent = agentSelect.selectedOptions[0]?.textContent ?? 'Choose agent';
+  const model = modelSelect.value ? modelSelect.selectedOptions[0]?.textContent : null;
+  agentBtnLabel.textContent = model ? `${agent} · ${model}` : agent;
+}
+
+const agentLabel = (id: string) => agents.find((a) => a.id === id)?.label ?? id;
+
+/** Fill the agent options; ones not installed on this computer cannot be picked. */
+async function loadAgents(): Promise<void> {
+  try {
+    agents = (await (await fetch('/api/agents', { cache: 'no-store' })).json()) as AgentInfo[];
+  } catch {
+    agents = [];
+  }
+  agentSelect.replaceChildren(
+    ...agents.map((agent) => {
+      const option = new Option(agent.available ? agent.label : `${agent.label} (not installed)`, agent.id);
+      option.disabled = !agent.available;
+      return option;
+    }),
+  );
+  syncAgent();
+}
+
+/**
+ * Decide which agent shows as selected: manual pick, then the agent of a design that
+ * already has a conversation, then the agent last used in this browser.
+ */
+function syncAgent(): void {
+  const active = designs.find((s) => s.id === activeId);
+  const usable = (id: string | null | undefined) => agents.some((a) => a.id === id && a.available);
+  let preferred: string | null = null;
+  try {
+    preferred = localStorage.getItem(AGENT_PREF_KEY);
+  } catch {
+    /* ignore */
+  }
+  const order = [pickedAgent, active?.claudeSessionId ? active.agent : null, preferred, active?.agent];
+  const choice = order.find(usable) ?? agents.find((a) => a.available)?.id;
+  if (choice) agentSelect.value = choice;
+  const none = !choice;
+  agentSelect.disabled = none || Boolean(abort);
+  sendBtn.disabled = none;
+  sendBtn.title = none ? 'No agent CLI is installed (claude, codex, or agy)' : 'Send';
+  syncModel();
+}
+
+/**
+ * Apply the design list from the server. If the active design changed, the canvas
+ * and the chat history on screen are replaced too.
+ */
+async function applyStore(store: DesignStore): Promise<void> {
+  const changed = store.activeId !== activeId;
+  designs = store.designs;
+  activeId = store.activeId;
+  if (changed) pickedAgent = pickedModel = null;
+  renderDesigns();
+  syncAgent();
+  if (changed) {
+    restoreHistory();
+    await refreshCanvas(); // the working canvas on the server already belongs to the new design
+  }
+}
+
+/** Call the designs API; shows the server's error message if rejected. */
+async function designRequest(init?: RequestInit, query = ''): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/designs${query}`, { cache: 'no-store', ...init });
+    const body = await res.json();
+    if (!res.ok) {
+      window.alert(body.error ?? 'Design action failed.');
+      return false;
+    }
+    await applyStore(body as DesignStore);
+    return true;
+  } catch {
+    window.alert('Could not reach the server.');
+    return false;
+  }
+}
+
+const postDesign = (body: Record<string, unknown>) =>
+  designRequest({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+/** Switch designs: its canvas and conversation are loaded too. */
+async function switchDesign(id: string): Promise<void> {
+  if (abort) return; // do not switch while the agent is still answering
+  if (id !== activeId) await postDesign({ action: 'switch', id });
+  showTab('chat');
+  input.focus();
+}
+
+/**
+ * New design = new canvas + new conversation. The design system must be filled in first;
+ * if the dialog is canceled, no design is created.
+ */
+async function newDesign(): Promise<void> {
+  if (abort) return;
+  const designSystem = await askDesignSystem({ title: 'New design: design system', submit: 'Create design' });
+  if (!designSystem) return;
+  if (await postDesign({ action: 'new', designSystem })) {
+    showTab('chat');
+    input.focus();
+  }
+}
+
+async function renameDesign(design: DesignInfo): Promise<void> {
+  const title = window.prompt('Design title:', design.title);
+  if (title === null) return;
+  await postDesign({ action: 'rename', id: design.id, title });
+}
+
+async function removeDesign(design: DesignInfo): Promise<void> {
+  if (abort) return;
+  if (!window.confirm(`Delete design "${design.title}" and its canvas? This cannot be undone.`)) return;
+  if (await designRequest({ method: 'DELETE' }, `?id=${encodeURIComponent(design.id)}`)) forgetHistory(design.id);
+}
+
+// ---------- Message display ----------
+
+type MessageKind = 'user' | 'assistant' | 'toolcall' | 'toolfail' | 'note' | 'error';
+
+/** The readable reason from a failed tool result (a string or a list of { text } blocks), on one line. */
+function failureText(value: unknown): string {
+  const text =
+    typeof value === 'string'
+      ? value
+      : Array.isArray(value)
+        ? value.map((block) => (typeof block === 'string' ? block : (block?.text ?? ''))).join(' ')
+        : '';
+  const oneLine = text.replace(/\s+/g, ' ').trim();
+  return oneLine.length > 400 ? oneLine.slice(0, 399) + '…' : oneLine;
+}
+
+// Note: the tool chip class is deliberately "toolcall", not "tool" — ".tool" is used by toolbar buttons.
+function addMessage(kind: MessageKind, text: string): HTMLElement {
+  const node = document.createElement('div');
+  node.className = `msg ${kind}`;
+  node.textContent = text; // always textContent: agent output is not rendered as HTML
+  messages.append(node);
+  messages.scrollTop = messages.scrollHeight;
+  return node;
+}
+
+// ---------- Per-design chat display history ----------
+//
+// What the agent "remembers" of the conversation is managed by the claude CLI. Stored here is
+// only what shows in the panel, so the chat is not empty when returning to a design.
+// It lives in the browser (localStorage), so it does not carry over to another browser.
+
+const HISTORY_LIMIT = 200;
+
+// ---------- Attachments ----------
+
+/** An attachment on a message: an image (already uploaded to the server) or a text file (its content goes in the message). */
+type Attachment =
+  | { kind: 'image'; name: string; src: string; width: number; height: number }
+  | { kind: 'text'; name: string; text: string };
+
+const MAX_ATTACHMENTS = 6;
+const MAX_TEXT_FILE_BYTES = 200 * 1024;
+/** Text file content is truncated so the message does not balloon. */
+const MAX_TEXT_CHARS = 12_000;
+const TEXT_FILE_RE = /\.(md|markdown|txt|csv|json)$/i;
+
+const attachBtn = document.querySelector<HTMLButtonElement>('#attach')!;
+const attachInput = document.querySelector<HTMLInputElement>('#attach-input')!;
+const attachList = document.querySelector<HTMLElement>('#attachments')!;
+const chatPane = document.querySelector<HTMLElement>('.pane.chat')!;
+
+let pending: Attachment[] = [];
+let uploading = 0;
+
+function renderAttachments(): void {
+  attachList.hidden = pending.length === 0 && uploading === 0;
+  attachList.replaceChildren(
+    ...pending.map((item) => {
+      const chip = document.createElement('div');
+      chip.className = 'attachment';
+      if (item.kind === 'image') {
+        const img = document.createElement('img');
+        img.src = item.src;
+        img.alt = item.name;
+        chip.append(img);
+      } else {
+        const label = document.createElement('span');
+        label.textContent = item.name;
+        chip.append(label);
+      }
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.title = 'Remove attachment';
+      remove.setAttribute('aria-label', `Remove attachment ${item.name}`);
+      remove.addEventListener('click', () => {
+        pending = pending.filter((other) => other !== item);
+        renderAttachments();
+      });
+      chip.append(remove);
+      return chip;
+    }),
+  );
+  if (uploading > 0) {
+    const busy = document.createElement('div');
+    busy.className = 'attachment busy';
+    const label = document.createElement('span');
+    label.textContent = 'Uploading…';
+    label.style.paddingRight = '8px';
+    busy.append(label);
+    attachList.append(busy);
+  }
+}
+
+function imageSize(src: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => reject(new Error('The image could not be read.'));
+    img.src = src;
+  });
+}
+
+async function readAttachment(file: File): Promise<Attachment> {
+  const name = file.name || 'pasted image';
+  if (file.type.startsWith('image/')) {
+    // Images are saved through the same upload path as the Elements tab (the server checks the type).
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers: { 'content-type': file.type || 'application/octet-stream' },
+      body: file,
+    });
+    const body = (await res.json().catch(() => ({}))) as { src?: string; error?: string };
+    if (!res.ok || !body.src) throw new Error(body.error ?? `Failed to upload ${name}.`);
+    return { kind: 'image', name, src: body.src, ...(await imageSize(body.src)) };
+  }
+  if (file.type.startsWith('text/') || file.type === 'application/json' || TEXT_FILE_RE.test(name)) {
+    if (file.size > MAX_TEXT_FILE_BYTES) throw new Error(`${name} is too large (maximum 200 KB for text files).`);
+    return { kind: 'text', name, text: (await file.text()).slice(0, MAX_TEXT_CHARS) };
+  }
+  throw new Error(`${name}: unsupported file type. Use an image (PNG, JPEG, GIF, WebP) or a text file (.md, .txt, .csv, .json).`);
+}
+
+/** Add files (from the button, paste, or drag) as attachments for the next message. */
+async function attachFiles(files: File[]): Promise<void> {
+  const errors: string[] = [];
+  for (const file of files) {
+    if (pending.length + uploading >= MAX_ATTACHMENTS) {
+      errors.push(`Maximum ${MAX_ATTACHMENTS} attachments per message.`);
+      break;
+    }
+    uploading += 1;
+    renderAttachments();
+    try {
+      pending.push(await readAttachment(file));
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    } finally {
+      uploading -= 1;
+      renderAttachments();
+    }
+  }
+  if (errors.length > 0) window.alert(errors.join('\n'));
+}
+
+/** Show attachments inside the user's message bubble. */
+function showFiles(bubble: HTMLElement, images: string[], files: string[]): void {
+  if (images.length + files.length === 0) return;
+  const box = document.createElement('div');
+  box.className = 'msg-files';
+  for (const src of images) {
+    // Shown small; a click opens the full size in a popup.
+    const thumb = document.createElement('button');
+    thumb.type = 'button';
+    thumb.className = 'msg-thumb';
+    thumb.title = 'View image';
+    thumb.dataset.src = src;
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = 'Attachment';
+    img.loading = 'lazy';
+    thumb.append(img);
+    box.append(thumb);
+  }
+  for (const name of files) {
+    const chip = document.createElement('span');
+    chip.textContent = name;
+    box.append(chip);
+  }
+  bubble.append(box);
+  bubble.dataset.images = JSON.stringify(images);
+  bubble.dataset.files = JSON.stringify(files);
+}
+const historyKey = (id: string) => `${HISTORY_PREFIX}${id}`;
+
+function saveHistory(): void {
+  if (!activeId) return;
+  const items = [...messages.querySelectorAll<HTMLElement>('.msg')].slice(-HISTORY_LIMIT).map((node) => ({
+    kind: node.className.replace(/^msg /, '').replace(' pending', ''),
+    // Message text only; attachments are stored separately so they can be shown again.
+    text: [...node.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.textContent).join(''),
+    images: JSON.parse(node.dataset.images ?? '[]') as string[],
+    files: JSON.parse(node.dataset.files ?? '[]') as string[],
+  }));
+  try {
+    localStorage.setItem(historyKey(activeId), JSON.stringify(items));
+  } catch {
+    /* storage full / unavailable -> history is not saved */
+  }
+}
+
+function restoreHistory(): void {
+  messages.replaceChildren();
+  if (!activeId) return;
+  try {
+    const items = JSON.parse(localStorage.getItem(historyKey(activeId)) ?? '[]') as {
+      kind: string;
+      text: string;
+      images?: string[];
+      files?: string[];
+    }[];
+    for (const item of items) {
+      const node = document.createElement('div');
+      node.className = `msg ${item.kind}`; // may contain "toolcall failed"
+      node.textContent = item.text;
+      // An attachment src is used only if it looks like a local upload (stored data may be corrupt).
+      const images = (item.images ?? []).filter((src) => /^\/api\/uploads\/[a-z0-9]+\.[a-z]+$/.test(String(src)));
+      showFiles(node, images, (item.files ?? []).map(String));
+      messages.append(node);
+    }
+  } catch {
+    /* corrupt data -> start from empty */
+  }
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function forgetHistory(id: string): void {
+  try {
+    localStorage.removeItem(historyKey(id));
+  } catch {
+    /* ignore */
+  }
+}
+
+function setBusy(busy: boolean): void {
+  sendBtn.hidden = busy;
+  stopBtn.hidden = !busy;
+  // Cannot switch/create designs while the agent is answering (the server rejects it too).
+  agentSelect.disabled = modelSelect.disabled = busy;
+  designList.inert = busy;
+  newDesignBtn.disabled = busy;
+}
+
+// ---------- Interpreter for stream-json events from Claude Code ----------
+
+/** Holds the display state for one answer turn. */
+function createTurnRenderer() {
+  let bubble: HTMLElement | null = null; // the assistant text bubble being filled
+  let sawPartial = false; // true if the CLI sends per-token deltas
+  /**
+   * Tool steps (get_canvas, add_element, ...) do not add a bubble per step:
+   * just one status line at the bottom of the chat whose content changes, then disappears
+   * when the agent starts writing its answer or the turn ends.
+   */
+  let status: HTMLElement | null = null;
+  const toolNames = new Map<string, string>(); // tool id -> display name
+  let failures = 0;
+
+  // The chip shows a spinner (CSS) while a tool runs; `failed` swaps it for the error style.
+  const setStatus = (text: string, failed = false) => {
+    if (!status) {
+      status = addMessage('toolcall', '');
+      status.classList.add('pending');
+    }
+    status.classList.toggle('failed', failed);
+    status.textContent = text;
+    messages.scrollTop = messages.scrollHeight;
+  };
+  const clearStatus = () => {
+    status?.remove();
+    status = null;
+  };
+  // A failed or rejected step stays in the chat with its reason, so the user can see what went wrong.
+  const failTool = (id: string, reason: unknown) => {
+    const name = toolNames.get(id);
+    if (!name) return;
+    toolNames.delete(id); // a tool is counted as failed only once
+    failures += 1;
+    clearStatus();
+    const why = failureText(reason);
+    addMessage('toolfail', why ? `${name} was rejected: ${why}` : `${name} was rejected.`);
+  };
+
+  const appendText = (text: string) => {
+    if (!text) return;
+    if (!bubble) {
+      clearStatus();
+      bubble = addMessage('assistant', '');
+    }
+    bubble.classList.add('pending');
+    bubble.append(text);
+    messages.scrollTop = messages.scrollHeight;
+  };
+  const endBubble = () => {
+    bubble?.classList.remove('pending');
+    bubble = null;
+  };
+  const addTool = (id: string, name: string) => {
+    endBubble();
+    // ToolSearch is just an internal CLI step for loading tools; no need to show it.
+    if (name === 'ToolSearch') return;
+    const label = name.replace(TOOL_PREFIX, '');
+    toolNames.set(id, label);
+    setStatus(label);
+  };
+
+  return {
+    handle(ev: any): void {
+      // Ignore events that belong to a sub-agent.
+      if (ev.parent_tool_use_id) return;
+
+      if (ev.type === 'stream_event') {
+        sawPartial = true;
+        const e = ev.event;
+        if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta') {
+          appendText(e.delta.text);
+        } else if (e?.type === 'content_block_start' && e.content_block?.type === 'tool_use') {
+          addTool(e.content_block.id, e.content_block.name);
+        } else if (e?.type === 'content_block_stop') {
+          endBubble();
+        }
+        return;
+      }
+
+      // Whole assistant message: used only if there are no deltas (fallback).
+      if (ev.type === 'assistant' && !sawPartial) {
+        for (const block of ev.message?.content ?? []) {
+          if (block.type === 'text') {
+            appendText(block.text);
+            endBubble();
+          } else if (block.type === 'tool_use') {
+            addTool(block.id, block.name);
+          }
+        }
+        return;
+      }
+
+      // Tool result: mark the failed chip, then refresh the canvas without waiting for polling.
+      if (ev.type === 'user') {
+        const content = ev.message?.content;
+        if (!Array.isArray(content)) return;
+        for (const block of content) {
+          if (block.type !== 'tool_result') continue;
+          if (block.is_error) failTool(block.tool_use_id, block.content);
+          void refreshCanvas();
+        }
+        return;
+      }
+
+      if (ev.type === 'result' && ev.is_error) {
+        addMessage('error', typeof ev.result === 'string' ? ev.result : 'The agent stopped with an error.');
+      }
+    },
+    /** Uniform events from the server for CLIs other than Claude Code (see lib/agents.ts). */
+    handleAgent(ev: any): void {
+      if (ev.kind === 'text') {
+        appendText(ev.text);
+        if (ev.final) endBubble();
+      } else if (ev.kind === 'tool') {
+        if (ev.state === 'start' || !toolNames.has(ev.id)) addTool(ev.id, ev.name);
+        if (ev.state === 'error') failTool(ev.id, ev.message);
+        if (ev.state !== 'start') void refreshCanvas();
+      } else if (ev.kind === 'error') {
+        addMessage('error', String(ev.message));
+      }
+    },
+    end(): void {
+      endBubble();
+      clearStatus();
+      if (failures > 0) addMessage('note', `${failures} ${failures === 1 ? 'step' : 'steps'} rejected.`);
+    },
+  };
+}
+
+// ---------- Send a message + read SSE ----------
+
+/** Split the SSE stream into (event, data) pairs. */
+async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: string; data: string }> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    let sep: number;
+    while ((sep = buffer.indexOf('\n\n')) !== -1) {
+      const block = buffer.slice(0, sep);
+      buffer = buffer.slice(sep + 2);
+      let event = 'message';
+      const data: string[] = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+      }
+      yield { event, data: data.join('\n') };
+    }
+  }
+}
+
+async function sendMessage(text: string, files: Attachment[]): Promise<void> {
+  const agent = agentSelect.value;
+  const model = modelSelect.value || null; // null = the CLI's default model
+  const active = designs.find((s) => s.id === activeId);
+  const images = files.filter((f) => f.kind === 'image');
+  const texts = files.filter((f) => f.kind === 'text');
+  showFiles(addMessage('user', text), images.map((f) => f.src), texts.map((f) => f.name));
+  // Text file content goes inside the message; images are sent as attachments the agent reads from their files.
+  const message =
+    text + texts.map((f) => `\n\n--- Attachment: ${f.name} ---\n${f.text}\n--- end of attachment ---`).join('');
+  const attachments = images.map(({ src, width, height }) => ({ src, width, height }));
+  // A conversation cannot be carried between CLIs: say that the new agent starts from scratch.
+  if (active?.claudeSessionId && active.agent !== agent) {
+    addMessage('note', `Switched to ${agentLabel(agent)}: the conversation starts fresh, the canvas stays.`);
+  }
+  setBusy(true);
+  abort = new AbortController();
+  const turn = createTurnRenderer();
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message, agent, model, attachments }), // the server uses the active design
+      signal: abort.signal,
+    });
+    if (!res.ok || !res.body) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`Server responded with ${res.status}. ${detail}`.trim());
+    }
+
+    for await (const { event, data } of readSse(res.body)) {
+      if (event === 'claude') turn.handle(JSON.parse(data));
+      else if (event === 'agent') turn.handleAgent(JSON.parse(data));
+      else if (event === 'error') addMessage('error', JSON.parse(data).message);
+    }
+  } catch (err) {
+    if (abort.signal.aborted) addMessage('note', 'Stopped.');
+    else addMessage('error', err instanceof Error ? err.message : String(err));
+  } finally {
+    turn.end();
+    abort = null;
+    setBusy(false);
+    saveHistory();
+    void refreshCanvas();
+    // The title (from the first message) and the "most recent" order may change.
+    await designRequest();
+    input.focus();
+  }
+}
+
+export function initChat(): void {
+  void loadAgents();
+  agentSelect.addEventListener('change', () => {
+    pickedAgent = agentSelect.value;
+    pickedModel = null; // the model list differs per agent
+    try {
+      localStorage.setItem(AGENT_PREF_KEY, pickedAgent);
+    } catch {
+      /* ignore */
+    }
+    syncModel();
+  });
+  modelSelect.addEventListener('change', () => {
+    pickedModel = modelSelect.value;
+    showAgentLabel();
+    try {
+      localStorage.setItem(modelPrefKey(agentSelect.value), pickedModel);
+    } catch {
+      /* ignore */
+    }
+  });
+  // The active design can be changed from outside (API v1); follow the change without disturbing the user.
+  setInterval(() => {
+    if (abort || document.hidden) return;
+    fetch('/api/designs', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((store) => store && applyStore(store as DesignStore))
+      .catch(() => undefined);
+  }, 3000);
+  void designRequest(); // loads the design list, the chat history, and the active design's canvas
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (abort || uploading > 0 || (!text && pending.length === 0)) return;
+    const files = pending;
+    pending = [];
+    renderAttachments();
+    input.value = '';
+    void sendMessage(text || 'Use this attachment.', files);
+  });
+
+  // Enter = send, Shift+Enter = new line.
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  // Click a small image in the chat -> full-size popup; clicking the popup (or Esc) closes it.
+  const lightbox = document.querySelector<HTMLDialogElement>('#lightbox')!;
+  const lightboxImg = document.querySelector<HTMLImageElement>('#lightbox-img')!;
+  messages.addEventListener('click', (e) => {
+    const thumb = (e.target as HTMLElement).closest<HTMLElement>('.msg-thumb');
+    if (!thumb?.dataset.src) return;
+    lightboxImg.src = thumb.dataset.src;
+    lightbox.showModal();
+  });
+  lightbox.addEventListener('click', () => lightbox.close());
+
+  // Attachments: the clip button, pasting an image from the clipboard, or dragging files onto the chat panel.
+  attachBtn.addEventListener('click', () => attachInput.click());
+  attachInput.addEventListener('change', () => {
+    const files = [...(attachInput.files ?? [])];
+    attachInput.value = ''; // so the same file can be picked again
+    void attachFiles(files);
+  });
+  input.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (files.length === 0) return; // a plain text paste
+    e.preventDefault();
+    void attachFiles(files);
+  });
+  chatPane.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    chatPane.classList.add('dropping');
+  });
+  chatPane.addEventListener('dragleave', (e) => {
+    if (!chatPane.contains(e.relatedTarget as Node | null)) chatPane.classList.remove('dropping');
+  });
+  chatPane.addEventListener('drop', (e) => {
+    chatPane.classList.remove('dropping');
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (files.length === 0) return;
+    e.preventDefault();
+    void attachFiles(files);
+  });
+
+  // Abort the fetch -> the server receives the cancel signal and kills the agent process.
+  stopBtn.addEventListener('click', () => abort?.abort());
+  newDesignBtn.addEventListener('click', () => void newDesign());
+  topbarDesign.addEventListener('click', () => {
+    const active = designs.find((s) => s.id === activeId);
+    if (active) void renameDesign(active);
+  });
+}

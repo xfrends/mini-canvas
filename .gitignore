@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.astro/
+# Local state (canvas & design list)
+data/*.json
+data/*.tmp
+data/uploads/
+data/canvases/
+# MCP configuration for the Antigravity CLI (generated automatically when that agent is used)
+.agents/
+# Sign-in account & other secrets
+.env

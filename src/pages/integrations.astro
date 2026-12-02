@@ -1,0 +1,978 @@
+---
+/**
+ * Integration guide: everything another app needs to drive Mini Canvas (connection details,
+ * API key, quick start, endpoint reference, streaming, images, share links, n8n, deployment).
+ * Opened from the "Integrate" item in the menu rail (desktop). The values shown are live:
+ * this server's address, its API key, its presets and the agents installed on it.
+ */
+import { getApiKey } from '../lib/api-key.ts';
+import { listAgents } from '../lib/agents.ts';
+import { originOf } from '../lib/api-v1.ts';
+import { PRESETS } from '../lib/canvas.ts';
+import { stockProviders } from '../lib/images.ts';
+
+export const prerender = false;
+
+const origin = originOf(Astro.request, Astro.url);
+const api = `${origin}/api/v1`;
+const key = await getApiKey();
+const masked = key.slice(0, 5) + '•'.repeat(18);
+const agents = await listAgents();
+const presets = Object.entries(PRESETS).map(([id, preset]) => ({ id, ...preset }));
+const stock = stockProviders();
+const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(origin);
+Astro.response.headers.set('cache-control', 'no-store');
+
+const sections = [
+  ['connect', 'Connection details'],
+  ['quickstart', 'Quick start'],
+  ['ai', 'Quick start for AI'],
+  ['reference', 'Endpoint reference'],
+  ['chat', 'Sending a chat'],
+  ['images', 'Images'],
+  ['results', 'Getting the results'],
+  ['share', 'Share links'],
+  ['recipes', 'Recipes'],
+  ['remote', 'Calling from another machine'],
+  ['errors', 'Errors and limits'],
+] as const;
+
+const quickstart = `KEY=YOUR_API_KEY
+API=${api}
+
+# 1. Create a design (optional: take the colors and fonts from a website)
+ID=$(curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
+  -d '{"title":"Promo poster","preset":"ig-feed","designSystemUrl":"example.com"}' \\
+  $API/designs | jq -r .design.id)
+
+# 2. Ask the agent to design it (waits until the agent is done)
+curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
+  -d '{"message":"Make a promo poster for a weekend sale, 30% off"}' \\
+  $API/designs/$ID/chat
+
+# 3. Download the result
+curl -s -H "Authorization: Bearer $KEY" -o slide-1.png $API/designs/$ID/slides/1.png
+curl -s -H "Authorization: Bearer $KEY" -o all.zip     $API/designs/$ID/download`;
+
+// One prompt that gives an AI coding assistant (or an AI building an n8n workflow) everything
+// it needs to integrate with this server. Values are this server's; the key is filled in on copy.
+const aiPrompt = `You are integrating an application with Mini Canvas, a design tool with an AI design agent.
+Through its HTTP API you can create a design, tell the agent in plain language what to make or
+change, attach images, and download the finished slides as PNG. Use only what is described here.
+
+## Connection
+- Base URL: ${api}
+- Auth: send the header "Authorization: Bearer YOUR_API_KEY" on every request
+  (alternative: "X-API-Key: YOUR_API_KEY").
+- Keep the key in an environment variable or a credential store (in n8n: a "Header Auth"
+  credential). Never hard-code it in source files or commit it.
+- Bodies and replies are JSON unless noted; send "content-type: application/json".
+- CORS is open for browser apps, but a key in front-end code is visible to users: call the API
+  from a server or workflow instead.
+
+## Endpoints (relative to the base URL)
+- GET /                          -> { name, version, endpoints, docs }: a summary of the endpoints
+- GET /agents                    -> [{ id, label, command, available, models: [{ id, label }] }]
+- GET /designs                   -> { activeId, designs: [{ id, title, agent, model, active, createdAt, updatedAt }] }
+- POST /designs                  body (all optional, may be empty): { title, preset, designSystem | designSystemUrl }
+                                 title: up to 200 characters; designSystemUrl: up to 500 characters.
+                                 If both designSystem and designSystemUrl are sent, designSystem wins.
+                                 -> 201 { design, canvas }; the new design becomes the active one.
+- GET /designs/:id               -> { design, canvas, designSystem, elements }
+                                 elements = [{ slide, elements: [{ id, type, x, y, width, height, fill, text, ... }] }]
+                                 (read-only: positions in px from the top-left corner of the canvas)
+- DELETE /designs/:id            -> { deleted: id }
+- POST /designs/:id/chat         body: { message, agent?, model?, attachments?, stream? }  (see "Chat")
+- GET /designs/:id/slides/:n.png -> slide n (from 1) as PNG at canvas size; ":n.svg" for SVG
+- GET /designs/:id/download      -> ZIP of all slides (slide-01.png, slide-02.png, ...)
+- POST /uploads                  raw image body (Content-Type: image/png etc.), or multipart/form-data
+                                 with a field named "file" -> 201 { src }
+- POST /images/import            { url } -> 201 { src, width, height }
+                                 url: direct address of a public http(s) image file (not a web page), up to
+                                 2000 characters; SVG files are converted to PNG.
+- POST /images/svg               { svg, width? } -> 201 { src, width, height }
+                                 svg: one <svg> element with a viewBox, up to 200,000 characters; scripts and
+                                 outside references are removed. width: PNG width in px, default 1200, max 2400.
+- GET /images/search             ?query= (required, up to 200 characters)
+                                 &orientation=landscape|portrait|square (optional) &count=1..15 (optional, default 6)
+                                 -> { providers, photos: [{ url, width, height, description, credit, page, provider }] }
+                                 Pass a photo's url to /images/import. 501 if no stock provider is configured.
+
+There are no other endpoints. In particular the API cannot edit single elements, list or delete
+uploads, change the canvas size of an existing design, or rename a design: changes to a design go
+through chat ("make the title shorter", "convert this to IG Reels size").
+
+## Share links (no API key)
+A person can turn on a share link for a design in the app (Share -> Share link). It cannot be
+created through the API, but if I give you one, it works without any header:
+- GET ${origin}/s/<token>          -> a view-only web page with all slides
+- GET ${origin}/s/<token>/<n>.png  -> slide n as PNG (add ?download=1 to download instead of display)
+These always show the current state of the design and stop working when the link is turned off.
+
+## Values
+- preset (canvas size): ${presets.map((preset) => `"${preset.id}" = ${preset.width}x${preset.height} (${preset.label})`).join(', ')}. Default "thumbnail".
+- agent: ${agents.map((agent) => `"${agent.id}" (${agent.label}${agent.available ? '' : ', not installed'})`).join(', ')}.
+  Omit "agent" and "model" to use the design's current agent; ask GET /agents for valid model ids.
+- model: a model id for the chosen agent, or null for that CLI's default model.
+- design id: a string such as "sabc123xyz", returned by POST /designs; use it as :id.
+- designSystem: { name, colors: { background, text, primary, secondary, accent }, fontFamily, notes, source }
+  name: required, up to 80 characters. colors: all five required, CSS colors such as "#0d6efd".
+  fontFamily: "sans" | "serif" | "mono" (default "sans"). notes: optional free text about tone and
+  style rules for the agent, up to 20,000 characters. source: optional label of where it came from. Or pass designSystemUrl (a website) and the palette and fonts
+  are detected from it (422 if the site cannot be read). With neither, a neutral default is used.
+- canvas (in replies): { preset, width, height, activeSlide, slideCount,
+  slides: [{ slide, elementCount, png, svg }], zip } where png, svg and zip are absolute URLs that
+  need the same Authorization header.
+
+## Chat (the main call)
+POST /designs/:id/chat with { "message": "..." } gives the design agent an instruction, exactly like
+typing in the app's chat. Write the message as a clear brief: what the design is for, the audience,
+the text that must appear, and for a carousel how many slides if that matters. The agent answers in
+the language of the message.
+- Default (no "stream"): the request stays open until the agent finishes, then returns
+  { ok, reply, steps: [{ tool, ok }], errors: [string], design, canvas }.
+  This takes from 30 seconds to several minutes. Set the HTTP timeout to at least 600 seconds.
+  "ok": false or a non-empty "errors" means the turn did not complete; show "errors" to the user.
+- "stream": true (or header "Accept: text/event-stream"): Server-Sent Events in this order:
+  event "start" { designId, agent }, then any number of "text" { text, final? } and
+  "tool" { id, name, state: "start" | "ok" | "error" }, possibly "error" { message }, and always
+  "done" { code } last. After "done", call GET /designs/:id for the result.
+- message: required, 1 to 60,000 characters.
+- attachments: up to 6 images already in the uploads. Each is either the "src" string returned by
+  /uploads or /images/* (e.g. "/api/uploads/abc.png") or { src, width?, height? } with the image's
+  pixel size. Mention in the message what to do with them.
+- In streamed "text" events, "final": true marks the end of one paragraph of the answer. In "done",
+  code 0 means the agent finished normally; anything else means it stopped with an error.
+- To refine, send another chat to the same design id; the agent remembers the conversation.
+
+## Rules you must design around
+- One chat at a time for the whole server. A chat sent while another is running returns 409:
+  wait a few seconds and retry (up to several minutes), and never send chats in parallel.
+  POST /designs and DELETE /designs/:id also return 409 while the agent is working.
+- Sending a chat to a design makes it the server's active design.
+- Images: PNG, JPEG, GIF or WebP, at most 10 MB. /images/import refuses private or local addresses.
+- At most 20 slides per design.
+- Errors are JSON { "error": "message" }; a 400 for an invalid body also has "details" listing the
+  fields that were wrong. Status codes: 400 invalid body, 401 bad key,
+  403 host not allowed or private image address, 404 design or slide not found, 409 agent busy,
+  413 image too large, 415 unsupported image, 422 design system site unreadable,
+  501 stock search not configured, 502 a remote site could not be reached.
+  Surface the "error" text to the user instead of failing silently.
+
+## Typical flow
+1. POST /designs { "title": "...", "preset": "ig-feed", "designSystemUrl": "brand-site.com" } -> keep design.id
+2. (optional) POST /uploads or /images/import for a logo or photo -> keep src
+3. POST /designs/{id}/chat { "message": "<brief>", "attachments": ["<src>"] } -> wait for the reply
+4. For each item in canvas.slides: GET its "png" URL with the Authorization header and save or
+   forward the file; or GET canvas.zip for everything.
+5. (optional) POST another chat to the same id to adjust the result, then download again.
+
+## If you are building an n8n workflow
+Use HTTP Request nodes:
+- Authentication: Generic Credential Type -> Header Auth, name "Authorization", value "Bearer YOUR_API_KEY".
+- Create design: POST ${api}/designs, Send Body = JSON.
+- Chat: POST ${api}/designs/{{ $json.design.id }}/chat, Send Body = JSON,
+  Options -> Timeout = 600000. Retry on 409 with a Wait node (10 seconds) in a loop.
+- Upload a binary: POST ${api}/uploads, Body Content Type = Form-Data, parameter "file" of type
+  "n8n Binary File"; use the returned "src" in "attachments".
+- Download: GET the URL in {{ $json.canvas.slides[0].png }} with the same credential,
+  Options -> Response -> Response Format = File.
+- Process items one at a time (Loop Over Items, batch size 1) so two chats never overlap.
+
+## What to do now
+Ask me what I want to build if I have not said so. Then implement the integration against the
+API above: a small client module (or the n8n workflow) with functions to create a design, send a
+chat with retry on 409 and a 10-minute timeout, upload or import an image, and download the slide
+PNGs. Read the API key from configuration, handle the error statuses listed, and show me how to run it.`;
+
+const jsExample = `const API = '${api}';
+const headers = { authorization: 'Bearer YOUR_API_KEY', 'content-type': 'application/json' };
+
+const { design } = await fetch(\`\${API}/designs\`, {
+  method: 'POST',
+  headers,
+  body: JSON.stringify({ title: 'Promo poster', preset: 'ig-feed' }),
+}).then((res) => res.json());
+
+const result = await fetch(\`\${API}/designs/\${design.id}/chat\`, {
+  method: 'POST',
+  headers,
+  body: JSON.stringify({ message: 'Make a promo poster for a weekend sale, 30% off' }),
+}).then((res) => res.json());
+
+console.log(result.reply);
+for (const slide of result.canvas.slides) console.log(slide.png); // fetch with the same header`;
+
+const pyExample = `import requests
+
+API = "${api}"
+auth = {"Authorization": "Bearer YOUR_API_KEY"}
+
+design = requests.post(f"{API}/designs", headers=auth,
+                       json={"title": "Promo poster", "preset": "ig-feed"}).json()["design"]
+
+result = requests.post(f"{API}/designs/{design['id']}/chat", headers=auth, timeout=600,
+                       json={"message": "Make a promo poster for a weekend sale, 30% off"}).json()
+
+print(result["reply"])
+for slide in result["canvas"]["slides"]:
+    png = requests.get(slide["png"], headers=auth).content
+    open(f"slide-{slide['slide']}.png", "wb").write(png)`;
+
+const streamExample = `curl -N -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
+  -d '{"message":"Add a second slide with three benefits","stream":true}' \\
+  $API/designs/$ID/chat
+
+event: start
+data: {"designId":"${'s'}abc123","agent":"claude"}
+
+event: tool
+data: {"id":"t1","name":"add_slide","state":"start"}
+
+event: text
+data: {"text":"Slide 2 is ready."}
+
+event: done
+data: {"code":0}`;
+
+const imageExample = `# Upload a file you have
+SRC=$(curl -s -H "Authorization: Bearer $KEY" -F file=@logo.png $API/uploads | jq -r .src)
+
+# Or bring one in from a public address (SVG files become PNG)
+SRC=$(curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
+  -d '{"url":"https://example.com/product.jpg"}' $API/images/import | jq -r .src)
+
+# Attach it to a chat so the agent can use it
+curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
+  -d "{\\"message\\":\\"Put this photo on the right half\\",\\"attachments\\":[\\"$SRC\\"]}" \\
+  $API/designs/$ID/chat`;
+
+const caddyExample = `canvas.example.com {
+	@api path /api/v1 /api/v1/* /s/*
+	handle @api {
+		reverse_proxy 127.0.0.1:4321 {
+			transport http {
+				response_header_timeout 10m   # a chat waits for the agent
+			}
+			flush_interval -1                # do not buffer streamed replies
+		}
+	}
+	handle {
+		respond 404
+	}
+}`;
+
+const envExample = `CANVAS_ALLOWED_HOSTS=canvas.example.com
+CANVAS_PUBLIC_URL=https://canvas.example.com
+CANVAS_API_KEY=a-long-random-string`;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Integrations · Mini Canvas</title>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
+          <rect width="28" height="28" rx="7" fill="var(--accent)"></rect>
+          <rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"></rect>
+          <rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"></rect>
+        </svg>
+        <span>Mini Canvas</span>
+      </a>
+      <span class="crumb">Integrations</span>
+      <a class="back" href="/">Back to the canvas</a>
+    </header>
+
+    <div class="layout">
+      <nav class="toc" aria-label="On this page">
+        {sections.map(([id, label]) => <a href={`#${id}`}>{label}</a>)}
+      </nav>
+
+      <main>
+        <h1>Integrate Mini Canvas with other apps</h1>
+        <p class="lead">
+          Anything you can do in the chat panel, another app can do over HTTP: create a design, ask the
+          agent to build or change it, attach images, and collect the finished slides as PNG. This page
+          has the address, the key and working examples for this server.
+        </p>
+
+        <section id="connect">
+          <h2>Connection details</h2>
+          <dl class="facts">
+            <div>
+              <dt>Base URL</dt>
+              <dd>
+                <code id="base-url">{api}</code>
+                <button type="button" class="copy" data-copy-from="base-url">Copy</button>
+              </dd>
+            </div>
+            <div>
+              <dt>API key</dt>
+              <dd>
+                <code id="api-key" data-key={key} data-masked={masked}>{masked}</code>
+                <button type="button" id="key-toggle" class="copy">Show</button>
+                <button type="button" class="copy" data-copy-key>Copy</button>
+              </dd>
+            </div>
+            <div>
+              <dt>Header</dt>
+              <dd><code>Authorization: Bearer &lt;key&gt;</code> (or <code>X-API-Key: &lt;key&gt;</code>)</dd>
+            </div>
+          </dl>
+          <p>
+            Every request to <code>/api/v1</code> must carry the key. Treat it like a password: whoever holds
+            it can run the agent on this machine. To replace it, set <code>CANVAS_API_KEY</code> (at least
+            16 characters) or delete <code>data/api-key.json</code>, then restart the server.
+          </p>
+          {
+            local && (
+              <p class="note">
+                This server is being reached at a local address, so the API only answers apps on this
+                computer. For apps on other machines see <a href="#remote">Calling from another machine</a>.
+              </p>
+            )
+          }
+          <p>Requests from browser apps on other origins are allowed (CORS), as long as they send the key.</p>
+        </section>
+
+        <section id="quickstart">
+          <h2>Quick start</h2>
+          <p>Three calls take you from nothing to a finished image. Needs <code>curl</code> and <code>jq</code>.</p>
+          <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{quickstart}</code></pre></div>
+          <p>
+            Step 2 answers when the agent has finished, which can take a few minutes; set your client's
+            timeout to 10 minutes. The reply contains the agent's message and a download link for every slide.
+          </p>
+        </section>
+
+        <section id="ai">
+          <h2>Quick start for AI</h2>
+          <p>
+            Building the integration with an AI assistant (a coding agent, or an AI that builds n8n
+            workflows)? Copy this one prompt into it. It contains this server's address, every endpoint
+            and rule, and instructions for what to build, so the assistant can use the whole API
+            without reading the rest of this page.
+          </p>
+          <div class="prompt-actions">
+            <button type="button" class="copy primary" data-copy-prompt="key">Copy prompt with API key</button>
+            <button type="button" class="copy" data-copy-prompt="plain">Copy without the key</button>
+          </div>
+          <div class="code prompt"><pre><code id="ai-prompt">{aiPrompt}</code></pre></div>
+          <p class="note">
+            "Copy prompt with API key" puts your real key into the text, so the assistant can call the
+            API right away. Only paste that version into tools you trust; with the other button the
+            prompt keeps <code>YOUR_API_KEY</code> and you provide the key separately.
+          </p>
+        </section>
+
+        <section id="reference">
+          <h2>Endpoint reference</h2>
+          <p>All paths are relative to the base URL. Bodies and replies are JSON unless noted.</p>
+          <table>
+            <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /</code></td><td>Summary of the endpoints.</td></tr>
+              <tr><td><code>GET /agents</code></td><td>Agent CLIs on this server and their models: <code>[{'{ id, label, command, available, models }'}]</code>.</td></tr>
+              <tr><td><code>GET /designs</code></td><td>All designs: <code>{'{ activeId, designs }'}</code>.</td></tr>
+              <tr><td><code>POST /designs</code></td><td>Create a design. Body (all optional): <code>title</code>, <code>preset</code>, <code>designSystem</code> or <code>designSystemUrl</code>. Replies <code>201 {'{ design, canvas }'}</code>.</td></tr>
+              <tr><td><code>GET /designs/:id</code></td><td>One design with its canvas, elements and download links: <code>{'{ design, canvas, designSystem, elements }'}</code>.</td></tr>
+              <tr><td><code>DELETE /designs/:id</code></td><td>Delete a design and its canvas.</td></tr>
+              <tr><td><code>POST /designs/:id/chat</code></td><td>Send a message to the agent. Body: <code>message</code>, optional <code>agent</code>, <code>model</code>, <code>attachments</code>, <code>stream</code>. See <a href="#chat">Sending a chat</a>.</td></tr>
+              <tr><td><code>GET /designs/:id/slides/:n.png</code></td><td>Slide <code>n</code> (from 1) as a PNG at canvas size. Use <code>:n.svg</code> for SVG.</td></tr>
+              <tr><td><code>GET /designs/:id/download</code></td><td>Every slide as PNG in one ZIP.</td></tr>
+              <tr><td><code>POST /uploads</code></td><td>Upload an image: raw body, or multipart field <code>file</code>. Replies <code>201 {'{ src }'}</code>.</td></tr>
+              <tr><td><code>POST /images/import</code></td><td>Download an image from a public URL into the uploads. Body <code>{'{ url }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
+              <tr><td><code>POST /images/svg</code></td><td>Draw SVG markup into a PNG in the uploads. Body <code>{'{ svg, width? }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
+              <tr><td><code>GET /images/search</code></td><td>Stock photos: <code>?query=&amp;orientation=&amp;count=</code>. Replies <code>{'{ providers, photos }'}</code>.</td></tr>
+            </tbody>
+          </table>
+
+          <h3>Canvas sizes (<code>preset</code>)</h3>
+          <table>
+            <thead><tr><th>Value</th><th>Size</th><th>Name</th></tr></thead>
+            <tbody>
+              {presets.map((preset) => (
+                <tr><td><code>{preset.id}</code></td><td>{preset.width} × {preset.height}</td><td>{preset.label}</td></tr>
+              ))}
+            </tbody>
+          </table>
+
+          <h3>Design system</h3>
+          <p>
+            Each design has a palette and typeface the agent must follow. Give it in one of two ways when
+            creating a design; without either, a neutral default is used.
+          </p>
+          <ul>
+            <li><code>designSystemUrl</code>: a website; its main colors and fonts are detected (<code>422</code> if the site cannot be read).</li>
+            <li>
+              <code>designSystem</code>: the values themselves:
+              <code>{'{ name, colors: { background, text, primary, secondary, accent }, fontFamily: "sans" | "serif" | "mono", notes }'}</code>.
+            </li>
+          </ul>
+        </section>
+
+        <section id="chat">
+          <h2>Sending a chat</h2>
+          <p><code>POST /designs/:id/chat</code> is the heart of the API: it gives the agent an instruction for that design.</p>
+          <table>
+            <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>message</code></td><td>What you want, in plain language. Required. The agent replies in the language of the message.</td></tr>
+              <tr><td><code>agent</code></td><td>Which CLI answers. Optional; defaults to the design's agent. Changing it starts a new conversation on the same canvas.</td></tr>
+              <tr><td><code>model</code></td><td>Model id for that agent, from <code>GET /agents</code>. Optional.</td></tr>
+              <tr><td><code>attachments</code></td><td>Up to 6 image <code>src</code> values from <code>/uploads</code> or <code>/images/*</code>.</td></tr>
+              <tr><td><code>stream</code></td><td><code>true</code> for live progress as Server-Sent Events instead of one JSON reply.</td></tr>
+            </tbody>
+          </table>
+
+          <h3>Agents on this server</h3>
+          <table>
+            <thead><tr><th><code>agent</code></th><th>Name</th><th>Status</th><th>Models</th></tr></thead>
+            <tbody>
+              {agents.map((agent) => (
+                <tr>
+                  <td><code>{agent.id}</code></td>
+                  <td>{agent.label}</td>
+                  <td>{agent.available ? 'Installed' : 'Not installed'}</td>
+                  <td>{agent.models.length ? agent.models.map((model) => model.id).join(', ') : 'CLI default'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <h3>The reply</h3>
+          <p>Without <code>stream</code> the call waits for the agent and answers:</p>
+          <div class="code"><pre><code>{`{
+  "ok": true,
+  "reply": "The poster is ready: big title, 30% badge, date at the bottom.",
+  "steps": [{ "tool": "add_element", "ok": true }],
+  "errors": [],
+  "design": { "id": "sabc123", "title": "Promo poster", "agent": "claude" },
+  "canvas": {
+    "preset": "ig-feed", "width": 1080, "height": 1440, "slideCount": 1,
+    "slides": [{ "slide": 1, "elementCount": 9, "png": "${api}/designs/sabc123/slides/1.png", "svg": "…" }],
+    "zip": "${api}/designs/sabc123/download"
+  }
+}`}</code></pre></div>
+          <p>
+            <code>steps</code> lists the tools the agent used; a step with <code>"ok": false</code> was rejected (for
+            example text that did not fit) and <code>errors</code> holds anything that stopped the turn.
+          </p>
+
+          <h3>Streaming</h3>
+          <p>
+            With <code>"stream": true</code> (or the header <code>Accept: text/event-stream</code>) the reply is a stream of
+            events: <code>start</code>, then any number of <code>text</code> and <code>tool</code>, possibly <code>error</code>, and always
+            <code>done</code> last. After <code>done</code>, read the result with <code>GET /designs/:id</code>.
+          </p>
+          <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{streamExample}</code></pre></div>
+
+          <h3>One at a time</h3>
+          <p>
+            There is one working canvas, so only one chat runs at a time. A second chat while the agent is
+            busy gets <code>409</code>: wait and retry. Sending a chat to another design makes that design the
+            active one, and an open browser window follows within a few seconds.
+          </p>
+        </section>
+
+        <section id="images">
+          <h2>Images</h2>
+          <p>
+            Images reach the canvas through the uploads folder. Each of these returns a <code>src</code> you can
+            pass in <code>attachments</code>; the agent then places it where you ask.
+          </p>
+          <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{imageExample}</code></pre></div>
+          <ul>
+            <li>Formats: PNG, JPEG, GIF, WebP, up to 10 MB. The type is detected from the file itself.</li>
+            <li><code>/images/import</code> only fetches public http(s) addresses; private and local network addresses are refused.</li>
+            <li><code>/images/svg</code> removes scripts and outside references, then renders the drawing to PNG.</li>
+            <li>
+              <code>/images/search</code> needs a stock provider key on the server (<code>PEXELS_API_KEY</code> or
+              <code>UNSPLASH_ACCESS_KEY</code>). On this server: {stock.length ? stock.join(', ') : 'not set up (the endpoint answers 501)'}.
+            </li>
+            <li>The agent has the same abilities as tools, so you can also just ask: "find a stock photo of a white SUV and use it".</li>
+          </ul>
+        </section>
+
+        <section id="results">
+          <h2>Getting the results</h2>
+          <ul>
+            <li>One slide: <code>GET /designs/:id/slides/1.png</code> (or <code>.svg</code>). The chat reply lists these links in <code>canvas.slides</code>.</li>
+            <li>All slides: <code>GET /designs/:id/download</code> returns a ZIP with <code>slide-01.png</code>, <code>slide-02.png</code>, …</li>
+            <li>The raw elements (positions, text, colors): <code>GET /designs/:id</code>, field <code>elements</code>.</li>
+          </ul>
+          <p>
+            PNGs are rendered on the server at the canvas size. Shapes and layout match the editor; the
+            typeface can differ slightly because the server uses its own default fonts.
+          </p>
+        </section>
+
+        <section id="share">
+          <h2>Share links</h2>
+          <p>
+            For showing a design to people, rather than driving it from code, use a share link: in the editor
+            open <strong>Share → Share link → Create link</strong>. It gives an address like
+            <code>{origin}/s/&lt;token&gt;</code> that needs no key and no sign-in.
+          </p>
+          <ul>
+            <li>The page lists every slide and always shows the current canvas.</li>
+            <li>Each slide is also a plain image at <code>/s/&lt;token&gt;/1.png</code>, <code>/2.png</code>, …, which you can use in an <code>&lt;img&gt;</code> tag, a chat message or an email. Add <code>?download=1</code> to force a download.</li>
+            <li>Turning the link off in the editor makes the address stop working at once.</li>
+          </ul>
+        </section>
+
+        <section id="recipes">
+          <h2>Recipes</h2>
+
+          <h3>JavaScript (Node 18+ or the browser)</h3>
+          <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{jsExample}</code></pre></div>
+
+          <h3>Python</h3>
+          <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{pyExample}</code></pre></div>
+
+          <h3>n8n (HTTP Request node)</h3>
+          <table>
+            <thead><tr><th>Task</th><th>Node settings</th></tr></thead>
+            <tbody>
+              <tr><td>All requests</td><td>Header <code>Authorization</code> = <code>Bearer &lt;key&gt;</code>; save it as a <em>Header Auth</em> credential.</td></tr>
+              <tr><td>Create a design</td><td><code>POST {api}/designs</code>, JSON body <code>{'{ "title": "...", "preset": "ig-feed" }'}</code>.</td></tr>
+              <tr><td>Send a chat</td><td><code>POST …/designs/{'{{ $json.design.id }}'}/chat</code>, JSON body <code>{'{ "message": "..." }'}</code>; raise <strong>Options → Timeout</strong> to 600000 ms.</td></tr>
+              <tr><td>Attach an image</td><td><code>POST …/uploads</code>, Body Content Type <em>Form-Data</em>, field <code>file</code> of type <em>n8n Binary File</em>; put the returned <code>src</code> in <code>attachments</code>.</td></tr>
+              <tr><td>Download the result</td><td><code>GET</code> the address in <code>canvas.slides[0].png</code> from the chat reply, <strong>Response Format</strong> = <em>File</em>.</td></tr>
+            </tbody>
+          </table>
+          <p>
+            Run chats one after another, not in parallel (see <a href="#chat">One at a time</a>). n8n in Docker on
+            this same computer can use <code>--network host</code> and call the local address directly.
+          </p>
+
+          <h3>A typical automation</h3>
+          <ol>
+            <li>Trigger: a new row in a sheet, a form, a schedule.</li>
+            <li><code>POST /designs</code> with a title and <code>designSystemUrl</code> of the brand's site.</li>
+            <li><code>POST /designs/:id/chat</code> with the brief built from the row ("Carousel about … for …").</li>
+            <li>Optional second chat to refine ("Make the title shorter").</li>
+            <li>Download <code>canvas.zip</code> or each <code>png</code> and send it on: storage, a scheduler, a chat channel.</li>
+          </ol>
+        </section>
+
+        <section id="remote">
+          <h2>Calling from another machine</h2>
+          <p>
+            The server listens on this computer only. To reach it from elsewhere, put an HTTPS reverse proxy
+            in front and tell the app which domain it answers to. Do not open the port directly: the chat
+            endpoint runs an agent signed in with your account, and its only guard is the API key.
+          </p>
+          <ol>
+            <li>
+              Start the app with these settings (in <code>.env</code> or the environment), then restart it:
+              <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{envExample}</code></pre></div>
+            </li>
+            <li>
+              Forward the API (and share links) from the domain, for example with Caddy:
+              <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{caddyExample}</code></pre></div>
+            </li>
+            <li>Test from the other machine: <code>curl -H "Authorization: Bearer &lt;key&gt;" https://canvas.example.com/api/v1/agents</code>.</li>
+          </ol>
+          <ul>
+            <li><code>401</code> means the key is wrong; <code>403</code> means the domain is missing from <code>CANVAS_ALLOWED_HOSTS</code>.</li>
+            <li>The editor itself opens on the domain only when sign-in is configured (<code>CANVAS_LOGIN_USER</code>, <code>CANVAS_LOGIN_PASSWORD</code>) and the proxy forwards every path.</li>
+            <li>No domain? Use a private tunnel instead (Tailscale, or <code>ssh -L 4321:127.0.0.1:4321 user@host</code> from the other machine); nothing needs to change here.</li>
+          </ul>
+        </section>
+
+        <section id="errors">
+          <h2>Errors and limits</h2>
+          <p>Errors are JSON: <code>{'{ "error": "what went wrong" }'}</code>.</p>
+          <table>
+            <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>400</code></td><td>The body or query is not valid.</td></tr>
+              <tr><td><code>401</code></td><td>The API key is missing or wrong.</td></tr>
+              <tr><td><code>403</code></td><td>The host is not allowed, or an image address points to a private network.</td></tr>
+              <tr><td><code>404</code></td><td>The design or slide does not exist.</td></tr>
+              <tr><td><code>409</code></td><td>The agent is still working on another chat. Retry later.</td></tr>
+              <tr><td><code>413</code> / <code>415</code></td><td>The image is over 10 MB / not a supported format.</td></tr>
+              <tr><td><code>422</code></td><td>The website given as <code>designSystemUrl</code> could not be read.</td></tr>
+              <tr><td><code>501</code></td><td>Stock photo search is not set up on this server.</td></tr>
+              <tr><td><code>502</code></td><td>A remote site (image address, stock provider) could not be reached.</td></tr>
+            </tbody>
+          </table>
+          <ul>
+            <li>One chat at a time per server; a chat can run for several minutes.</li>
+            <li>Up to 20 slides per design, 6 attachments per message, 10 MB per image.</li>
+            <li>Slides are built and checked one at a time by the agent, so long carousels take proportionally longer.</li>
+          </ul>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      const keyBox = document.querySelector<HTMLElement>('#api-key')!;
+      const toggle = document.querySelector<HTMLButtonElement>('#key-toggle')!;
+      const key = keyBox.dataset.key ?? '';
+
+      toggle.addEventListener('click', () => {
+        const shown = keyBox.textContent === key;
+        keyBox.textContent = shown ? (keyBox.dataset.masked ?? '') : key;
+        toggle.textContent = shown ? 'Show' : 'Hide';
+      });
+
+      async function copy(button: HTMLButtonElement, text: string): Promise<void> {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          return; // clipboard unavailable: the text can still be selected by hand
+        }
+        const label = button.textContent;
+        button.textContent = 'Copied';
+        setTimeout(() => (button.textContent = label), 1500);
+      }
+
+      for (const button of document.querySelectorAll<HTMLButtonElement>('button.copy')) {
+        if (button === toggle) continue;
+        button.addEventListener('click', () => {
+          if (button.dataset.copyFrom) return void copy(button, document.getElementById(button.dataset.copyFrom)?.textContent ?? '');
+          if ('copyKey' in button.dataset) return void copy(button, key);
+          if (button.dataset.copyPrompt) {
+            const prompt = document.getElementById('ai-prompt')?.textContent ?? '';
+            return void copy(button, button.dataset.copyPrompt === 'key' ? prompt.replaceAll('YOUR_API_KEY', key) : prompt);
+          }
+          // Code samples: the placeholder becomes the real key, so the copied snippet runs as is.
+          const code = button.parentElement?.querySelector('pre')?.textContent ?? '';
+          void copy(button, code.replaceAll('YOUR_API_KEY', key));
+        });
+      }
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --bg: #f4f4f1;
+    --panel: #ffffff;
+    --line: #e2e1dc;
+    --text: #1f1f1c;
+    --muted: #77756d;
+    --accent: #2f5fd0;
+    --code: #f1f0ec;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--text);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a;
+      --panel: #1f2023;
+      --line: #33353a;
+      --text: #ececea;
+      --muted: #9a9aa0;
+      --accent: #6b93f5;
+      --code: #2a2b2f;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 72px;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+  }
+
+  .top {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 20px;
+    background: #18181b;
+    color: #f4f4f5;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: inherit;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .crumb {
+    padding-left: 12px;
+    border-left: 1px solid rgb(255 255 255 / 0.2);
+    color: #a1a1aa;
+  }
+
+  .back {
+    margin-left: auto;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: #fff;
+    color: #18181b;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 820px);
+    gap: 40px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 32px 24px 80px;
+  }
+
+  .toc {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+    display: grid;
+    gap: 2px;
+    font-size: 14px;
+  }
+
+  .toc a {
+    padding: 6px 10px;
+    border-radius: 6px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .toc a:hover {
+    background: var(--panel);
+    color: var(--text);
+  }
+
+  main a {
+    color: var(--accent);
+  }
+
+  h1 {
+    margin: 0 0 12px;
+    font-size: 30px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  .lead {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 17px;
+  }
+
+  section {
+    padding-top: 28px;
+  }
+
+  h2 {
+    margin: 0 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    font-size: 21px;
+    letter-spacing: -0.01em;
+  }
+
+  h3 {
+    margin: 24px 0 8px;
+    font-size: 16px;
+  }
+
+  p,
+  ul,
+  ol {
+    margin: 0 0 12px;
+  }
+
+  li {
+    margin-bottom: 4px;
+  }
+
+  code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--code);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88em;
+    overflow-wrap: anywhere;
+  }
+
+  .code {
+    position: relative;
+    margin: 0 0 14px;
+  }
+
+  pre {
+    margin: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    overflow-x: auto;
+    line-height: 1.5;
+    tab-size: 2;
+  }
+
+  pre code {
+    padding: 0;
+    background: none;
+    font-size: 13px;
+    overflow-wrap: normal;
+  }
+
+  .copy {
+    padding: 3px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .copy:hover {
+    border-color: var(--muted);
+  }
+
+  .copy:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .copy.primary {
+    padding: 7px 14px;
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .prompt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 10px;
+  }
+
+  .prompt-actions .copy:not(.primary) {
+    padding: 7px 14px;
+    font-size: 13px;
+  }
+
+  /* The prompt is long: show a window onto it rather than the whole thing. */
+  .prompt pre {
+    max-height: 340px;
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+
+  .code > .copy {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+
+  .facts {
+    display: grid;
+    gap: 0;
+    margin: 0 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+
+  .facts > div {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+  }
+
+  .facts > div + div {
+    border-top: 1px solid var(--line);
+  }
+
+  .facts dt {
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  .facts dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+  }
+
+  .note {
+    padding: 10px 14px;
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+
+  table {
+    width: 100%;
+    margin: 0 0 14px;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  th,
+  td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  td:first-child {
+    white-space: nowrap;
+  }
+
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 20px 16px 60px;
+    }
+
+    .toc {
+      display: none;
+    }
+
+    td:first-child {
+      white-space: normal;
+    }
+  }
+</style>

@@ -1,0 +1,516 @@
+# Mini Canvas + Chat Agent
+
+A local web app: a chat panel on the left, a canvas on the right. Chat is forwarded to the
+**Claude Code CLI** (`claude`) that is already installed and signed in on this laptop, and
+the agent edits the canvas through a small MCP server in this repo.
+
+## Prerequisites
+
+- Node.js 22 or newer
+- Claude Code CLI installed, on `PATH`, and signed in (`claude` runs in the terminal)
+
+## Install & run
+
+```bash
+npm install
+npm run dev        # open http://127.0.0.1:4321
+```
+
+Production mode (still a single Node process):
+
+```bash
+npm run build
+npm start          # node dist/server/entry.mjs on 127.0.0.1:4321
+```
+
+Run the commands from the project root — the server uses the current working directory to
+find `mcp.json`, `CLAUDE.md`, and `data/`.
+
+Other commands: `npm run typecheck` (tsc), `npm run mcp` (run the MCP server on its own for debugging).
+
+## How to use it
+
+The layout: a **top bar**, a **left menu** with four tabs (Chat, Elements, Text, Designs),
+the canvas in the middle, and the **Properties + Layers** panel on the right. Click the active
+tab to close its left panel and give the canvas more room.
+
+The top bar, from left to right: the title of the active design (click to rename it), the canvas
+size (click to change the size), the design's design system, then on the right the slide status
+and zoom, the button that opens/closes the right panel, and **Share**. Behind that button are the
+downloads (a PNG of the slide on screen, or a ZIP of all slides when there is more than one) and
+the **Share link**.
+
+- **Chat**: type a request to the agent, e.g. *"Make an article thumbnail with a big title and a
+  dark blue background"*. The reply text appears gradually; tool use is shown as chips such as
+  `🔧 add_element` (red when rejected, e.g. an element out of bounds). **Stop** cancels the reply
+  in progress (the `claude` process is killed). Messages always go to the active design.
+- **Elements**: click to add to the active slide.
+  - **Uploads**: upload an image (PNG, JPEG, GIF, WebP, max. 10 MB); images uploaded before
+    appear as a gallery and can be reused. Files are stored in `data/uploads/`.
+  - **Shapes**: Rectangle, Rounded rectangle, Circle, Triangle, Diamond, Pentagon,
+    Hexagon, Star, Speech bubble, Heart.
+  - **Lines**: Line, Dashed line, Arrow, Double arrow (thickness, direction, dashes, and both
+    ends are set from the toolbar; 8 directions).
+  - **Flowchart**: Start/End, Process, Decision, Data, Document, Subprocess, and
+    Connector items, each standing on its own with its label inside.
+  - **Network**: Internet, Router, Switch, Firewall, Server, Database, PC, Laptop,
+    Smartphone, Wi-Fi, and Printer items (an icon with its label below).
+  - **Icons**: Check, Cross, Info, Warning, Location, Phone, Email, Calendar, Person.
+  - **Table**: cell contents and the number of rows/columns are set in the Properties panel.
+  - **Chart**: Bar, Line, Pie, Donut; the type and data are set in the Properties panel.
+  - **Connecting items**: select an element, click the **Connect** button in the small bar
+    next to it, then click the target element (`Esc` to cancel). The connector line attaches to
+    both elements and moves along when either one is moved or resized; deleting an element
+    also deletes its lines. Click a line to select it: the label is entered in the Properties
+    panel, and the color, thickness, and arrowhead are set from the toolbar. Any element can be
+    connected, including plain shapes, text, and images.
+- **Text**: Heading 1 through Heading 6 and Body text.
+- **Designs**: one design = one canvas + one conversation with the agent.
+  **New design** always starts by filling in the **design system** (see below), then
+  creates a new canvas with that design system's background color; click another design to load
+  its canvas and conversation; **✎** renames it (the initial title is taken from the first
+  message); **×** deletes the design along with its canvas. While the agent is still working,
+  creating/switching/deleting designs is rejected.
+
+- **Design system** (required for every new design): a name, five colors (Background, Text,
+  Primary, Secondary, Accent), a font, and style notes. The dialog runs in three steps:
+  1. **Source**: choose **Website** or **.md file**;
+  2. **Import**: for a website, enter its address then **Fetch** (the server reads the site's
+     HTML and CSS and guesses its colors and font; it is a heuristic, so check the result); for
+     an .md file, its contents become the style notes and labeled `#hex` colors (e.g.
+     "Primary: #c8553d", "Background: #1b1410") are used as the palette;
+  3. **Review**: the imported result can be adjusted before saving. **Re-import** goes back to
+     step 1.
+
+  After that: new slides automatically get the Background color, new elements use the design
+  system's colors and font, the Properties panel shows the palette as color buttons, and the
+  agent is required to follow it (read through `get_canvas`). The button named after the design
+  system in the top bar opens the same dialog directly at the Review step; older designs that
+  do not have one yet can fill it in there.
+
+- **Manual editing on the canvas.** Click an element to select it, drag to move it, pull
+  its handles to resize it. The small bar next to the selected element holds **Duplicate** and
+  **Delete**. Keyboard: `Delete` deletes, `Ctrl+D` duplicates, arrows nudge 1 px (`Shift` = 10 px),
+  `Esc` deselects. Elements cannot leave the canvas bounds. Manual edits and the agent write
+  to the same file, so you can take turns.
+- **The floating toolbar** above the canvas changes its contents to match the selected layer:
+  - text: font (Sans/Serif/Mono), font size (− number +), color, bold, italic,
+    underline, strikethrough, uppercase, alignment (left/center/right);
+  - rectangle: color and rounded corners; line/arrow: color, thickness, direction;
+  - circle, triangle, table, chart, flowchart/network items: color; image: no color;
+  - connector line: color, thickness, arrowhead;
+  - all types: transparency and **Position** (align to the left/center/right/top/middle/bottom of the canvas).
+- **The right panel** (the panel icon button at the top right, open by default) has two sections, Properties on top and Layers below:
+  - **Layers**: all elements of the active slide, frontmost on top. Click a row to select it, drag
+    a row to change the stacking order, or use the up/down arrows.
+  - **Properties**: for the selected layer: X, Y, Width, Height (numbers, clamped to the canvas
+    bounds), Color (a color picker, or type a CSS value such as `#ff5a36` / `tomato`), and Text
+    (multi-line) for text elements; for tables: cell contents plus adding/deleting rows and columns;
+    for charts: the chart type and its data series. Double-clicking text on the canvas opens its text field directly.
+- The canvas size button in the top bar converts the canvas to another preset through a
+  confirmation dialog. Elements are not deleted. With **Fit elements** (on by default) the
+  background is stretched to fill the new size and the content is scaled and then centered;
+  without it element positions are left alone. Applies to all slides.
+- **Single image or carousel.** The canvas holds one or more slides of the same size:
+  1 slide = a single image, several slides = a carousel (maximum 20). Just ask in chat,
+  e.g. *"Make a 5-slide carousel about tips for writing headlines"*, or add slides yourself with
+  the **+** button in the strip below the canvas. Click a thumbnail to switch slides, **×** to delete it.
+  The slide on screen is the "active slide": that is where the agent works when you say "this slide".
+- **Share → Download all slides (ZIP)** downloads all slides (`slide-01.png`, …) in one archive.
+- **Share → Download this slide (PNG)** saves the slide on screen as a PNG, always at the
+  current canvas size. Need another size? Change the size first, then download.
+- **Share → Share link** creates a `/s/<token>` address: a view-only page with all the slides of
+  that design, which anyone holding the link can open without signing in. Its contents always
+  follow the latest canvas, and the design title is shown there too. **Turn off link** makes
+  the old address invalid. To make it reachable from outside this computer: set `CANVAS_PUBLIC_URL`
+  to your domain, list its host in `CANVAS_ALLOWED_HOSTS`, and forward `/s/*` in the reverse
+  proxy (see the reverse proxy section below).
+
+| Preset      | Size        | Use               |
+| ----------- | ----------- | ----------------- |
+| `thumbnail` | 1200 × 675  | Slide (default) |
+| `ig-feed`   | 1080 × 1440 | IG Feed           |
+| `ig-reels`  | 1080 × 1920 | IG Reels          |
+
+### Attachments in chat
+
+A chat message can carry up to 6 attachments: click the paperclip button, **paste an image from
+the clipboard** (Ctrl+V in the message field), or drag files onto the Chat panel.
+
+- **Images** (PNG, JPEG, GIF, WebP, max. 10 MB) are stored through the same upload path as the
+  Elements tab. The agent is told the `src` and the file path, so it can look at the contents and
+  place the image on the canvas as an `image` element. The agent's read permission is opened only
+  for the `data/uploads/` folder, and only on messages that carry attachments (Claude Code:
+  `Read(...)`; Codex: `-i`; Antigravity: `read_file(...)`).
+- **Text files** (.md, .txt, .csv, .json, max. 200 KB) are not stored on the server: their
+  contents are inserted into the message (truncated at 12,000 characters).
+
+### Side panels
+
+The left panel (Chat, Elements, Text, Designs) and the right panel (Properties & Layers) can be
+closed with the × button in the panel header; the left panel is reopened from the menu, the right
+panel from the button in the top bar. Both widths are set by dragging the panel edge that faces
+the canvas (double-click to return to the default width; left/right arrows while the handle is
+focused). The widths and open/closed state are remembered per browser.
+
+### Choosing an agent
+
+In the Chat panel header there is a small pill (e.g. "Claude Code · Haiku"); click it to choose the **Agent**: Claude Code (`claude`), Codex CLI (`codex`), or
+Antigravity (`agy`). Only CLIs installed on this computer's PATH can be chosen; the rest
+are shown as "not installed". Each CLI uses its own sign-in, so sign in once in the
+terminal first (e.g. run `agy`, `codex`, or `claude`).
+
+- Next to it is the **model** choice for that agent. The list is taken from the CLI itself
+  (`codex debug models`, `agy models`; for Claude Code it is the aliases `fable`, `opus`, `sonnet`,
+  `haiku`). "Default model" means following the CLI's settings. Changing the model does not break the conversation.
+- The choice applies per design. Changing the agent in the middle of a design starts a new
+  conversation in that CLI (history cannot be carried between CLIs); the canvas stays.
+- All agents use the same canvas MCP server and instructions (`CLAUDE.md`; `AGENTS.md` is a
+  symlink to that file for Codex and Antigravity).
+- Each agent's permissions are limited to the canvas tools: Claude Code through `--allowedTools`
+  (plus web reading), Codex through the `read-only` sandbox + upfront approval for the `canvas`
+  MCP only, Antigravity through per-turn `--settings`: allowed `mcp(canvas/*)` and `read_url(*)`;
+  denied `command(*)`, `write_file(*)`, and `execute_url(*)` (terminal commands, file writes, browser). Antigravity reads its MCP list from
+  `.agents/mcp_config.json`, which is written automatically when that agent is used. The data
+  folder is passed to the MCP server through the `--data-dir` argument.
+- The commands can be overridden through the environment variables `CLAUDE_BIN`, `CODEX_BIN`, `AGY_BIN`.
+- Claude Code shows the reply per token; Codex and Antigravity per message chunk.
+- Tool steps (`get_canvas`, `add_element`, ...) are shown as a single status line whose contents
+  change while the agent works, not one bubble per step.
+
+### On a phone
+
+On screens 760 px wide or narrower the arrangement changes: the menu (Chat, Elements, Text, Designs)
+becomes a tab bar at the bottom of the screen, and the opened panel appears as a bottom sheet while
+the canvas shrinks to fill the remaining space above it. The Properties & Layers panel (the button
+in the top bar) uses the same place, so only one panel is open at a time. The top bar is reduced to
+icons, and the toolbar becomes a single row that can be scrolled sideways.
+
+The server only accepts connections from this computer itself (127.0.0.1), so the phone layout
+is tried through device mode in the browser's DevTools, not from another phone on the network.
+
+## API for other apps
+
+The same information, filled in with this server's address, API key, presets and installed
+agents, is available inside the app: **Integrate** in the menu rail (desktop) opens
+`/integrations`, a guide with copyable examples for curl, JavaScript, Python and n8n.
+
+Other apps **on the same computer** can use Mini Canvas through `/api/v1`: creating
+designs, sending chat to the agent, attaching images, and downloading the results. (The server
+still only listens on `127.0.0.1`, so this API cannot be called from another computer.)
+
+**API key.** Every request must carry `Authorization: Bearer <key>` (or the `X-API-Key`
+header). The key is created automatically in `data/api-key.json`; show it with:
+
+```bash
+npm run api-key
+```
+
+You can set the key yourself through the `CANVAS_API_KEY` environment variable (at least 16 characters).
+This key belongs to this app; it is not the credential of any agent CLI. Requests from a browser on
+another origin are allowed (CORS) as long as they carry the key.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1` | Endpoint summary |
+| `GET /api/v1/agents` | Installed agent CLIs and their models |
+| `GET /api/v1/designs` | List of designs |
+| `POST /api/v1/designs` | Create a design: `{ title?, preset?, designSystem?, designSystemUrl? }` |
+| `GET /api/v1/designs/:id` | Design details, canvas contents, download links |
+| `DELETE /api/v1/designs/:id` | Delete a design |
+| `POST /api/v1/designs/:id/chat` | Send a message: `{ message, agent?, model?, attachments?, stream? }` |
+| `POST /api/v1/uploads` | Upload an image (raw body or multipart field `file`) → `{ src }` |
+| `POST /api/v1/images/import` | Download an image from a public URL into the uploads: `{ url }` → `{ src, width, height }` (SVG becomes PNG) |
+| `POST /api/v1/images/svg` | Draw SVG markup into a PNG in the uploads: `{ svg, width? }` → `{ src, width, height }` |
+| `GET /api/v1/images/search` | Stock photos: `?query=&orientation=&count=` → `{ providers, photos }`; needs `PEXELS_API_KEY` or `UNSPLASH_ACCESS_KEY` |
+| `GET /api/v1/designs/:id/slides/:n.png` | Download one slide as PNG (`:n.svg` for SVG) |
+| `GET /api/v1/designs/:id/download` | Download all slides as a ZIP of PNGs |
+
+A complete example flow:
+
+```bash
+KEY=$(npm run -s api-key)
+API=http://127.0.0.1:4321/api/v1
+
+# 1. Create a design (the design system may come from a website; without it a neutral palette is used)
+SID=$(curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
+  -d '{"title":"Promo poster","preset":"ig-feed","designSystemUrl":"example.com"}' \
+  $API/designs | jq -r .design.id)
+
+# 2. Upload an image to attach
+SRC=$(curl -s -H "Authorization: Bearer $KEY" -F file=@logo.png $API/uploads | jq -r .src)
+
+# 3. Send a chat (waits for the agent to finish, then replies with JSON)
+curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
+  -d "{\"message\":\"Make a promo poster, put the attached logo at the top\",\"agent\":\"claude\",\"attachments\":[\"$SRC\"]}" \
+  $API/designs/$SID/chat
+
+# 4. Download the result
+curl -s -H "Authorization: Bearer $KEY" -o slide-1.png $API/designs/$SID/slides/1.png
+curl -s -H "Authorization: Bearer $KEY" -o all.zip    $API/designs/$SID/download
+```
+
+Things to know:
+
+- **Chat reply** (without `stream`): `{ ok, reply, steps: [{ tool, ok }], errors, design, canvas }`;
+  `canvas.slides[].png` holds the download link for each slide. With `"stream": true` the reply is
+  Server-Sent Events: `start`, `text`, `tool`, `error`, then `done`. The shape is the same for all three agents.
+- **One agent at a time.** There is only one working canvas, so a second chat while the agent is
+  still working gets a `409`. Sending a chat to another design makes that design active; the UI in
+  the browser switches over within a few seconds.
+- **Attachments**: images only (PNG, JPEG, GIF, WebP, max. 10 MB, 6 per message). For text files,
+  insert their contents into `message`.
+- **PNGs are rendered on the server** (no browser) with the same renderer as the view, then
+  rasterized by resvg. Shapes and layout match the Download button in the UI; the font
+  may differ slightly because the server uses the system's default sans-serif font (fontconfig),
+  while the browser uses the desktop interface font.
+- Status codes: `400` invalid body, `401` wrong key, `404` design/slide not found,
+  `409` the agent is working, `415` unsupported upload format, `422` the design system website
+  could not be read.
+
+### Calling the API from another server (n8n, Hermes, etc.)
+
+By default the API can only be called from this computer. If your n8n/Hermes runs on another
+machine and this computer has a public IP, do not open the app's port directly to the internet:
+the chat endpoint runs an agent CLI signed in with your account, and its only guard
+is the API key. Put an HTTPS reverse proxy in front of it; the app itself keeps listening on
+`127.0.0.1`.
+
+What you need: a domain that points to this computer's public IP (e.g. `canvas.example.com`),
+and ports 80 and 443 open (for automatic HTTPS certificates).
+
+**1. Run the app with two extra settings**
+
+```bash
+npm run build
+CANVAS_ALLOWED_HOSTS=canvas.example.com \
+CANVAS_PUBLIC_URL=https://canvas.example.com \
+CANVAS_API_KEY="$(openssl rand -base64 32)" \
+npm start
+```
+
+- `CANVAS_ALLOWED_HOSTS`: extra hosts (comma-separated) the server answers to. On those hosts
+  `/api/v1` and `/s/` share links always work. **The UI itself opens there only when sign-in is
+  configured** (`CANVAS_LOGIN_USER` and `CANVAS_LOGIN_PASSWORD`); without it the UI stays
+  reachable only through `127.0.0.1`.
+- `CANVAS_PUBLIC_URL`: the public address used to build the download links in API replies
+  and the share links.
+- `CANVAS_API_KEY`: optional; without it the key in `data/api-key.json` is used. Save the value,
+  because the `openssl rand` above produces a new key every time it runs.
+
+**2. Set up the reverse proxy.** An example with [Caddy](https://caddyserver.com) (`/etc/caddy/Caddyfile`),
+which handles HTTPS certificates itself and only forwards `/api/v1`:
+
+```caddyfile
+canvas.example.com {
+	# Only the API is exposed; the UI and other endpoints are not.
+	# For share links, add /s/* to this path list.
+	@api path /api/v1 /api/v1/*
+	handle @api {
+		# Optional but recommended: only accept your n8n/Hermes server's IP.
+		# @outside not remote_ip 203.0.113.10
+		# respond @outside 403
+
+		reverse_proxy 127.0.0.1:4321 {
+			# Chat waits for the agent to finish; allow up to 10 minutes.
+			transport http {
+				response_header_timeout 10m
+			}
+			# Do not hold back reply chunks in stream mode.
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+```
+
+To put the whole app on the domain (UI behind sign-in), set `CANVAS_LOGIN_USER` and
+`CANVAS_LOGIN_PASSWORD`, then forward everything instead of only `/api/v1`: replace the `@api` and
+`handle` blocks above with a single `reverse_proxy 127.0.0.1:4321 { ... }` using the same options.
+Serve it over HTTPS (Caddy does this by itself) and keep the proxy's default `Host`,
+`X-Forwarded-Proto` and `X-Forwarded-For` headers: the app uses them for the cookie's `Secure`
+flag, for share-link addresses, and to limit sign-in attempts per client (8 wrong tries, then a
+15-minute wait). Anyone who signs in can run the agent on this machine, so use a long password.
+
+Then `sudo systemctl reload caddy`. (nginx works too: forward `location /api/v1` to
+`http://127.0.0.1:4321` with `proxy_set_header Host $host;`, `proxy_read_timeout 600s;`, and
+`proxy_buffering off;`.)
+
+**3. Test from another machine**
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" https://canvas.example.com/api/v1/agents
+```
+
+A `401` reply means the key is wrong; `403` means the domain is not in `CANVAS_ALLOWED_HOSTS` yet.
+
+**4. Use it in n8n** (*HTTP Request* node)
+
+| Task | Node settings |
+| --- | --- |
+| All requests | Header `Authorization` = `Bearer <key>` (save it as a *Header Auth* credential) |
+| Create a design | `POST https://canvas.example.com/api/v1/designs`, JSON body `{ "title": "...", "preset": "ig-feed" }` |
+| Send a chat | `POST .../designs/{{ $json.design.id }}/chat`, JSON body `{ "message": "...", "agent": "claude" }`; raise **Options → Timeout** to 600000 ms |
+| Attach an image | `POST .../uploads`, Body Content Type *Form-Data*, field `file` of type *n8n Binary File*; use the `src` from the reply in `attachments` |
+| Download the result | `GET` to `canvas.slides[0].png` from the chat reply, **Response Format** = *File* |
+
+Notes:
+
+- n8n in **Docker on the same computer** needs no proxy: run the container with
+  `--network host` and call `http://127.0.0.1:4321/api/v1/...`.
+- Without a domain (IP only) automatic HTTPS is not available. The safe option is a private tunnel
+  (Tailscale or `ssh -L 4321:127.0.0.1:4321 user@public-ip` from the n8n server), which needs
+  no settings at all in this app.
+- The API key is equivalent to a password: anyone holding it can run the agent with your CLI
+  account. Replace the key if it has ever leaked (delete `data/api-key.json` or change `CANVAS_API_KEY`,
+  then restart the server).
+- Only one chat can run at a time (`409` on a clash); arrange your workflow to run
+  sequentially.
+
+## How it works
+
+```
+Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -p … ──stdio──▶ MCP server "canvas"
+   ▲            SSE ◀──────── stdout stream-json                               │
+   └──GET /api/canvas (polling 1 s)────▶ data/canvas.json ◀──── read/write ────┘
+```
+
+1. **`POST /api/chat`** (`src/pages/api/chat.ts`) receives `{ message }` and then
+   runs, through `child_process.spawn` with an argument array (no shell):
+
+   ```
+   claude -p --output-format stream-json --verbose --include-partial-messages
+          --mcp-config <root>/mcp.json --strict-mcp-config
+          --allowedTools "mcp__canvas__*" WebFetch WebSearch [--resume <conversation id of the active design>] -- <message>
+   ```
+
+   Each JSON line from stdout is forwarded to the browser as SSE (`event: claude`).
+   Messages are sent to the active design: the `session_id` from the CLI is recorded on that design in
+   `data/designs.json` and used for `--resume` on the next message. If the request is canceled, the process gets a `SIGTERM` (then `SIGKILL`
+   if needed). A failed spawn or an exit code ≠ 0 is sent as `event: error` along with
+   the tail of stderr.
+
+   Three things that deliberately differ slightly from the usual `-p <message>` form:
+   - the message is placed after `--`, because a message starting with `-` would be treated as an option by the CLI;
+   - `--include-partial-messages` so that text streams per token;
+   - `--strict-mcp-config` so that only the canvas MCP server is loaded (other MCPs belonging to
+     your account are left out, and startup is faster). Remove this flag in `chat.ts` if you do not want it.
+
+2. **The MCP server** (`mcp-server/index.ts`, registered in `mcp.json`, stdio transport)
+   provides `get_canvas`, `add_element`, `update_element`, `delete_element`,
+   `clear_canvas`, `add_slide`, `delete_slide`, `select_slide`, `set_canvas_size`, `check_slide`,
+   and the image tools `search_images`, `import_image`, `draw_svg` (`src/lib/images.ts`): stock
+   photo search, download from a public URL (private and local network addresses are refused),
+   and SVG drawn by the agent, sanitized and rendered to PNG. All three save into `data/uploads/`.
+   Input is validated with zod, and elements whose box leaves the canvas bounds are rejected.
+   All tools read/write `data/canvas.json`.
+
+   The agent cannot see the canvas, so the server also acts as a design harness
+   (`src/lib/lint.ts`): `add_element` / `update_element` refuse text that would be squeezed into
+   a box too narrow for it and say how to fix it, and `check_slide` returns the slide's design
+   problems (text fit, size, overlap, contrast, off-palette colors, margins, density) together
+   with a rendered picture of the slide. `CLAUDE.md` tells the agent to run it after every slide
+   and gives the layout, type-scale and color rules it designs by.
+
+3. **The canvas** (`src/scripts/canvas-view.ts`) polls `GET /api/canvas` every 1 second and
+   renders the state as SVG with a `viewBox` at the original size, then scales it to fit the screen.
+
+4. **`CLAUDE.md`** holds the agent instructions (always `get_canvas` first, adapt the layout to
+   the ratio, reply briefly in the user's language). The CLI loads it automatically because it is run
+   from the project root.
+
+### Designs and data files
+
+`data/canvas.json` always holds the canvas of the **active** design; this is what the API
+and the MCP server read/write. `data/designs.json` stores `{ activeId, designs }`, and each design has
+a copy of its canvas in `data/canvases/<id>.json`. The design system is stored inside the design's canvas
+(`designSystem`), so it moves along with the design. When switching designs, the active canvas is saved to
+its file and then the target design's canvas is loaded into `canvas.json`. The chat history shown in the panel
+is stored in the browser (localStorage) per design; what the agent remembers is still managed by the `claude` CLI.
+
+### Format of `data/canvas.json`
+
+```json
+{
+  "preset": "ig-feed",
+  "width": 1080,
+  "height": 1440,
+  "activeSlide": 1,
+  "slides": [
+    {
+      "id": "sl_x1y2z3",
+      "elements": [
+        { "id": "el_ab12cd", "type": "rect", "x": 0, "y": 0, "width": 1080, "height": 1440, "fill": "#1e2a44", "text": "" }
+      ]
+    }
+  ]
+}
+```
+
+`activeSlide` is 1-based. Files in the old format (`elements` directly at the root) are automatically read
+as a single slide.
+
+`type` can be `rect`, `circle`, `triangle`, `text`, `line`, `arrow`, `image`, `table`, `chart`,
+`polygon` (other shapes through `shape`), `node` (flowchart/network/icon items), or `connector`
+(connector lines).
+Type-specific data: `src` (image), `strokeWidth` + `direction` (line/arrow), `cells` (table),
+`chartType` + `data` (chart), `kind` (node), `from` + `to` + `arrow` (connector). Each element also stores styles: `opacity`, `radius`, `fontFamily`, `bold`, `italic`, `underline`,
+`strike`, `uppercase`, `align` (older elements without these fields automatically use the default values).
+
+Images may only point to uploaded files (`/api/uploads/...`); the file type is detected from
+its contents, not from its name.
+
+`x`,`y` is the top-left corner of the bounding box for all types. `circle` is drawn as an
+ellipse that fits the box; `text` uses the box height as the font size (divided by the number of lines)
+and is compressed when it is wider than its box. Later elements sit on top.
+
+## Structure
+
+```
+astro.config.mjs        SSR + Node standalone adapter, host 127.0.0.1
+mcp.json                MCP configuration for the CLI
+CLAUDE.md               agent instructions
+mcp-server/index.ts     MCP server "canvas"
+src/lib/canvas.ts       canvas model, validation, operations (used by API + MCP)
+src/lib/designs.ts     designs (canvas + conversation), switch/create/delete
+src/lib/design-*.ts     design system schema + extraction from a website
+src/lib/store.ts        atomic JSON read/write
+src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
+src/pages/api/          chat.ts, canvas.ts, designs.ts, upload.ts, uploads/[name].ts
+src/pages/index.astro   the page
+src/scripts/            browser scripts (left menu, chat, canvas + slide strip, editor, toolbar, Layers panel, download)
+data/                   canvas.json, designs.json, canvases/, uploads/ (created automatically)
+```
+
+## Security
+
+- The server only listens on `127.0.0.1` (dev: `astro.config.mjs`; production: `HOST` in `npm start`).
+- The middleware rejects requests with a non-loopback `Host` header or an `Origin` from another site,
+  so that other web pages in the browser cannot give the agent orders.
+- Hosts other than loopback are accepted only when listed in `CANVAS_ALLOWED_HOSTS` (used when
+  placed behind a reverse proxy). There `/api/v1` and `/s/` share links always work; the UI and the
+  rest of `/api` work only when sign-in is configured, and answer `403` otherwise.
+- Requests that change state must carry an `Origin` matching `Host`, and sign-in is limited to
+  8 wrong attempts per client per 15 minutes.
+- `/s/<token>` share links are read-only and need no sign-in; their guard is a random 128-bit token
+  in the address, so treat the link like a file you send.
+- UI sign-in (optional): set `CANVAS_LOGIN_USER` and `CANVAS_LOGIN_PASSWORD` in env or in the
+  `.env` file (example: `.env.example`), then restart the server. The UI and `/api` other than
+  `/api/v1` then require signing in at `/login`; the session is kept in a signed cookie for 7 days,
+  and changing the password signs out all sessions. There is no user table; when both variables are
+  empty, the UI is open without sign-in. `/api/v1` is not affected and keeps using the API key.
+- Exception: `/api/v1` may be called from other origins, but requires the API key
+  (`data/api-key.json`, not tracked by git). Anyone holding that key can run the agent
+  on this computer, so treat it like a password.
+- This app never reads or stores the credentials/tokens of any agent CLI.
+  Authentication is handled entirely by each CLI; only the conversation id and its title are stored.
+- The agent is only allowed to use the canvas tools, read the web, and view attached images. Terminal
+  commands and file edits are denied. The per-CLI rules are in `src/lib/agents.ts`.
+
+## Notes
+
+- Every chat message is one `claude -p` invocation and uses your Claude account's quota.
+- Optional variables: `CLAUDE_BIN` (path to the `claude` binary), `CANVAS_DATA_DIR` (location of the data folder),
+  `PORT` (production mode port).

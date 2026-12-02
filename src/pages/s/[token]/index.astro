@@ -1,0 +1,185 @@
+---
+/**
+ * Share link page: the slides of one design, view-only and with no sign-in.
+ * Always shows the current canvas content. Its styles are inline so this page needs no
+ * other assets (a reverse proxy only has to forward /s/*).
+ */
+import { originOf } from '../../../lib/api-v1.ts';
+import { UNTITLED, readSharedDesign } from '../../../lib/designs.ts';
+
+export const prerender = false;
+
+const { token } = Astro.params;
+const shared = await readSharedDesign(token);
+if (!shared) {
+  return new Response('This link is not valid or has been turned off.', {
+    status: 404,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+const { design, canvas } = shared;
+const title = design.title === UNTITLED ? 'Mini Canvas' : design.title;
+const count = canvas.slides.length;
+const base = `/s/${token}`;
+// Landscape canvases (Slide) stack top to bottom at up to 960px wide. Portrait ones (IG Feed,
+// IG Reels) sit side by side on desktop, in columns narrow enough that a whole slide fits on
+// screen; on phones every layout stacks.
+const portrait = canvas.height > canvas.width;
+const maxWidth = portrait ? 520 : 960;
+const column = Math.round(Math.min(320, (600 * canvas.width) / canvas.height));
+Astro.response.headers.set('cache-control', 'no-store');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{title}</title>
+    <meta property="og:title" content={title} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content={`${originOf(Astro.request, Astro.url)}${base}/1.png`} />
+    <meta property="og:image:width" content={String(canvas.width)} />
+    <meta property="og:image:height" content={String(canvas.height)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <main class:list={{ row: portrait && count > 1 }} style={`--max: ${maxWidth}px; --col: ${column}px`}>
+      <header>
+        <h1>{title}</h1>
+        <p>{count > 1 ? `${count} slides · ` : ''}{canvas.width} × {canvas.height}</p>
+      </header>
+      <div class="slides">
+      {
+        canvas.slides.map((_, i) => (
+          <figure>
+            <img
+              src={`${base}/${i + 1}.png`}
+              width={canvas.width}
+              height={canvas.height}
+              alt={count > 1 ? `Slide ${i + 1} of ${count}` : title}
+              loading={i === 0 ? 'eager' : 'lazy'}
+            />
+            <figcaption>
+              <span>{count > 1 ? `${i + 1} / ${count}` : ''}</span>
+              <a href={`${base}/${i + 1}.png?download=1`}>Download PNG</a>
+            </figcaption>
+          </figure>
+        ))
+      }
+      </div>
+      <footer>Made with Mini Canvas</footer>
+    </main>
+  </body>
+</html>
+
+<style is:inline>
+  :root {
+    --bg: #f4f4f1;
+    --line: #e2e1dc;
+    --text: #1f1f1c;
+    --muted: #77756d;
+    --accent: #2f5fd0;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 14px;
+    color: var(--text);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a;
+      --line: #33353a;
+      --text: #ececea;
+      --muted: #9a9aa0;
+      --accent: #6b93f5;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+  }
+
+  main {
+    width: 100%;
+    max-width: calc(var(--max) + 32px);
+    margin: 0 auto;
+    padding: 28px 16px 40px;
+  }
+
+  h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+
+  header p {
+    margin: 0 0 20px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .slides {
+    display: grid;
+    gap: 24px;
+    margin-bottom: 24px;
+  }
+
+  figure {
+    margin: 0;
+    min-width: 0;
+  }
+
+  /* Desktop, portrait carousel: slides side by side, wrapping onto more rows as needed. */
+  @media (min-width: 761px) {
+    main.row {
+      max-width: 1560px;
+    }
+
+    main.row .slides {
+      grid-template-columns: repeat(auto-fill, minmax(220px, var(--col)));
+    }
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    background: var(--line);
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 12px 30px -16px rgb(0 0 0 / 0.35);
+  }
+
+  figcaption {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 2px 0;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  footer {
+    padding-top: 8px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 13px;
+  }
+</style>

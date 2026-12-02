@@ -1,0 +1,110 @@
+/**
+ * GET  /api/canvas  -> canvas state (polled by the browser every 1 second)
+ * POST /api/canvas  -> actions from the UI:
+ *   { action: "set_preset",   preset, fit? }  convert the size; fit = elements are adjusted too
+ *   { action: "select_slide", slide }         select the slide shown
+ *   { action: "add_slide" }                   add an empty slide at the end
+ *   { action: "delete_slide", slide }         delete one slide
+ *   { action: "add_element",    element, slide? }   manual edit: add an element
+ *   { action: "update_element", id, patch }         manual edit: move/resize/recolor/retext
+ *   { action: "delete_element", id }                manual edit: delete an element
+ *   { action: "reorder_element", id, direction }    manual edit: bring forward / send backward
+ *   { action: "move_element", id, index }            Layers panel: move to a specific stack position
+ *   { action: "set_design_system", designSystem }    set/replace the active design's design system
+ * The validation rules match the MCP tools (e.g. out-of-bounds elements are rejected).
+ */
+import type { APIRoute } from 'astro';
+import { z } from 'zod';
+import {
+  CanvasError,
+  addElement,
+  addSlide,
+  deleteElement,
+  deleteSlide,
+  elementInputSchema,
+  elementPatchSchema,
+  moveElement,
+  presetSchema,
+  readCanvas,
+  reorderElement,
+  setActiveSlide,
+  setCanvasSize,
+  setDesignSystem,
+  slideNumberSchema,
+  updateElement,
+} from '../../lib/canvas.ts';
+import { designSystemSchema } from '../../lib/design-system.ts';
+import { json, readJsonBody } from '../../lib/http.ts';
+
+export const prerender = false;
+
+export const GET: APIRoute = async () => json(await readCanvas());
+
+const elementId = z.string().min(1).max(64);
+
+const bodySchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('set_preset'), preset: presetSchema, fit: z.boolean().default(false) }),
+  z.object({ action: z.literal('select_slide'), slide: slideNumberSchema }),
+  z.object({ action: z.literal('add_slide') }),
+  z.object({ action: z.literal('delete_slide'), slide: slideNumberSchema }),
+  z.object({
+    action: z.literal('add_element'),
+    element: elementInputSchema,
+    slide: slideNumberSchema.optional(),
+  }),
+  z.object({ action: z.literal('update_element'), id: elementId, patch: elementPatchSchema }),
+  z.object({ action: z.literal('delete_element'), id: elementId }),
+  z.object({
+    action: z.literal('reorder_element'),
+    id: elementId,
+    direction: z.enum(['forward', 'backward']),
+  }),
+  z.object({ action: z.literal('set_design_system'), designSystem: designSystemSchema }),
+  z.object({ action: z.literal('move_element'), id: elementId, index: z.number().int().min(0) }),
+]);
+
+export const POST: APIRoute = async ({ request }) => {
+  const parsed = bodySchema.safeParse(await readJsonBody(request));
+  if (!parsed.success) return json({ error: 'Invalid action or parameters.' }, 400);
+  const body = parsed.data;
+
+  try {
+    switch (body.action) {
+      case 'set_preset':
+        await setCanvasSize(body.preset, { fit: body.fit });
+        break;
+      case 'select_slide':
+        await setActiveSlide(body.slide);
+        break;
+      case 'add_slide':
+        await addSlide();
+        break;
+      case 'delete_slide':
+        await deleteSlide(body.slide);
+        break;
+      case 'add_element':
+        await addElement(body.element, body.slide);
+        break;
+      case 'update_element':
+        await updateElement(body.id, body.patch);
+        break;
+      case 'delete_element':
+        await deleteElement(body.id);
+        break;
+      case 'set_design_system':
+        await setDesignSystem(body.designSystem);
+        break;
+      case 'move_element':
+        await moveElement(body.id, body.index);
+        break;
+      case 'reorder_element':
+        await reorderElement(body.id, body.direction);
+        break;
+    }
+  } catch (err) {
+    if (err instanceof CanvasError) return json({ error: err.message }, 400);
+    throw err;
+  }
+  // Always return the latest state so the UI can render right away.
+  return json(await readCanvas());
+};
