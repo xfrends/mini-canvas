@@ -201,6 +201,36 @@ export function createDesign(
   });
 }
 
+/** "Title (copy)", kept within the title length limit. */
+function copyTitle(title: string): string {
+  const suffix = ' (copy)';
+  return title.slice(0, 80 - suffix.length).trimEnd() + suffix;
+}
+
+/**
+ * Duplicate design `id`: a new design with the same canvas (slides + design system), agent and
+ * model. The conversation and the share link are not copied, so the copy starts a new
+ * conversation and is not shared. The copy becomes the active design right away.
+ */
+export function duplicateDesign(id: string): Promise<DesignStore | null> {
+  return serial(async () => {
+    const store = await load();
+    const source = store.designs.find((s) => s.id === id);
+    if (!source) return null;
+    // Save the working canvas first, so the source's file is up to date when it is the active one.
+    await stashCanvas(store.activeId);
+    const parsed = canvasSchema.safeParse(await readJson(canvasFileOf(id)));
+    const canvas = parsed.success ? parsed.data : emptyCanvas();
+
+    const copy: Design = { ...blankDesign(), title: copyTitle(source.title), agent: source.agent, model: source.model };
+    store.designs.push(copy);
+    store.activeId = copy.id;
+    await writeCanvas(canvas);
+    await save(store);
+    return sorted(store);
+  });
+}
+
 /**
  * The canvas of design `id`: the working canvas if that design is active, otherwise its
  * saved copy. null if the design doesn't exist.

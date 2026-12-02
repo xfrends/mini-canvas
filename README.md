@@ -100,18 +100,22 @@ the **Share link**.
   **New design** always starts by filling in the **design system** (see below), then
   creates a new canvas with that design system's background color; click another design to load
   its canvas and conversation; **✎** renames it (the initial title is taken from the first
-  message); **×** deletes the design along with its canvas. While the agent is still working,
-  creating/switching/deleting designs is rejected.
+  message); **⧉** duplicates it (same canvas, slides and design system; the copy opens right
+  away with a new, empty conversation and no share link); **×** deletes the design along with
+  its canvas. While the agent is still working, creating/duplicating/switching/deleting designs
+  is rejected.
 
 - **Design system** (required for every new design): a name, five colors (Background, Text,
   Primary, Secondary, Accent), a font, and style notes. The dialog runs in three steps:
-  1. **Source**: choose **Website** or **.md file**;
+  1. **Source**: choose **Website**, **.md file** or **Exported file**;
   2. **Import**: for a website, enter its address then **Fetch** (the server reads the site's
      HTML and CSS and guesses its colors and font; it is a heuristic, so check the result); for
      an .md file, its contents become the style notes and labeled `#hex` colors (e.g.
-     "Primary: #c8553d", "Background: #1b1410") are used as the palette;
+     "Primary: #c8553d", "Background: #1b1410") are used as the palette; for an exported file,
+     choose a `.design-system.json` file and it is taken over as is;
   3. **Review**: the imported result can be adjusted before saving. **Re-import** goes back to
-     step 1.
+     step 1. **Export** downloads the design system as `<name>.design-system.json`, to import
+     into a new design (or share with someone else) through the **Exported file** source.
 
   After that: new slides automatically get the Background color, new elements use the design
   system's colors and font, the Properties panel shows the palette as color buttons, and the
