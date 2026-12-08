@@ -5,6 +5,8 @@ dist/
 data/*.json
 data/*.tmp
 data/uploads/
+data/videos/
+data/audio/
 data/canvases/
 # MCP configuration for the Antigravity CLI (generated automatically when that agent is used)
 .agents/

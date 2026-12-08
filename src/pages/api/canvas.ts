@@ -11,6 +11,10 @@
  *   { action: "reorder_element", id, direction }    manual edit: bring forward / send backward
  *   { action: "move_element", id, index }            Layers panel: move to a specific stack position
  *   { action: "set_design_system", designSystem }    set/replace the active design's design system
+ *   { action: "set_scene", slide, duration?, transition? }  video: a slide's seconds on screen / transition in
+ *   { action: "set_music", music }                    video: background music { src, volume, name }, or null to remove
+ *   { action: "set_captions", captions }              video: subtitles { size, position, color, maxWords, plate }, or null = off
+ *   { action: "cut_clip", id, pause?, fill? }          video: cut a clip into scenes at the speaker's pauses (needs its transcript)
  * The validation rules match the MCP tools (e.g. out-of-bounds elements are rejected).
  */
 import type { APIRoute } from 'astro';
@@ -29,10 +33,19 @@ import {
   reorderElement,
   setActiveSlide,
   setCanvasSize,
+  setMusic,
+  setCaptions,
+  captionsSchema,
+  setScene,
+  musicSchema,
+  transitionSchema,
+  MIN_SCENE_SECONDS,
+  MAX_SCENE_SECONDS,
   setDesignSystem,
   slideNumberSchema,
   updateElement,
 } from '../../lib/canvas.ts';
+import { cutClipElement } from '../../lib/auto-edit.ts';
 import { designSystemSchema } from '../../lib/design-system.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 
@@ -61,6 +74,15 @@ const bodySchema = z.discriminatedUnion('action', [
   }),
   z.object({ action: z.literal('set_design_system'), designSystem: designSystemSchema }),
   z.object({ action: z.literal('move_element'), id: elementId, index: z.number().int().min(0) }),
+  z.object({
+    action: z.literal('set_scene'),
+    slide: slideNumberSchema,
+    duration: z.number().finite().min(MIN_SCENE_SECONDS).max(MAX_SCENE_SECONDS).optional(),
+    transition: transitionSchema.optional(),
+  }),
+  z.object({ action: z.literal('set_music'), music: musicSchema.nullable() }),
+  z.object({ action: z.literal('set_captions'), captions: captionsSchema.nullable() }),
+  z.object({ action: z.literal('cut_clip'), id: elementId, pause: z.number().min(0.2).max(5).optional(), fill: z.boolean().optional() }),
 ]);
 
 export const POST: APIRoute = async ({ request }) => {
@@ -96,6 +118,18 @@ export const POST: APIRoute = async ({ request }) => {
         break;
       case 'move_element':
         await moveElement(body.id, body.index);
+        break;
+      case 'set_music':
+        await setMusic(body.music);
+        break;
+      case 'set_captions':
+        await setCaptions(body.captions);
+        break;
+      case 'cut_clip':
+        await cutClipElement(body.id, { pause: body.pause, fill: body.fill });
+        break;
+      case 'set_scene':
+        await setScene(body.slide, { duration: body.duration, transition: body.transition });
         break;
       case 'reorder_element':
         await reorderElement(body.id, body.direction);

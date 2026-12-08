@@ -92,9 +92,22 @@ export async function postAction(body: Record<string, unknown>): Promise<CanvasS
   }
 }
 
+/**
+ * True if the design is being used as a video: a video size, a clip on a slide, or any scene
+ * timing changed from the default. Only then are seconds shown under the thumbnails.
+ */
+export function isVideoDesign(state: CanvasState): boolean {
+  return (
+    state.preset === 'youtube' ||
+    state.preset === 'ig-reels' ||
+    state.slides.some((s) => s.duration !== 4 || s.transition !== 'none' || s.elements.some((e) => e.type === 'video'))
+  );
+}
+
 function renderStrip(state: CanvasState): void {
   const items: HTMLElement[] = [];
   slideSvgs = [];
+  const timed = isVideoDesign(state);
 
   state.slides.forEach((slide, i) => {
     const number = i + 1;
@@ -119,6 +132,13 @@ function renderStrip(state: CanvasState): void {
     const label = document.createElement('span');
     label.className = 'slide-number';
     label.textContent = String(number);
+    if (timed) {
+      const secs = document.createElement('span');
+      secs.className = 'slide-seconds';
+      secs.textContent = `${slide.duration}s`;
+      secs.title = 'Seconds on screen in the video (Video tab)';
+      label.append(secs);
+    }
 
     item.append(thumb, label);
 
@@ -173,7 +193,7 @@ function render(state: CanvasState): void {
  */
 export function previewElements(elements: CanvasElement[]): void {
   if (!current) return;
-  fillSlide(svg, current, { id: 'preview', elements });
+  fillSlide(svg, current, { id: 'preview', elements, duration: 0, transition: 'none' });
   fitTexts(svg);
 }
 

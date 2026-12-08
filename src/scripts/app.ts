@@ -12,6 +12,8 @@ import { initSheet } from './sheet.ts';
 import { initSidebar } from './sidebar.ts';
 import { initToolbar } from './toolbar.ts';
 import { initUploads } from './uploads.ts';
+import { initTimeline } from './timeline.ts';
+import { initVideo } from './video.ts';
 
 // Sign-in session expired (or the server restarted with another account): the API answers 401, back to sign-in.
 const nativeFetch = window.fetch.bind(window);
@@ -30,6 +32,8 @@ initToolbar();
 initPropsData();
 initLayers();
 initUploads();
+initVideo();
+initTimeline();
 initDesignSystem();
 initChat();
 initExport();

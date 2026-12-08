@@ -8,7 +8,8 @@
 import { execFile } from 'node:child_process';
 import { Resvg, type ResvgRenderOptions } from '@resvg/resvg-js';
 import { parseHTML } from 'linkedom';
-import { renderElement } from '../scripts/render.ts';
+import { animationAt, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
+import { applyAnimation, renderAnimated, renderElement, squeezeText } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
 import { readUpload } from './uploads.ts';
 
@@ -101,10 +102,7 @@ function fitTexts(root: Element, font: ResvgRenderOptions['font']): void {
     if (!(max > 0) || !text.textContent?.trim()) continue;
     const width = naturalWidth(text, root, font);
     if (width === null) continue; // text that can't be measured is left as is
-    if (width > max) {
-      text.setAttribute('textLength', String(max));
-      text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-    }
+    if (width > max) squeezeText(text as unknown as Parameters<typeof squeezeText>[0], width, max);
   }
 }
 
@@ -252,4 +250,82 @@ export function resolveColor(color: string): { hex: string; alpha: number } {
   }
   colorCache.set(color, result);
   return result;
+}
+
+/**
+ * Some of a slide's elements as one transparent PNG the size of the canvas: a still layer for
+ * the video export (lib/export-video.ts), which stacks such layers with the video clips between
+ * them. `slide` gives connectors the elements they link.
+ */
+export async function renderLayerPng(state: CanvasState, slide: Slide, elements: Slide['elements']): Promise<Buffer> {
+  const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
+  root.setAttribute('xmlns', SVG_NS);
+  root.setAttribute('width', String(state.width));
+  root.setAttribute('height', String(state.height));
+  root.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+  const siblings = slide.elements as unknown as Parameters<typeof renderElement>[1] & object;
+  for (const el of elements) {
+    root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0], siblings) as unknown as Element);
+  }
+  await inlineImages(root);
+  const font = await fonts();
+  fitTexts(root, font.measure);
+  return new Resvg(root.outerHTML, { font: font.render, fitTo: { mode: 'original' } }).render().asPng();
+}
+
+/** The color behind a slide's elements, as the PNG export paints it ("RRGGBB"). */
+export function slideBackgroundHex(state: CanvasState, slide: Slide): string {
+  return resolveColor(backgroundFill(state, slide)).hex;
+}
+
+/** Text that the default font files may not cover (anything beyond Latin, Greek and Cyrillic, e.g. CJK, Arabic, emoji). */
+const NEEDS_SYSTEM_FONTS = /[^\u0000-\u052F\u1E00-\u20CF\u2100-\u214F\u2190-\u21FF\u2200-\u22FF]/;
+
+/**
+ * Draws the animated elements of a slide frame by frame, for the video export. The SVG is built
+ * once; for each frame only the animation attributes change before it is rasterized. A frame that
+ * looks the same as the one before is not drawn again.
+ *
+ * `frame(t)` returns the picture `t` seconds into the scene as raw RGBA pixels the size of the
+ * canvas, alpha premultiplied (what resvg produces; ffmpeg is told so).
+ */
+export async function createMotionRenderer(
+  state: CanvasState,
+  slide: Slide,
+  elements: Slide['elements'],
+): Promise<{ frame(t: number): Buffer }> {
+  const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
+  root.setAttribute('xmlns', SVG_NS);
+  root.setAttribute('width', String(state.width));
+  root.setAttribute('height', String(state.height));
+  root.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+  type RenderEl = Parameters<typeof renderElement>[0];
+  const siblings = slide.elements as unknown as RenderEl[];
+  const parts = elements.map((el) => {
+    const wrapper = renderAnimated(el as unknown as RenderEl, siblings) as unknown as Element;
+    root.append(wrapper);
+    return { el: el as unknown as RenderEl, wrapper, words: el.type === 'text' ? wordCount(el.text) : 0 };
+  });
+  await inlineImages(root);
+  const available = await fonts();
+  // Text is fitted once, at rest: squeezing does not depend on the animation.
+  fitTexts(root, available.measure);
+  // Loading every system font costs ~0.1s per frame, so it is done only for scripts that need it.
+  const needsAll = elements.some((el) => NEEDS_SYSTEM_FONTS.test(el.text ?? ''));
+  const font = needsAll ? available.render : available.measure;
+  const travel = travelFor(state);
+
+  let lastKey = '';
+  let last: Buffer | null = null;
+  return {
+    frame(t: number): Buffer {
+      const states = parts.map((part) => animationAt(part.el, t, travel, part.words));
+      const key = states.map(stateKey).join('|');
+      if (last && key === lastKey) return last;
+      parts.forEach((part, i) => applyAnimation(part.wrapper, part.el, states[i]!));
+      last = new Resvg(root.outerHTML, { font, fitTo: { mode: 'original' } }).render().pixels;
+      lastKey = key;
+      return last;
+    },
+  };
 }

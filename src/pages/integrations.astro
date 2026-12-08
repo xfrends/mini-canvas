@@ -88,6 +88,10 @@ change, attach images, and download the finished slides as PNG. Use only what is
 - GET /designs/:id/download      -> ZIP of all slides (slide-01.png, slide-02.png, ...)
 - GET /designs/:id/pptx          -> all slides as one editable PowerPoint file (.pptx); text, shapes,
                                     lines, tables and pictures stay editable, charts and diagrams are pictures
+- GET /designs/:id/video         -> the design as an MP4 video: each slide is a scene shown for its "duration"
+                                    seconds with its "transition" (the agent sets both when asked for a video).
+                                    The request waits while the video renders (about as long as the video): use
+                                    a timeout of several minutes
 - POST /uploads                  raw image body (Content-Type: image/png etc.), or multipart/form-data
                                  with a field named "file" -> 201 { src }
 - POST /images/import            { url } -> 201 { src, width, height }
@@ -124,7 +128,7 @@ These always show the current state of the design and stop working when the link
   style rules for the agent, up to 20,000 characters. source: optional label of where it came from. Or pass designSystemUrl (a website) and the palette and fonts
   are detected from it (422 if the site cannot be read). With neither, a neutral default is used.
 - canvas (in replies): { preset, width, height, activeSlide, slideCount,
-  slides: [{ slide, elementCount, png, svg }], zip, pptx } where png, svg, zip and pptx are absolute URLs that
+  slides: [{ slide, elementCount, duration, transition, png, svg }], zip, pptx, video } where png, svg, zip, pptx and video are absolute URLs that
   need the same Authorization header.
 
 ## Chat (the main call)
@@ -154,7 +158,7 @@ the language of the message.
   POST /designs and DELETE /designs/:id also return 409 while the agent is working.
 - Sending a chat to a design makes it the server's active design.
 - Images: PNG, JPEG, GIF or WebP, at most 10 MB. /images/import refuses private or local addresses.
-- At most 20 slides per design.
+- At most 60 slides per design.
 - Errors are JSON { "error": "message" }; a 400 for an invalid body also has "details" listing the
   fields that were wrong. Status codes: 400 invalid body, 401 bad key,
   403 host not allowed or private image address, 404 design or slide not found, 409 agent busy,
@@ -389,6 +393,7 @@ CANVAS_API_KEY=a-long-random-string`;
               <tr><td><code>POST /designs/:id/chat</code></td><td>Send a message to the agent. Body: <code>message</code>, optional <code>agent</code>, <code>model</code>, <code>attachments</code>, <code>stream</code>. See <a href="#chat">Sending a chat</a>.</td></tr>
               <tr><td><code>GET /designs/:id/slides/:n.png</code></td><td>Slide <code>n</code> (from 1) as a PNG at canvas size. Use <code>:n.svg</code> for SVG.</td></tr>
               <tr><td><code>GET /designs/:id/download</code></td><td>Every slide as PNG in one ZIP.</td></tr>
+              <tr><td><code>GET /designs/:id/video</code></td><td>The design as an MP4 video: every slide is a scene with its own length and transition. Waits until the video is rendered, so give it a timeout of several minutes.</td></tr>
               <tr><td><code>GET /designs/:id/pptx</code></td><td>Every slide in one editable PowerPoint file (.pptx). Text, shapes, lines, tables and pictures stay editable; charts and diagrams are placed as pictures.</td></tr>
               <tr><td><code>POST /uploads</code></td><td>Upload an image: raw body, or multipart field <code>file</code>. Replies <code>201 {'{ src }'}</code>.</td></tr>
               <tr><td><code>POST /images/import</code></td><td>Download an image from a public URL into the uploads. Body <code>{'{ url }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
@@ -611,7 +616,7 @@ CANVAS_API_KEY=a-long-random-string`;
           </table>
           <ul>
             <li>One chat at a time per server; a chat can run for several minutes.</li>
-            <li>Up to 20 slides per design, 6 attachments per message, 10 MB per image.</li>
+            <li>Up to 60 slides per design, 6 attachments per message, 10 MB per image.</li>
             <li>Slides are built and checked one at a time by the agent, so long carousels take proportionally longer.</li>
           </ul>
         </section>

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mini Canvas: design by chatting with your own AI agent</title>
-<meta name="description" content="Mini Canvas is an open source local web app: a chat panel on the left, a canvas on the right. You type a request, your AI agent CLI designs the slides.">
+<title>Mini Canvas: design and make videos by chatting with your own AI agent</title>
+<meta name="description" content="Mini Canvas is an open source local web app: a chat panel on the left, a canvas on the right. You type a request, your AI agent CLI designs the slides, carousels, and short videos.">
 <link rel="canonical" href="https://mini-canvas.frendi.web.id/en/">
 <link rel="alternate" hreflang="id" href="https://mini-canvas.frendi.web.id/">
 <link rel="alternate" hreflang="en" href="https://mini-canvas.frendi.web.id/en/">
 <link rel="alternate" hreflang="x-default" href="https://mini-canvas.frendi.web.id/">
 <meta property="og:title" content="Mini Canvas">
-<meta property="og:description" content="Type a request. Your AI agent designs the slides. Open source, runs on your own computer.">
+<meta property="og:description" content="Type a request. Your AI agent designs the slides, carousels, and short videos. Open source, runs on your own computer.">
 <meta property="og:image" content="https://mini-canvas.frendi.web.id/screenshots/ui-chat.png">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="en_US">
@@ -23,6 +23,7 @@
     <a class="brand" href="#top"><span class="mark" aria-hidden="true"></span>Mini Canvas</a>
     <nav>
       <a href="#results">Results</a>
+      <a href="#video">Video</a>
       <a href="#how">How it works</a>
       <a href="#features">Features</a>
       <a href="#start">Quick start</a>
@@ -36,7 +37,7 @@
   <div class="hero wrap">
     <span class="eyebrow">Open source · runs on your computer</span>
     <h1>Type a request.<br>Your AI agent designs the slides.</h1>
-    <p class="lead">Mini Canvas is a local web app with a chat panel on the left and a canvas on the right. The agent CLI you already use builds the design, and everything it makes stays editable.</p>
+    <p class="lead">Mini Canvas is a local web app with a chat panel on the left and a canvas on the right. The agent CLI you already use builds the design, from slides and carousels to Reels and Shorts, and everything it makes stays editable.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/xfrends/mini-canvas">Get the code on GitHub</a>
       <a class="btn ghost" href="#start">Quick start</a>
@@ -72,14 +73,36 @@
     </div>
   </section>
 
+  <section id="video">
+    <div class="wrap">
+      <h2>Now for video too</h2>
+      <p class="sub">Every slide becomes a scene. Set how long it lasts, give its elements motion, and download an MP4 for YouTube, Reels, or Shorts.</p>
+      <div class="split">
+        <video controls playsinline preload="none" poster="../videos/reel-fitur-video.jpg" width="1080" height="1920" aria-label="A 36-second reel introducing the video features of Mini Canvas (text in Indonesian)">
+          <source src="../videos/reel-fitur-video.mp4" type="video/mp4">
+        </video>
+        <div>
+          <p class="note">The 36-second reel beside this text was built and exported entirely with Mini Canvas. Its text is in Indonesian.</p>
+          <ul class="points">
+            <li><b>Animation per element.</b> Fade, rise, drop, slide, pop, or text that appears word by word, each with its own start and end time.</li>
+            <li><b>Timeline.</b> Swap the slide strip for a timeline: drag a bar to set when an element appears and leaves, drag a scene's edge to change its length.</li>
+            <li><b>Video clips and music.</b> Upload clips, put text and shapes over them, add background music, and use transitions between scenes.</li>
+            <li><b>Subtitles and automatic cuts.</b> Speech in a clip is transcribed (on your computer with Whisper, or through an API), shown as subtitles, and its pauses can be cut out with one click.</li>
+            <li><b>Editing raw footage by chat.</b> <span class="tag">experimental</span> The agent reads the transcript, cuts the clip, and adds subtitles, a title, emphasis text, and the supporting pictures you upload.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="how">
     <div class="wrap">
       <h2>How it works</h2>
       <p class="sub">No new AI account and no cloud service: Mini Canvas hands your chat to an agent CLI that is already installed and signed in on your machine.</p>
       <ol class="steps">
-        <li><h3>You chat</h3><p>Describe the slide, poster, or carousel you want in the chat panel, in your own language.</p></li>
+        <li><h3>You chat</h3><p>Describe the slide, poster, carousel, or video you want in the chat panel, in your own language.</p></li>
         <li><h3>The agent designs</h3><p>Claude Code, Codex, or Antigravity edits the canvas through a small MCP server in the repo, and checks each slide before moving on.</p></li>
-        <li><h3>You refine and export</h3><p>Adjust anything by hand, then download PNGs or share the result with a link.</p></li>
+        <li><h3>You refine and export</h3><p>Adjust anything by hand, then download PNGs, a PowerPoint file, or an MP4, or share the result with a link.</p></li>
       </ol>
     </div>
   </section>
@@ -89,11 +112,11 @@
       <h2>What you get</h2>
       <p class="sub">A small editor with enough tools to finish the job yourself when the agent gets it almost right.</p>
       <div class="grid">
-        <div><h3>Three canvas sizes</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, and IG Reels 1080 × 1920. One slide is a single image; several make a carousel.</p></div>
+        <div><h3>Four canvas sizes</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, and YouTube 1920 × 1080. One slide is a single image; several make a carousel, or the scenes of a video.</p></div>
         <div><h3>Real elements, not a flat image</h3><p>Text, shapes, lines and arrows, tables, charts, flowcharts, network diagrams, icons, and images, each one selectable.</p></div>
         <div><h3>Editable by hand</h3><p>Select any element and change it in the toolbar or in the Properties and Layers panel.</p></div>
         <div><h3>A design system per design</h3><p>Colors, font, and style notes the agent follows. It can be picked up automatically from a website.</p></div>
-        <div><h3>Export and share</h3><p>Download one slide as PNG, all slides as a ZIP, or share the design with a link.</p></div>
+        <div><h3>Export and share</h3><p>Download one slide as PNG, all slides as a ZIP, an editable PowerPoint file, or an MP4 video. Or share the design with a link.</p></div>
         <div><h3>An API for other apps</h3><p><code>/api/v1</code> lets tools such as n8n create designs, send chat, and download the results.</p></div>
       </div>
     </div>
@@ -102,8 +125,9 @@
   <section id="tour">
     <div class="wrap">
       <h2>A look around the editor</h2>
-      <p class="sub">The left menu switches between Chat, Elements, Text, and Designs. The canvas sits in the middle with its slide strip below.</p>
+      <p class="sub">The left menu switches between Chat, Elements, Text, Video, and Designs. The canvas sits in the middle with its slide strip or timeline below.</p>
       <div class="tour">
+        <figure class="wide"><img src="../screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Video tab with animation settings on the left, a Reels canvas in the middle, and a timeline with a bar per element below it"><figcaption><b>Video.</b> Scene length, animation, subtitles, and music in the left panel; a timeline under the canvas to set the timing by dragging bars.</figcaption></figure>
         <figure><img src="../screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Elements panel with uploads and shapes, a flowchart node selected on the canvas"><figcaption><b>Elements.</b> Uploads, shapes, lines, and flowchart or network items to add by hand.</figcaption></figure>
         <figure><img src="../screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Text panel with heading presets, a slide title selected on the canvas"><figcaption><b>Text.</b> Heading and body presets, with font, size, and style in the toolbar.</figcaption></figure>
         <figure><img src="../screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Designs panel listing two saved designs"><figcaption><b>Designs.</b> Each design keeps its own canvas, slides, and design system.</figcaption></figure>
@@ -123,7 +147,7 @@ cd mini-canvas
 <span class="c"># install and run</span>
 npm install
 npm run dev        <span class="c"># open http://127.0.0.1:4321</span></pre>
-      <p class="need">You need Node.js 22 or newer and the Claude Code CLI installed and signed in. Codex and Antigravity can be used as the agent too. The <a href="https://github.com/xfrends/mini-canvas#readme">README</a> covers production mode, sign-in, and the API.</p>
+      <p class="need">You need Node.js 22 or newer and the Claude Code CLI installed and signed in. Codex and Antigravity can be used as the agent too. Video needs <code>ffmpeg</code>; subtitles and automatic cuts use local Whisper (<code>scripts/install-whisper.sh</code>) or a transcription API. The <a href="https://github.com/xfrends/mini-canvas#readme">README</a> covers production mode, sign-in, and the API.</p>
     </div>
   </section>
 </main>

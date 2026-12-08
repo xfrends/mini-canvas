@@ -2294,6 +2294,296 @@ select {
   outline-offset: 2px;
 }
 
+/* ---------- Slides / Timeline switch and the timeline (video designs) ---------- */
+
+.strip-switch {
+  display: flex;
+  gap: 2px;
+  padding: 4px 14px 0;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.strip-switch button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.strip-switch button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.strip-switch:not([hidden]) ~ :is(.slides, .timeline) {
+  border-top: 0;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+  user-select: none;
+}
+
+.tl-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tl-head .btn.icon {
+  padding: 4px 6px;
+}
+
+.tl-info {
+  flex: none;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Scenes: blocks as wide as their share of the video. */
+.tl-scenes {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+}
+
+.tl-scene {
+  position: relative;
+  flex: 1 0 0;
+  min-width: 34px;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 10px 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tl-scene.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.tl-scene-name {
+  font-weight: 700;
+}
+
+.tl-scene-length {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A draggable end of a scene or bar. */
+.tl-edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.tl-edge-start {
+  right: auto;
+  left: 0;
+}
+
+.tl-edge::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 3px;
+  width: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+/* Tracks: the open scene's elements over its seconds. */
+.tl-tracks {
+  display: grid;
+  gap: 2px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.tl-row {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.tl-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tl-label {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tl-plain {
+  color: var(--muted);
+  cursor: default;
+}
+
+.tl-row.selected .tl-label {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-weight: 600;
+}
+
+.tl-entrance {
+  flex: none;
+  width: 86px;
+  padding: 1px 2px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
+
+.tl-lane {
+  position: relative;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.tl-ruler {
+  height: 16px;
+  background: none;
+  cursor: pointer;
+}
+
+.tl-tick {
+  position: absolute;
+  top: 0;
+  padding-left: 3px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.tl-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  min-width: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 55%, var(--bg));
+  color: var(--text);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.tl-row.selected .tl-bar {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* The part of the bar during which the element is still coming in. */
+.tl-in {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.35) 0 3px, transparent 3px 6px);
+  pointer-events: none;
+}
+
+.tl-in-handle {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.tl-clip,
+.tl-caption {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.tl-clip {
+  background: color-mix(in srgb, var(--text) 16%, var(--bg));
+}
+
+.tl-caption {
+  background: color-mix(in srgb, var(--text) 10%, var(--bg));
+  box-shadow: inset 1px 0 0 var(--line);
+  border-radius: 3px;
+  cursor: default;
+}
+
+@media (max-width: 760px) {
+  .tl-row {
+    grid-template-columns: 120px 1fr;
+  }
+
+  .tl-entrance,
+  .tl-hint {
+    display: none;
+  }
+}
+
 /* ---------- Slide strip (carousel) ---------- */
 
 .slides {
@@ -2677,4 +2967,246 @@ select {
   .top-btn.design svg {
     opacity: 1;
   }
+}
+
+/* ---------- Video tab ---------- */
+
+.video-intro,
+.video-total,
+.video-status {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.video-status:empty {
+  display: none;
+}
+
+/* One clip on the active slide: poster, start point, sound. */
+.video-clips {
+  display: grid;
+  gap: 8px;
+}
+
+.video-clips:empty {
+  display: none;
+}
+
+.video-clip {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.video-clip img {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--bg);
+}
+
+.video-sound {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 7px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* Under a clip: where its transcript stands, and what can be done with it. */
+.video-speech {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.video-speech .btn {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.video-check {
+  font-size: 12px;
+}
+
+.transcript-text {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+/* Background music: its name, a volume slider, and Remove. */
+.music-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 12px;
+}
+
+.music-row[hidden] {
+  display: none;
+}
+
+.music-name {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.music-volume input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A clip in the library: its poster with the length in a corner. */
+.video-thumb {
+  position: relative;
+}
+
+.video-thumb span {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.7);
+  color: #fff;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.video-actions .btn {
+  justify-content: center;
+}
+
+/* Seconds on screen, under a slide thumbnail (only for designs used as video). */
+.slide-seconds {
+  margin-left: 4px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+/* ---------- Video preview ---------- */
+
+.video-preview {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.video-preview::backdrop {
+  background: rgb(0 0 0 / 0.85);
+}
+
+.vp-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+}
+
+/* A scene fills the stage; its layers (SVG runs and clips) are stacked in canvas order. */
+.vp-scene {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+}
+
+.vp-scene > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.vp-scene > video {
+  position: absolute;
+  object-fit: cover; /* center-cropped to its box, like an image */
+}
+
+/* 0.5s: must match TRANSITION_SECONDS (lib/canvas.ts) and TRANSITION_MS (video.ts). */
+.vp-in-fade {
+  animation: vp-fade 0.5s linear;
+}
+
+.vp-in-slide {
+  animation: vp-slide-in 0.5s linear;
+}
+
+.vp-out-slide {
+  animation: vp-slide-out 0.5s linear forwards;
+}
+
+@keyframes vp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes vp-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes vp-slide-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+.vp-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.vp-bar input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.vp-time {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

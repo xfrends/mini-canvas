@@ -59,6 +59,7 @@ const TYPE_LABEL: Record<CanvasElement['type'], string> = {
   line: 'Line',
   arrow: 'Arrow',
   image: 'Image',
+  video: 'Video clip',
   table: 'Table',
   chart: 'Chart',
   diagram: 'Diagram',
@@ -325,7 +326,7 @@ function syncPanel(): void {
   boxField.hidden = isConnector; // a connector's position follows the elements it connects
   connectBtn.hidden = isConnector;
   duplicateBtn.hidden = isConnector;
-  colorField.hidden = el.type === 'image'; // images have no fill color
+  colorField.hidden = el.type === 'image' || el.type === 'video'; // pictures have no fill color
   renderPalette();
   // Don't overwrite a field the user is typing in.
   const idle = (input: HTMLElement) => document.activeElement !== input;
