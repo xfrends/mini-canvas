@@ -37,7 +37,7 @@ function setOpen(open: boolean): void {
 }
 
 /** Row name: the text content for text elements, otherwise the shape type. */
-function layerName(el: CanvasElement): string {
+export function layerName(el: CanvasElement): string {
   switch (el.type) {
     case 'text':
       return el.text.split('\n')[0]?.trim() || 'Empty text';
@@ -60,6 +60,8 @@ function layerName(el: CanvasElement): string {
       return 'Arrow';
     case 'image':
       return 'Image';
+    case 'video':
+      return 'Video clip';
     case 'table':
       return `Table ${el.cells.length}×${Math.max(0, ...el.cells.map((r) => r.length))}`;
     case 'chart':

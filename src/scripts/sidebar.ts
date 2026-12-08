@@ -1,5 +1,5 @@
 /**
- * Left menu rail + side panel (Chat, Elements, Text, Designs).
+ * Left menu rail + side panel (Chat, Elements, Text, Video, Designs).
  * Clicking a tab opens its panel; clicking the active tab or the close button in the
  * panel header closes it to give the canvas more room. The last tab is remembered per browser.
  */

@@ -15,16 +15,18 @@ import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 export const PRESETS = {
   thumbnail: { label: 'Slide', width: 1200, height: 675 },
   'ig-feed': { label: 'IG Feed', width: 1080, height: 1440 },
-  'ig-reels': { label: 'IG Reels', width: 1080, height: 1920 },
+  // Vertical video: Instagram Reels, YouTube Shorts and TikTok share this size.
+  'ig-reels': { label: 'Reels / Shorts', width: 1080, height: 1920 },
+  youtube: { label: 'YouTube', width: 1920, height: 1080 },
 } as const;
 
 export type PresetId = keyof typeof PRESETS;
 export const DEFAULT_PRESET: PresetId = 'thumbnail';
 
 /** Limit on the number of slides in one carousel (Instagram allows up to 20). */
-export const MAX_SLIDES = 20;
+export const MAX_SLIDES = 60;
 
-export const presetSchema = z.enum(['thumbnail', 'ig-feed', 'ig-reels']);
+export const presetSchema = z.enum(['thumbnail', 'ig-feed', 'ig-reels', 'youtube']);
 export const elementTypeSchema = z.enum([
   'rect',
   'text',
@@ -33,6 +35,7 @@ export const elementTypeSchema = z.enum([
   'line',
   'arrow',
   'image',
+  'video',
   'table',
   'chart',
   'diagram',
@@ -103,6 +106,58 @@ export const UPLOAD_SRC_RE = /^\/api\/uploads\/[a-z0-9]+\.(png|jpg|gif|webp)$/;
 const srcSchema = z.string().refine((v) => v === '' || UPLOAD_SRC_RE.test(v), {
   message: 'src must be the path of an uploaded image (/api/uploads/...)',
 });
+/** Video clips may only point to files uploaded via /api/videos (or be empty). */
+export const VIDEO_SRC_RE = /^\/api\/videos\/[a-z0-9]+\.(mp4|webm)$/;
+const videoSrcSchema = z.string().refine((v) => v === '' || VIDEO_SRC_RE.test(v), {
+  message: 'video must be the path of an uploaded video clip (/api/videos/...)',
+});
+
+/** A scene (slide) in the exported video: how long it shows and how it comes in. */
+export const DEFAULT_SCENE_SECONDS = 4;
+export const MIN_SCENE_SECONDS = 0.5;
+export const MAX_SCENE_SECONDS = 600;
+/** Length of a fade/slide transition between two scenes, in seconds. */
+export const TRANSITION_SECONDS = 0.5;
+export const transitionSchema = z.enum(['none', 'fade', 'slide']);
+export type Transition = z.infer<typeof transitionSchema>;
+const durationSchema = z.number().finite().min(MIN_SCENE_SECONDS).max(MAX_SCENE_SECONDS);
+
+/**
+ * How an element appears in / leaves its scene in the video (scripts/animation.ts draws them):
+ * fade, rise (from below), drop (from above), slide-left / slide-right (the direction it moves),
+ * pop (grows in), `appear` (simply there from animStart), and for text `words` (one word after another).
+ */
+export const animInSchema = z.enum(['none', 'appear', 'fade', 'rise', 'drop', 'slide-left', 'slide-right', 'pop', 'words']);
+export const animOutSchema = z.enum(['none', 'fade', 'rise', 'drop', 'pop']);
+const sceneTimeSchema = z.number().finite().min(0).max(MAX_SCENE_SECONDS);
+
+/** Background music may only point to files uploaded via /api/audio. */
+export const AUDIO_SRC_RE = /^\/api\/audio\/[a-z0-9]+\.m4a$/;
+export const musicSchema = z.object({
+  src: z.string().regex(AUDIO_SRC_RE),
+  /** 0..1 */
+  volume: z.number().min(0).max(1).default(0.8),
+  /** File name the user uploaded, shown in the Video tab. */
+  name: z.string().max(120).default(''),
+});
+export type Music = z.infer<typeof musicSchema>;
+
+/**
+ * Subtitles of the video: the words spoken in each clip (its transcript, lib/transcribe.ts) shown
+ * a few at a time while they are said. One look for the whole video; null = no subtitles.
+ */
+export const captionsSchema = z.object({
+  /** Height of the subtitle line in px (the letters are about 80% of it). */
+  size: z.number().min(12).max(400),
+  /** Where the line sits: its center, as a share of the canvas height (0 = top, 1 = bottom). */
+  position: z.number().min(0.05).max(0.95).default(0.74),
+  color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default('#ffffff'),
+  /** Most words shown at once. */
+  maxWords: z.number().int().min(1).max(8).default(4),
+  /** A dark plate behind the words, so they stay readable on any picture. */
+  plate: z.boolean().default(true),
+});
+export type Captions = z.infer<typeof captionsSchema>;
 const cellsSchema = z.array(z.array(z.string().max(80)).min(1).max(8)).max(12);
 const chartDataSchema = z
   .array(z.object({ label: z.string().max(30), value: z.number().finite().min(0) }))
@@ -119,6 +174,8 @@ const chartDataSchema = z
  * - line     : line inside the box per `direction`, `strokeWidth` thick
  * - arrow    : like line, with an arrowhead at its end
  * - image    : uploaded image (`src`) that fills the box (center-cropped if the ratio differs)
+ * - video    : uploaded video clip (`video`) that fills the box the same way; `src` is its poster
+ *              frame, shown wherever the slide is a still picture (canvas, PNG, PowerPoint)
  * - table    : table from `cells`; the first row is the header
  * - chart    : `chartType` chart from `data`
  * - node     : one flowchart item / network device (`kind`) with the label in `text`
@@ -148,7 +205,10 @@ export const elementInputSchema = z.object({
     .default('')
     .describe('Text content (only used by type "text"; "\\n" for a new line)'),
   // --- Type-specific data ---
-  src: srcSchema.default('').describe('type "image": path of an image uploaded by the user'),
+  src: srcSchema.default('').describe('type "image": path of an image uploaded by the user; type "video": its poster frame'),
+  video: videoSrcSchema.default('').describe('type "video": path of a video clip uploaded by the user'),
+  trimStart: z.number().finite().min(0).max(36000).default(0).describe('type "video": second of the clip where playback starts'),
+  muted: z.boolean().default(false).describe('type "video": true = the clip plays without its sound'),
   strokeWidth: z.number().positive().max(200).default(6).describe('type "line"/"arrow": line thickness (px)'),
   direction: directionSchema
     .default('right')
@@ -174,8 +234,17 @@ export const elementInputSchema = z.object({
   edges: diagramEdgesSchema
     .default([])
     .describe('type "diagram": lines between nodes, e.g. [{"from":"n1","to":"n2","label":"Yes"}]'),
+  // --- Animation in the video (all optional; by default an element is simply there) ---
+  animIn: animInSchema
+    .default('none')
+    .describe('Video: how the element appears: none, appear (cut in at animStart), fade, rise, drop, slide-left, slide-right, pop, or words (text: word by word)'),
+  animStart: sceneTimeSchema.default(0).describe('Video: second of its slide at which the element starts to appear'),
+  animDuration: z.number().finite().min(0.05).max(30).default(0.5).describe('Video: seconds the appearing takes (for "words": until the last word)'),
+  animOut: animOutSchema.default('none').describe('Video: how the element leaves at animEnd: none (cut), fade, rise, drop, or pop'),
+  animEnd: sceneTimeSchema.default(0).describe('Video: second of its slide at which the element is gone; 0 = it stays until the slide ends'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
+  blur: z.number().min(0).max(200).default(0).describe('type "image": blur in px (0 = sharp); for a soft background made of the picture itself'),
   radius: z.number().min(0).default(0).describe('Corner radius in px (rect only)'),
   fontFamily: fontFamilySchema.default('sans').describe('Text typeface: sans, serif, or mono'),
   bold: z.boolean().default(true).describe('Bold text'),
@@ -199,6 +268,9 @@ export const elementPatchSchema = z.object({
   fill: z.string().trim().min(1).max(64).optional(),
   text: z.string().max(500).optional(),
   src: srcSchema.optional(),
+  video: videoSrcSchema.optional(),
+  trimStart: z.number().finite().min(0).max(36000).optional(),
+  muted: z.boolean().optional(),
   strokeWidth: z.number().positive().max(200).optional(),
   direction: directionSchema.optional(),
   cells: cellsSchema.optional(),
@@ -214,7 +286,13 @@ export const elementPatchSchema = z.object({
   diagramType: diagramTypeSchema.optional(),
   nodes: diagramNodesSchema.optional(),
   edges: diagramEdgesSchema.optional(),
+  animIn: animInSchema.optional(),
+  animStart: sceneTimeSchema.optional(),
+  animDuration: z.number().finite().min(0.05).max(30).optional(),
+  animOut: animOutSchema.optional(),
+  animEnd: sceneTimeSchema.optional(),
   opacity: z.number().min(0).max(1).optional(),
+  blur: z.number().min(0).max(200).optional(),
   radius: z.number().min(0).optional(),
   fontFamily: fontFamilySchema.optional(),
   bold: z.boolean().optional(),
@@ -230,6 +308,10 @@ export const elementSchema = elementInputSchema.extend({ id: z.string().min(1).m
 export const slideSchema = z.object({
   id: z.string().min(1).max(64),
   elements: z.array(elementSchema),
+  /** Video export: seconds this slide is on screen. */
+  duration: durationSchema.default(DEFAULT_SCENE_SECONDS),
+  /** Video export: how this slide comes in from the previous one. */
+  transition: transitionSchema.default('none'),
 });
 
 export const canvasSchema = z.object({
@@ -241,6 +323,10 @@ export const canvasSchema = z.object({
   slides: z.array(slideSchema).min(1).max(MAX_SLIDES),
   /** This design's design system; null for older designs that don't have one yet. */
   designSystem: designSystemSchema.nullable().default(null),
+  /** Video export: background music under the whole video, or null. */
+  music: musicSchema.nullable().default(null),
+  /** Video export: subtitles from the clips' transcripts, or null. */
+  captions: captionsSchema.nullable().default(null),
 });
 
 /** Legacy format (before carousels): elements directly at the root. */
@@ -285,12 +371,12 @@ function newSlide(size: { width: number; height: number }, designSystem: DesignS
       }),
     });
   }
-  return { id: randomId('sl_'), elements };
+  return { id: randomId('sl_'), elements, duration: DEFAULT_SCENE_SECONDS, transition: 'none' };
 }
 
 export function emptyCanvas(preset: PresetId = DEFAULT_PRESET, designSystem: DesignSystem | null = null): CanvasState {
   const { width, height } = PRESETS[preset];
-  return { preset, width, height, activeSlide: 1, slides: [newSlide({ width, height }, designSystem)], designSystem };
+  return { preset, width, height, activeSlide: 1, slides: [newSlide({ width, height }, designSystem)], designSystem, music: null, captions: null };
 }
 
 /**
@@ -310,7 +396,14 @@ export async function readCanvas(): Promise<CanvasState> {
   const legacy = legacyCanvasSchema.safeParse(raw);
   if (legacy.success) {
     const { elements, ...rest } = legacy.data;
-    return { ...rest, activeSlide: 1, slides: [{ id: randomId('sl_'), elements }], designSystem: null };
+    return {
+      ...rest,
+      activeSlide: 1,
+      slides: [{ id: randomId('sl_'), elements, duration: DEFAULT_SCENE_SECONDS, transition: 'none' }],
+      designSystem: null,
+      music: null,
+      captions: null,
+    };
   }
 
   return emptyCanvas();
@@ -522,7 +615,7 @@ export function addSlide(
       throw new CanvasError(`The number of slides is already at the maximum (${MAX_SLIDES}).`);
     }
     // An empty slide starts from the design system background; a copy uses its source slide's content.
-    const created: Slide = copyFrom === undefined ? newSlide(canvas, canvas.designSystem) : { id: randomId('sl_'), elements: [] };
+    const created: Slide = copyFrom === undefined ? newSlide(canvas, canvas.designSystem) : { ...newSlide(canvas, null), elements: [] };
     // The source elements that are copied, in their original order.
     let copied: CanvasElement[] = [];
     if (copyFrom !== undefined) {
@@ -532,6 +625,9 @@ export function addSlide(
         throw new CanvasError(`Slide ${copyFrom} has no element with id ${missing.map((id) => `"${id}"`).join(', ')}.`);
       }
       copied = keep ? source.elements.filter((el) => keep.includes(el.id)) : source.elements;
+      // A copy keeps its source's timing, so a carousel turned into a video stays even.
+      created.duration = source.duration;
+      created.transition = source.transition;
       for (const el of copied) {
         // ids are made one by one after the slide is added, so the uniqueness check covers earlier copies.
         created.elements.push({ ...el, id: '' });
@@ -554,6 +650,68 @@ export function addSlide(
     canvas.activeSlide = canvas.slides.length;
     await writeCanvas(canvas);
     return { slide: canvas.activeSlide, slideCount: canvas.slides.length, elements: created.elements };
+  });
+}
+
+/**
+ * Cut a video clip into scenes: the slide that holds the clip is replaced by one copy of itself
+ * per segment, each playing that part of the clip for exactly its length. Whatever else is on
+ * the slide is repeated on every copy. `fill` also stretches the clip over the whole canvas.
+ */
+export function cutClip(
+  elementId: string,
+  segments: { start: number; end: number }[],
+  fill = false,
+): Promise<{ firstSlide: number; scenes: { slide: number; start: number; duration: number; clipId: string }[]; slideCount: number }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const found = findElement(canvas, elementId);
+    const clip = found.slide.elements[found.index]!;
+    if (clip.type !== 'video' || !clip.video) throw new CanvasError(`Element "${elementId}" is not a video clip.`);
+    const parts = segments
+      .map((s) => ({ start: Math.max(0, s.start), end: s.end }))
+      .filter((s) => s.end - s.start >= MIN_SCENE_SECONDS)
+      .sort((a, b) => a.start - b.start);
+    if (parts.length === 0) throw new CanvasError(`No segment is at least ${MIN_SCENE_SECONDS} seconds long.`);
+    if (canvas.slides.length - 1 + parts.length > MAX_SLIDES) {
+      throw new CanvasError(`That would make ${canvas.slides.length - 1 + parts.length} slides; the maximum is ${MAX_SLIDES}. Use fewer, longer segments.`);
+    }
+    const source = found.slide;
+    const round = (n: number) => Math.round(n * 1000) / 1000;
+    const created: Slide[] = [];
+    const scenes: { slide: number; start: number; duration: number; clipId: string }[] = [];
+    canvas.slides.splice(found.number - 1, 1); // ids of the source become free for the first copy
+    for (const [i, part] of parts.entries()) {
+      const slide: Slide = {
+        id: i === 0 ? source.id : randomId('sl_'),
+        duration: Math.min(MAX_SCENE_SECONDS, round(part.end - part.start)),
+        // Cuts inside the clip are plain cuts; the first scene keeps how the slide came in.
+        transition: i === 0 ? source.transition : 'none',
+        elements: [],
+      };
+      canvas.slides.splice(found.number - 1 + i, 0, slide);
+      created.push(slide);
+      const renamed = new Map<string, string>();
+      for (const el of source.elements) {
+        const copy: CanvasElement = { ...el, id: i === 0 ? el.id : '' };
+        slide.elements.push(copy);
+        if (i > 0) copy.id = newElementId(canvas);
+        renamed.set(el.id, copy.id);
+        if (el.id === clip.id) {
+          copy.trimStart = round(part.start);
+          if (fill) Object.assign(copy, { x: 0, y: 0, width: canvas.width, height: canvas.height });
+          scenes.push({ slide: found.number + i, start: copy.trimStart, duration: slide.duration, clipId: copy.id });
+        }
+      }
+      for (const el of slide.elements) {
+        if (el.type !== 'connector') continue;
+        el.from = renamed.get(el.from) ?? el.from;
+        el.to = renamed.get(el.to) ?? el.to;
+      }
+    }
+    canvas.activeSlide = found.number;
+    await writeCanvas(canvas);
+    return { firstSlide: found.number, scenes, slideCount: canvas.slides.length };
   });
 }
 
@@ -581,6 +739,39 @@ export function setActiveSlide(slide: number): Promise<{ activeSlide: number }> 
     canvas.activeSlide = resolveSlide(canvas, slide).number;
     await writeCanvas(canvas);
     return { activeSlide: canvas.activeSlide };
+  });
+}
+
+/** Video export settings of one slide: its time on screen and/or the transition into it. */
+export function setScene(
+  slide: number,
+  scene: { duration?: number; transition?: Transition },
+): Promise<{ slide: number; duration: number; transition: Transition }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const target = resolveSlide(canvas, slide);
+    if (scene.duration !== undefined) target.slide.duration = durationSchema.parse(scene.duration);
+    if (scene.transition !== undefined) target.slide.transition = scene.transition;
+    await writeCanvas(canvas);
+    return { slide: target.number, duration: target.slide.duration, transition: target.slide.transition };
+  });
+}
+
+/** Set, change (volume) or remove (null) the background music of the video. */
+export function setMusic(music: Music | null): Promise<void> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    canvas.music = music;
+    await writeCanvas(canvas);
+  });
+}
+
+/** Turn the video's subtitles on / change their look, or turn them off (null). */
+export function setCaptions(captions: Captions | null): Promise<void> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    canvas.captions = captions;
+    await writeCanvas(canvas);
   });
 }
 

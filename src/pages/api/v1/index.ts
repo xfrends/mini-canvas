@@ -26,6 +26,7 @@ export const GET: APIRoute = ({ request, url }) =>
       'GET /api/v1/designs/:id/slides/:n.png': 'Download one slide as PNG (or .svg)',
       'GET /api/v1/designs/:id/download': 'Download all slides as a ZIP of PNGs',
       'GET /api/v1/designs/:id/pptx': 'Download all slides as one editable PowerPoint file (.pptx)',
+      'GET /api/v1/designs/:id/video': 'Render the design as an MP4 video (each slide a scene); waits until it is done',
     },
     docs: `${originOf(request, url)}/api/v1`,
   });

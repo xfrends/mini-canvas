@@ -14,7 +14,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import {
   CanvasError,
+  MAX_SCENE_SECONDS,
   MAX_SLIDES,
+  MIN_SCENE_SECONDS,
   PRESETS,
   addElement,
   addSlide,
@@ -26,11 +28,20 @@ import {
   presetSchema,
   readCanvas,
   setActiveSlide,
+  captionsSchema,
   setCanvasSize,
+  setCaptions,
+  setScene,
   slideNumberSchema,
+  transitionSchema,
   updateElement,
   type CanvasElement,
+  type Transition,
 } from '../src/lib/canvas.ts';
+import { cutClipElement } from '../src/lib/auto-edit.ts';
+import { phrasesOf } from '../src/scripts/captions.ts';
+import { readTranscript, startTranscript, transcriptStatus, writeTranscript } from '../src/lib/transcribe.ts';
+import { VideoError, videoInfo } from '../src/lib/videos.ts';
 import { ImageError, drawSvg, importImage, searchStock, stockProviders } from '../src/lib/images.ts';
 import { lintSlide, squeezeProblem, unfinishedSlide } from '../src/lib/lint.ts';
 import { renderSlidePng } from '../src/lib/render-png.ts';
@@ -60,7 +71,7 @@ function handle<A>(fn: (args: A) => Promise<unknown>) {
       return ok(await fn(args));
     } catch (err) {
       const message =
-        err instanceof CanvasError || err instanceof ImageError ? err.message : `Internal error: ${String(err)}`;
+        err instanceof CanvasError || err instanceof ImageError || err instanceof VideoError ? err.message : `Internal error: ${String(err)}`;
       return { content: [{ type: 'text', text: message }], isError: true };
     }
   };
@@ -81,7 +92,7 @@ server.registerTool(
   {
     description:
       'Get the current canvas state: preset, width, height, activeSlide, slideCount, every slide ' +
-      'with its elements, and the designSystem (color palette, typeface, style notes) that you MUST follow. 1 slide = a single image; more than 1 = a carousel. ' +
+      'with its elements (plus its video timing: duration in seconds and transition), and the designSystem (color palette, typeface, style notes) that you MUST follow. 1 slide = a single image; more than 1 = a carousel. ' +
       'Call this first before changing anything.',
     inputSchema: {},
   },
@@ -93,7 +104,9 @@ server.registerTool(
       height: c.height,
       activeSlide: c.activeSlide,
       slideCount: c.slides.length,
-      slides: c.slides.map((s, i) => ({ slide: i + 1, elements: s.elements })),
+      slides: c.slides.map((s, i) => ({ slide: i + 1, duration: s.duration, transition: s.transition, elements: s.elements })),
+      music: c.music ? { name: c.music.name, volume: c.music.volume } : null,
+      captions: c.captions,
       designSystem: c.designSystem,
     };
   }),
@@ -241,6 +254,164 @@ server.registerTool(
     inputSchema: { slide: slideNumberSchema.describe('Slide number (starting at 1)') },
   },
   handle(async ({ slide }: { slide: number }) => setActiveSlide(slide)),
+);
+
+server.registerTool(
+  'set_scene',
+  {
+    description:
+      'Video timing of one slide. The design can be downloaded as a video in which every slide is a scene: ' +
+      '`duration` is how many seconds the slide stays on screen (default 4), `transition` is how it comes in from the ' +
+      'previous slide ("none" = cut, "fade", "slide"; ignored on slide 1). Give a slide enough time to be read: about ' +
+      '1 second per 3 words, at least 2 seconds. A slide with a video clip should last as long as the part of the clip to show.',
+    inputSchema: {
+      slide: slideParam,
+      duration: z.number().min(MIN_SCENE_SECONDS).max(MAX_SCENE_SECONDS).optional().describe('Seconds on screen'),
+      transition: transitionSchema.optional().describe('How the slide comes in: none, fade, or slide'),
+    },
+  },
+  handle(async ({ slide, duration, transition }: { slide?: number; duration?: number; transition?: Transition }) =>
+    setScene(slide ?? (await readCanvas()).activeSlide, { duration, transition }),
+  ),
+);
+
+/** Wait for a clip's transcript, but not longer than a tool call may take. */
+async function waitForTranscript(video: string, seconds: number) {
+  if (!(await readTranscript(video))) await startTranscript(video);
+  for (let waited = 0; ; waited++) {
+    const status = await transcriptStatus(video, true);
+    if (status.status !== 'running' || waited >= seconds) return status;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+server.registerTool(
+  'get_transcript',
+  {
+    description:
+      'What is said in the video clip(s) of a slide, with times: use it to cut a raw clip, to time text and pictures to ' +
+      'the speech, and to pick the words worth emphasizing. Returns, per clip, `phrases` ([start, end, text]) and `words` ' +
+      '([start, text]) with times in seconds OF THE SLIDE (0 = the moment the slide starts), limited to the part of the ' +
+      'clip the slide plays; `clipTime` = slide time + `trimStart`. The first call for a clip transcribes it, which can take ' +
+      'a few minutes: if the result says `status: "running"`, call the tool again until it is "done". ' +
+      'With `whole: true` you get the whole clip in clip times instead (before cutting it).',
+    inputSchema: {
+      slide: slideParam,
+      whole: z.boolean().optional().describe('true = the whole clip, in clip times (not only the part this slide plays)'),
+    },
+  },
+  handle(async ({ slide, whole }: { slide?: number; whole?: boolean }) => {
+    const c = await readCanvas();
+    const number = slide ?? c.activeSlide;
+    const target = c.slides[number - 1];
+    if (!target) throw new CanvasError(`Slide ${number} does not exist.`);
+    const clips = target.elements.filter((e) => e.type === 'video' && e.video);
+    if (clips.length === 0) throw new CanvasError(`Slide ${number} has no video clip.`);
+    const out = [];
+    for (const clip of clips) {
+      const status = await waitForTranscript(clip.video, 45);
+      const info = await videoInfo(clip.video);
+      const base = { elementId: clip.id, trimStart: clip.trimStart, slideDuration: target.duration, clipDuration: info?.duration };
+      if (status.status !== 'done' || !status.transcript) {
+        out.push({ ...base, status: status.status, progress: Math.round(status.progress * 100) + '%', error: status.error });
+        continue;
+      }
+      const from = whole ? 0 : clip.trimStart;
+      const until = whole ? Infinity : clip.trimStart + target.duration;
+      const words = status.transcript.words.filter((w) => (w.start + w.end) / 2 >= from && (w.start + w.end) / 2 < until);
+      out.push({
+        ...base,
+        status: 'done',
+        language: status.transcript.language,
+        times: whole ? 'clip' : 'slide',
+        phrases: phrasesOf(words, 12).map((p) => [r2(p.start - from), r2(p.end - from), p.text]),
+        words: words.map((w) => [r2(w.start - from), w.text]),
+      });
+    }
+    return { slide: number, clips: out };
+  }),
+);
+
+server.registerTool(
+  'cut_clip',
+  {
+    description:
+      'Cut a raw video clip into scenes: the slide holding the clip is replaced by one slide per segment, each playing ' +
+      'that part of the clip (other elements of the slide are repeated on each). Without `segments` the clip is cut at ' +
+      'the pauses of the speaker (silences are dropped). With `segments` (clip times from get_transcript whole:true) you ' +
+      'choose exactly what stays: use it to drop false starts, repeated takes and filler, keeping about 0.1 s before the ' +
+      'first and 0.2 s after the last word of each segment. Returns the new slides with what is said in each. ' +
+      `At most ${MAX_SLIDES} slides in a design.`,
+    inputSchema: {
+      elementId: z.string().describe('id of the video element (see get_canvas)'),
+      segments: z
+        .array(z.object({ start: z.number().min(0), end: z.number().positive() }))
+        .max(MAX_SLIDES)
+        .optional()
+        .describe('Parts of the clip to keep, in clip seconds, in order. Leave empty to cut at pauses.'),
+      pause: z.number().min(0.2).max(5).optional().describe('Without segments: silences at least this long are cut out (default 0.6)'),
+      fill: z.boolean().optional().describe('true = also make the clip cover the whole canvas (cropped like an image)'),
+    },
+  },
+  handle(async ({ elementId, segments, pause, fill }: { elementId: string; segments?: { start: number; end: number }[]; pause?: number; fill?: boolean }) => {
+    const result = await cutClipElement(elementId, { segments, pause, fill });
+    return {
+      slideCount: result.slideCount,
+      scenes: result.scenes.map((scene, i) => ({ ...scene, text: result.segments[i]?.text ?? '' })),
+    };
+  }),
+);
+
+server.registerTool(
+  'set_captions',
+  {
+    description:
+      'Subtitles for the whole video: the words spoken in the clips (their transcripts) are shown a few at a time while ' +
+      'they are said, over everything else. Pass `captions: null` to turn them off. `size` = height of the line in px ' +
+      '(about 3% of the canvas height reads well), `position` = where its center sits as a share of the canvas height ' +
+      '(0.74 = lower third), `maxWords` = most words at once (3-4 for vertical video), `plate` = dark plate behind the words. ' +
+      'Keep your own text and pictures out of the band the subtitles use.',
+    inputSchema: { captions: captionsSchema.nullable() },
+  },
+  handle(async ({ captions }: { captions: z.infer<typeof captionsSchema> | null }) => {
+    await setCaptions(captions);
+    return { captions };
+  }),
+);
+
+server.registerTool(
+  'fix_transcript',
+  {
+    description:
+      'Correct words the speech-to-text got wrong (names, brands, numbers) in the transcript of a clip, so the subtitles ' +
+      'are right. Each replacement changes every word equal to `from` (case and punctuation ignored) into `to`; `to: ""` removes the word.',
+    inputSchema: {
+      elementId: z.string().describe('id of a video element playing the clip'),
+      replace: z.array(z.object({ from: z.string().min(1).max(80), to: z.string().max(80) })).min(1).max(100),
+    },
+  },
+  handle(async ({ elementId, replace }: { elementId: string; replace: { from: string; to: string }[] }) => {
+    const c = await readCanvas();
+    const clip = c.slides.flatMap((s) => s.elements).find((e) => e.id === elementId);
+    if (!clip || clip.type !== 'video' || !clip.video) throw new CanvasError(`Element "${elementId}" is not a video clip.`);
+    const transcript = await readTranscript(clip.video);
+    if (!transcript) throw new CanvasError('This clip has no transcript yet. Call get_transcript first.');
+    const bare = (text: string) => text.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    let changed = 0;
+    const words = transcript.words.flatMap((word) => {
+      const rule = replace.find((r) => bare(r.from) === bare(word.text));
+      if (!rule) return [word];
+      changed += 1;
+      if (!rule.to.trim()) return [];
+      // Punctuation around the word is kept.
+      const [, lead = '', , tail = ''] = word.text.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u) ?? [];
+      return [{ ...word, text: lead + rule.to.trim() + tail }];
+    });
+    await writeTranscript(clip.video, words);
+    return { changedWords: changed };
+  }),
 );
 
 server.registerTool(

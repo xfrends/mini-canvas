@@ -86,6 +86,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"></rect><path d="M12 17v3M8 20h8M7 9h6M7 12h4"></path></svg>
           Download as PowerPoint (PPTX)
         </button>
+        <button id="download-video" type="button" class="menu-item with-icon" title="Each slide is a scene; set lengths, transitions and clips in the Video tab">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="M16 10.5l5-3v9l-5-3z"></path></svg>
+          Download as video (MP4)
+        </button>
         <hr class="pop-sep" />
         <!-- Share link of the active design (share.ts). -->
         <div class="share-link">
@@ -132,6 +136,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           <button type="button" class="rail-btn" data-tab="text" aria-controls="side">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"></path></svg>
             <span>Text</span>
+          </button>
+          <button type="button" class="rail-btn" data-tab="video" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="M16 10.5l5-3v9l-5-3z"></path></svg>
+            <span>Video</span>
           </button>
           <button type="button" class="rail-btn" data-tab="designs" aria-controls="side">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>
@@ -457,6 +465,102 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
             </div>
           </section>
 
+          <!-- Video: every slide is a scene with a length and a transition; clips play inside a slide (video.ts). -->
+          <section class="pane" data-pane="video" aria-label="Video" hidden>
+            <p class="muted video-intro">Each slide is one scene of the video. Set how long it shows, add video clips, then preview or download.</p>
+
+            <h3 id="video-scene-title">This scene</h3>
+            <div class="prop-grid">
+              <label class="prop"><span>Seconds on screen</span><input id="video-duration" type="number" min="0.5" max="600" step="any" /></label>
+              <label class="prop">
+                <span>Comes in with</span>
+                <select id="video-transition">
+                  <option value="none">Cut</option>
+                  <option value="fade">Fade</option>
+                  <option value="slide">Slide</option>
+                </select>
+              </label>
+            </div>
+            <div id="video-clips" class="video-clips"></div>
+
+            <h3>Animation</h3>
+            <p id="anim-hint" class="muted video-intro">Select an element on the canvas to animate it.</p>
+            <div id="anim-controls" class="prop-grid" hidden>
+              <label class="prop">
+                <span>Comes in</span>
+                <select id="anim-in">
+                  <option value="none">No animation</option>
+                  <option value="fade">Fade in</option>
+                  <option value="rise">Rise up</option>
+                  <option value="drop">Drop down</option>
+                  <option value="slide-left">Slide from the right</option>
+                  <option value="slide-right">Slide from the left</option>
+                  <option value="pop">Pop</option>
+                  <option value="words" data-for="text">Word by word</option>
+                </select>
+              </label>
+              <label class="prop"><span>Starts at (s)</span><input id="anim-start" type="number" min="0" max="600" step="any" /></label>
+              <label class="prop"><span>Takes (s)</span><input id="anim-duration" type="number" min="0.05" max="30" step="any" /></label>
+              <label class="prop" title="0 = stays until the scene ends"><span>Leaves at (s)</span><input id="anim-end" type="number" min="0" max="600" step="any" /></label>
+              <label class="prop">
+                <span>Leaves with</span>
+                <select id="anim-out">
+                  <option value="none">Cut</option>
+                  <option value="fade">Fade out</option>
+                  <option value="rise">Rise away</option>
+                  <option value="drop">Drop away</option>
+                  <option value="pop">Shrink</option>
+                </select>
+              </label>
+            </div>
+
+            <h3>Subtitles</h3>
+            <label class="check video-check">
+              <input id="cap-on" type="checkbox" />
+              <span>Show what is said <small class="muted">From the transcript of each clip. Transcribe a clip under This scene.</small></span>
+            </label>
+            <div id="cap-controls" class="prop-grid" hidden>
+              <label class="prop"><span>Size (px)</span><input id="cap-size" type="number" min="12" max="400" step="2" /></label>
+              <label class="prop"><span>Words at once</span><input id="cap-words" type="number" min="1" max="8" step="1" /></label>
+              <label class="prop"><span>Height on screen</span><input id="cap-position" type="range" min="5" max="95" step="1" title="Top to bottom" /></label>
+              <label class="video-sound"><input id="cap-plate" type="checkbox" />Dark plate</label>
+            </div>
+
+            <h3>Music</h3>
+            <label id="music-upload" class="upload" title="MP3, WAV, M4A, OGG and most other sound files, up to 100 MB">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle></svg>
+              <span id="music-upload-label">Upload music</span>
+              <input id="music-input" type="file" accept="audio/*,.m4a,.ogg" />
+            </label>
+            <div id="music-row" class="music-row" hidden>
+              <span id="music-name" class="music-name"></span>
+              <label class="music-volume"><span>Volume</span><input id="music-volume" type="range" min="0" max="100" step="5" /></label>
+              <button id="music-remove" type="button" class="btn">Remove</button>
+            </div>
+
+            <h3>Video clips</h3>
+            <label id="video-upload" class="upload" title="MP4, MOV, WebM and most other video files, up to 500 MB">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"></path></svg>
+              <span id="video-upload-label">Upload video clip</span>
+              <input id="video-input" type="file" accept="video/*,.mkv,.mov" />
+            </label>
+            <div id="video-list" class="uploads"></div>
+
+            <h3>Whole video</h3>
+            <p id="video-total" class="muted video-total"></p>
+            <div class="video-actions">
+              <button id="video-preview-btn" type="button" class="btn with-icon">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"></path></svg>
+                Preview
+              </button>
+              <button id="video-export" type="button" class="btn primary with-icon">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"></path></svg>
+                <span id="video-export-label">Download MP4</span>
+              </button>
+            </div>
+            <p id="video-status" class="muted video-status" role="status"></p>
+          </section>
+
           <section class="pane" data-pane="designs" aria-label="Designs" hidden>
             <header class="pane-head">
               <button id="new-design" type="button" class="btn primary">New design</button>
@@ -641,8 +745,25 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                 </div>
               </div>
 
+                <!-- Slides / Timeline switch, offered when the design is used as a video. -->
+                <div id="strip-switch" class="strip-switch" role="group" aria-label="Bottom panel" hidden>
+                  <button type="button" data-view="slides" aria-pressed="true">Slides</button>
+                  <button type="button" data-view="timeline" aria-pressed="false">Timeline</button>
+                </div>
                 <!-- Slide strip: 1 slide = a single image, more than 1 = a carousel. Filled by canvas-view.ts. -->
                 <nav id="slides" class="slides" aria-label="Slide list"></nav>
+                <!-- Timeline: the same slides as scenes over time, with the active scene's elements. Shown instead of the strip (timeline.ts). -->
+                <section id="timeline" class="timeline" aria-label="Timeline" hidden>
+                  <div class="tl-head">
+                    <button id="tl-play" type="button" class="btn icon" title="Preview from this scene" aria-label="Preview from this scene">
+                      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"></path></svg>
+                    </button>
+                    <span id="tl-info" class="tl-info"></span>
+                    <span class="tl-hint muted">Drag a bar or its ends to set when an element is on screen · drag a scene's right edge to change its length</span>
+                  </div>
+                  <div id="tl-scenes" class="tl-scenes" role="list" aria-label="Scenes"></div>
+                  <div id="tl-tracks" class="tl-tracks"></div>
+                </section>
           </div>
 
           <!-- Right panel: Properties of the selected element (top) + Layers, the active slide's elements (bottom). -->
@@ -789,6 +910,30 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
 
     <!-- Size conversion dialog; it also serves as the confirmation before the size changes. -->
     <!-- Full-size popup for chat attachment images (chat-view.ts). -->
+    <!-- Video preview: plays the slides as scenes, with clips and transitions (video.ts). -->
+    <dialog id="video-preview" class="video-preview" aria-label="Video preview">
+      <div id="vp-stage" class="vp-stage"></div>
+      <div class="vp-bar">
+        <button id="vp-play" type="button" class="btn icon" aria-label="Play" title="Play / pause (Space)"></button>
+        <input id="vp-seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video" />
+        <span id="vp-time" class="vp-time">0:00 / 0:00</span>
+        <button id="vp-close" type="button" class="btn">Close</button>
+      </div>
+    </dialog>
+
+    <dialog id="transcript-dialog" class="dialog wide">
+      <form method="dialog">
+        <h2>Transcript</h2>
+        <p class="muted">Fix words the speech-to-text got wrong. Every word keeps its time, so change words in place: do not add or remove any.</p>
+        <textarea id="transcript-text" class="transcript-text" rows="14" spellcheck="false" aria-label="Words spoken in the clip"></textarea>
+        <p id="transcript-count" class="muted" role="status"></p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button id="transcript-save" type="button" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="lightbox" class="lightbox" aria-label="Attached image">
       <img id="lightbox-img" alt="Attached image" />
     </dialog>
