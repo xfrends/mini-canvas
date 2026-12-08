@@ -48,6 +48,7 @@ export function canvasView(origin: string, designId: string, canvas: CanvasState
       svg: `${base}/slides/${i + 1}.svg`,
     })),
     zip: `${base}/download`,
+    pptx: `${base}/pptx`,
   };
 }
 

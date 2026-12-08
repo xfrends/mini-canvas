@@ -186,3 +186,70 @@ export async function renderSlidePng(state: CanvasState, slide: Slide, maxSide?:
 export async function rasterizeSvg(svg: string, width: number): Promise<Buffer> {
   return new Resvg(svg, { font: (await fonts()).render, fitTo: { mode: 'width', value: width } }).render().asPng();
 }
+
+/**
+ * One element alone, as a transparent PNG cropped to what it draws, for exports that keep
+ * the other elements editable (lib/export-pptx.ts). `slide` gives a connector the elements it
+ * links. The box is in canvas px; null if the element draws nothing.
+ */
+export async function renderElementPng(
+  state: CanvasState,
+  slide: Slide,
+  el: Slide['elements'][number],
+  scale = 2,
+): Promise<{ png: Buffer; x: number; y: number; width: number; height: number } | null> {
+  const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
+  root.setAttribute('xmlns', SVG_NS);
+  root.setAttribute('width', String(state.width));
+  root.setAttribute('height', String(state.height));
+  root.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+  const elements = slide.elements as unknown as Parameters<typeof renderElement>[1] & object;
+  root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0], elements) as unknown as Element);
+  await inlineImages(root);
+  const font = await fonts();
+  fitTexts(root, font.measure);
+
+  const bbox = new Resvg(root.outerHTML, { font: font.render }).getBBox();
+  if (!bbox || !(bbox.width > 0) || !(bbox.height > 0)) return null;
+  // A little room for strokes and antialiasing, kept inside the canvas.
+  const pad = 2 + (el.strokeWidth ?? 0) / 2;
+  const x = Math.max(0, Math.floor(bbox.x - pad));
+  const y = Math.max(0, Math.floor(bbox.y - pad));
+  const width = Math.min(state.width, Math.ceil(bbox.x + bbox.width + pad)) - x;
+  const height = Math.min(state.height, Math.ceil(bbox.y + bbox.height + pad)) - y;
+  if (width <= 0 || height <= 0) return null;
+
+  root.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
+  root.setAttribute('width', String(width));
+  root.setAttribute('height', String(height));
+  const png = new Resvg(root.outerHTML, { font: font.render, fitTo: { mode: 'width', value: Math.round(width * scale) } })
+    .render()
+    .asPng();
+  return { png, x, y, width, height };
+}
+
+const colorCache = new Map<string, { hex: string; alpha: number }>();
+
+/**
+ * A CSS color as the renderer reads it: "RRGGBB" plus alpha 0..1. Resolved by drawing one pixel
+ * with resvg, so named colors, rgb() and #rgba all come out exactly as on the slide.
+ * A color resvg does not understand falls back to black, as on the slide.
+ */
+export function resolveColor(color: string): { hex: string; alpha: number } {
+  const cached = colorCache.get(color);
+  if (cached) return cached;
+  const fill = color.replace(/[<>&"]/g, ''); // stays inside the attribute
+  const svg = `<svg xmlns="${SVG_NS}" width="1" height="1"><rect width="1" height="1" fill="${fill}"/></svg>`;
+  let result = { hex: '000000', alpha: 1 };
+  try {
+    const [r, g, b, a] = new Resvg(svg).render().pixels;
+    // resvg returns premultiplied RGBA; undo it to get the color itself.
+    const un = (c: number) => (a ? Math.min(255, Math.round((c * 255) / a)) : 0);
+    const hex = [un(r!), un(g!), un(b!)].map((c) => c.toString(16).padStart(2, '0')).join('');
+    result = { hex: hex.toUpperCase(), alpha: a! / 255 };
+  } catch {
+    /* keep black */
+  }
+  colorCache.set(color, result);
+  return result;
+}
