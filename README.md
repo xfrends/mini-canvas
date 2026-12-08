@@ -202,6 +202,9 @@ terminal first (e.g. run `agy`, `codex`, or `claude`).
   conversation in that CLI (history cannot be carried between CLIs); the canvas stays.
 - All agents use the same canvas MCP server and instructions (`CLAUDE.md`; `AGENTS.md` is a
   symlink to that file for Codex and Antigravity).
+The list is checked again each time the pill is opened, so a CLI installed while the page is
+open shows up without a reload. With none installed, the canvas still works; the Chat panel says
+which CLIs it can use, with a **Check again** button, and does not send messages.
 - Each agent's permissions are limited to the canvas tools: Claude Code through `--allowedTools`
   (plus web reading), Codex through the `read-only` sandbox + upfront approval for the `canvas`
   MCP only, Antigravity through per-turn `--settings`: allowed `mcp(canvas/*)` and `read_url(*)`;

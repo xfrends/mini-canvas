@@ -40,6 +40,10 @@ const agentSelect = document.querySelector<HTMLSelectElement>('#agent')!;
 const modelSelect = document.querySelector<HTMLSelectElement>('#model')!;
 const agentBtnLabel = document.querySelector<HTMLElement>('#agent-btn-label')!;
 const sendBtn = document.querySelector<HTMLButtonElement>('#send')!;
+const noAgent = document.querySelector<HTMLElement>('#no-agent')!;
+const noAgentText = document.querySelector<HTMLElement>('#no-agent-text')!;
+const noAgentRetry = document.querySelector<HTMLButtonElement>('#no-agent-retry')!;
+const agentPop = document.querySelector<HTMLElement>('#pop-agent')!;
 const stopBtn = document.querySelector<HTMLButtonElement>('#stop')!;
 const newDesignBtn = document.querySelector<HTMLButtonElement>('#new-design')!;
 const designList = document.querySelector<HTMLUListElement>('#design-list')!;
@@ -150,12 +154,28 @@ function showAgentLabel(): void {
 
 const agentLabel = (id: string) => agents.find((a) => a.id === id)?.label ?? id;
 
-/** Fill the agent options; ones not installed on this computer cannot be picked. */
-async function loadAgents(): Promise<void> {
+/** null until the agent list has been asked for; false if the request failed. */
+let agentsLoaded: boolean | null = null;
+let agentsRequest: Promise<void> | null = null;
+
+/**
+ * Fill the agent options; ones not installed on this computer cannot be picked.
+ * Called again when the agent picker opens, so a CLI installed while the page is open shows up.
+ */
+function loadAgents(): Promise<void> {
+  agentsRequest ??= fetchAgents().finally(() => (agentsRequest = null));
+  return agentsRequest;
+}
+
+async function fetchAgents(): Promise<void> {
   try {
-    agents = (await (await fetch('/api/agents', { cache: 'no-store' })).json()) as AgentInfo[];
+    const res = await fetch('/api/agents', { cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    agents = (await res.json()) as AgentInfo[];
+    agentsLoaded = true;
   } catch {
     agents = [];
+    agentsLoaded = false;
   }
   agentSelect.replaceChildren(
     ...agents.map((agent) => {
@@ -187,7 +207,32 @@ function syncAgent(): void {
   agentSelect.disabled = none || Boolean(abort);
   sendBtn.disabled = none;
   sendBtn.title = none ? 'No agent CLI is installed (claude, codex, or agy)' : 'Send';
+  showNoAgent(none);
   syncModel();
+}
+
+/** An agent that can answer right now is selected. */
+const agentReady = () => agents.some((a) => a.id === agentSelect.value && a.available);
+
+/** Explain, above the composer, why chat cannot be used (hidden until the list has been asked for). */
+function showNoAgent(none: boolean): void {
+  noAgent.hidden = !none || agentsLoaded === null;
+  if (noAgent.hidden) return;
+  if (agentsLoaded === false) {
+    noAgentText.textContent = 'Could not load the list of agents from the server. Check that Mini Canvas is still running.';
+    return;
+  }
+  const commands = agents.length > 0 ? agents : [{ command: 'claude' }, { command: 'codex' }, { command: 'agy' }];
+  noAgentText.replaceChildren(
+    'Chat needs an agent CLI on this computer, but none was found. Install and sign in to one of ',
+    ...commands.flatMap((a, i) => {
+      const code = document.createElement('code');
+      code.textContent = a.command;
+      const sep = i === 0 ? [] : [i === commands.length - 1 ? ' or ' : ', '];
+      return [...sep, code];
+    }),
+    ', then click Check again. The canvas works without one.',
+  );
 }
 
 /**
@@ -503,7 +548,8 @@ function setBusy(busy: boolean): void {
   sendBtn.hidden = busy;
   stopBtn.hidden = !busy;
   // Cannot switch/create designs while the agent is answering (the server rejects it too).
-  agentSelect.disabled = modelSelect.disabled = busy;
+  // When not busy, the pickers stay locked if no agent can be chosen.
+  agentSelect.disabled = modelSelect.disabled = busy || !agentReady();
   designList.inert = busy;
   newDesignBtn.disabled = busy;
 }
@@ -718,6 +764,10 @@ async function sendMessage(text: string, files: Attachment[]): Promise<void> {
 
 export function initChat(): void {
   void loadAgents();
+  noAgentRetry.addEventListener('click', () => void loadAgents());
+  agentPop.addEventListener('toggle', (e) => {
+    if ((e as ToggleEvent).newState === 'open' && !abort) void loadAgents();
+  });
   agentSelect.addEventListener('change', () => {
     pickedAgent = agentSelect.value;
     pickedModel = null; // the model list differs per agent
@@ -751,6 +801,12 @@ export function initChat(): void {
     e.preventDefault();
     const text = input.value.trim();
     if (abort || uploading > 0 || (!text && pending.length === 0)) return;
+    // Enter submits even while the Send button is disabled: keep the text and show why instead.
+    if (!agentReady()) {
+      showNoAgent(true); // stays hidden while the first list is still loading; loadAgents shows it
+      void loadAgents();
+      return;
+    }
     const files = pending;
     pending = [];
     renderAttachments();
