@@ -72,6 +72,57 @@ h1 { font-size: clamp(36px, 6vw, 62px); line-height: 1.08; letter-spacing: -.02e
 .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 .shot { margin: 48px auto 0; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
 
+/* Hero demo: four real screens of the app, one after another, in a browser frame.
+   One loop is 20s, 5s a screen; the pointer "clicks" what leads to the next screen. */
+.demo { --loop: 20s; margin: 48px auto 0; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); background: var(--panel); overflow: hidden; text-align: left; }
+.demo-bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--bg-soft); }
+.demo-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.demo-bar span { margin: 0 auto; padding: 2px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12px; transform: translateX(-24px); }
+.demo-screen { position: relative; aspect-ratio: 16 / 10; background: #f4f4f1; overflow: hidden; }
+.demo-screen img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; animation: demo-frame var(--loop) linear infinite; }
+.demo-screen img:nth-child(1) { animation-delay: 0s; }
+.demo-screen img:nth-child(2) { animation-delay: calc(var(--loop) * -.75); }
+.demo-screen img:nth-child(3) { animation-delay: calc(var(--loop) * -.5); }
+.demo-screen img:nth-child(4) { animation-delay: calc(var(--loop) * -.25); }
+/* A screen fades in on top of the one before it, which stays until it is covered. */
+@keyframes demo-frame {
+  0% { opacity: 0; z-index: 2; }
+  2.5%, 25% { opacity: 1; z-index: 2; }
+  25.01%, 27.5% { opacity: 1; z-index: 1; }
+  27.51%, 100% { opacity: 0; z-index: 1; }
+}
+/* The pointer: from the project link to a design card, then the Uploads and Video buttons, and back. */
+.demo-cursor { position: absolute; z-index: 3; left: 15%; top: 3.2%; width: 22px; height: 22px; margin: -3px 0 0 -5px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 3l14 8.5-6.2 1.3 3.6 6.7-2.6 1.4-3.6-6.7L5 19z' fill='%23111827' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"); animation: demo-move var(--loop) ease-in-out infinite; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .3)); }
+.demo-cursor::before { content: ""; position: absolute; left: -9px; top: -11px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--primary); opacity: 0; animation: demo-click calc(var(--loop) / 4) ease-out infinite; }
+@keyframes demo-move {
+  0% { left: 15%; top: 3.2%; }
+  18%, 25% { left: 48%; top: 20%; }
+  43%, 50% { left: 2.6%; top: 23.6%; }
+  68%, 75% { left: 2.6%; top: 37.2%; }
+  93%, 100% { left: 15%; top: 3.2%; }
+}
+@keyframes demo-click {
+  0%, 82% { transform: scale(.2); opacity: 0; }
+  86% { transform: scale(.4); opacity: .9; }
+  100% { transform: scale(1.3); opacity: 0; }
+}
+.demo-steps { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 0; list-style: none; counter-reset: demo; border-top: 1px solid var(--line); }
+.demo-steps li { counter-increment: demo; position: relative; padding: 12px 14px; font-size: 14px; font-weight: 600; color: var(--muted); animation: demo-step var(--loop) linear infinite; }
+.demo-steps li::before { content: counter(demo) ". "; }
+.demo-steps li::after { content: ""; position: absolute; left: 0; top: -1px; height: 2px; width: 0; background: var(--primary); animation: demo-bar var(--loop) linear infinite; animation-delay: inherit; }
+.demo-steps li:nth-child(2) { animation-delay: calc(var(--loop) * -.75); }
+.demo-steps li:nth-child(3) { animation-delay: calc(var(--loop) * -.5); }
+.demo-steps li:nth-child(4) { animation-delay: calc(var(--loop) * -.25); }
+@keyframes demo-step { 0%, 25% { color: var(--text); } 25.01%, 100% { color: var(--muted); } }
+@keyframes demo-bar { 0% { width: 0; } 25% { width: 100%; } 25.01%, 100% { width: 0; } }
+@media (max-width: 640px) { .demo-bar span { display: none; } .demo-steps li { padding: 10px 8px; font-size: 12px; } .demo-cursor { width: 14px; height: 14px; } .demo-cursor::before { display: none; } }
+/* No motion wanted: one still screen (the editor with the chat), no pointer. */
+@media (prefers-reduced-motion: reduce) {
+  .demo-screen img, .demo-cursor, .demo-cursor::before, .demo-steps li, .demo-steps li::after { animation: none; }
+  .demo-screen img:nth-child(2) { opacity: 1; }
+  .demo-cursor { display: none; }
+}
+
 section { padding: 72px 0; }
 section.soft { background: var(--bg-soft); }
 h2 { font-size: clamp(26px, 3.6vw, 36px); line-height: 1.15; letter-spacing: -.015em; margin: 0 0 10px; text-wrap: balance; }

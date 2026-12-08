@@ -1,0 +1,1112 @@
+---
+/**
+ * The editor: chat, canvas and menus, for the designs of one project (/project/<id>).
+ * The project is chosen on the start page (index.astro). Opening this page makes the project's
+ * newest design the active one, unless one of its designs is active already;
+ * `?design=<id>` opens that design, `?new=1` starts a new design (chat-view.ts).
+ */
+import { loginEnabled } from '../../lib/auth.ts';
+import { PRESETS, readCanvas } from '../../lib/canvas.ts';
+import { DESIGN_ID_RE, PROJECT_ID_RE, openProject } from '../../lib/designs.ts';
+import '../../styles/app.css';
+
+export const prerender = false;
+
+const projectId = Astro.params.id ?? '';
+// `?design=<id>` (a card on the start page) opens that design of the project.
+const wanted = Astro.url.searchParams.get('design') ?? '';
+const project = PROJECT_ID_RE.test(projectId) ? await openProject(projectId, DESIGN_ID_RE.test(wanted) ? wanted : undefined) : null;
+if (!project) return Astro.redirect('/');
+// The agent is working on a design of another project: that work must not be swapped out.
+if (project === 'busy') return Astro.redirect('/?busy=1');
+Astro.response.headers.set('cache-control', 'no-store');
+
+// The initial state is rendered on the server so the size label is right at once, with no flicker.
+const canvas = await readCanvas();
+const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{project.name} · Mini Canvas</title>
+  </head>
+  <body>
+    <main class="app">
+      <!--
+        Top bar. Left: identity, project + active design. Center: canvas settings
+        (size, design system). Right: status, panel, download.
+      -->
+      <header class="topbar">
+        <a class="brand" href="/" title="All projects">
+          <svg class="brand-mark" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+            <rect width="28" height="28" rx="7" fill="var(--accent)"></rect>
+            <rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"></rect>
+            <rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"></rect>
+          </svg>
+          <h1>Mini Canvas</h1>
+        </a>
+        <!-- The project being worked on; click to go back to the list of projects. -->
+        <a id="topbar-project" class="top-btn project" href="/" title="Back to all projects" data-project={project.id}>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg>
+          <span>{project.name}</span>
+        </a>
+        <span class="top-slash" aria-hidden="true">/</span>
+
+        <!-- Active design; click to rename it. -->
+        <button id="topbar-design" type="button" class="top-btn design" title="Rename design">
+          <span id="topbar-title"></span>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16v4zM13 7l4 4"></path></svg>
+        </button>
+
+        <span class="top-sep" aria-hidden="true"></span>
+
+        <!-- Canvas size; click to change it. -->
+        <button id="convert" type="button" class="top-btn" title="Change canvas size">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6"></path></svg>
+          <span id="canvas-size">{PRESETS[canvas.preset].label} · {canvas.width} × {canvas.height}</span>
+        </button>
+        <button id="ds-button" type="button" class="top-btn" title="This design's design system">
+          <span id="ds-button-dots" class="ds-dots" aria-hidden="true"></span>
+          <span id="ds-button-name">Set up design system</span>
+        </button>
+
+        <span class="top-spacer"></span>
+
+        <span id="canvas-info" class="top-info"></span>
+        <button
+          id="layers-toggle"
+          type="button"
+          class="top-btn square"
+          aria-pressed="false"
+          aria-controls="layers"
+          title="Show/hide the Properties & Layers panel"
+          aria-label="Properties & Layers panel">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg>
+        </button>
+
+        <!-- Share: PNG/ZIP/PPTX download and the share link, all in its popover. -->
+        <div class="split">
+          <button id="share" type="button" class="split-main" popovertarget="pop-share" title="Download or share with a link">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"></path></svg>
+            <span class="split-label">Share</span>
+          </button>
+        </div>
+
+      </header>
+
+      <div id="pop-share" class="pop share-pop" popover>
+        <button id="download" type="button" class="menu-item with-icon">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"></path></svg>
+          Download this slide (PNG)
+        </button>
+        <button id="download-all" type="button" class="menu-item with-icon" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="12" height="12" rx="2"></rect><path d="M8 20h10a2 2 0 0 0 2-2V8"></path></svg>
+          Download all slides (ZIP)
+        </button>
+        <button id="download-pptx" type="button" class="menu-item with-icon" title="Text, shapes, lines, tables and pictures stay editable; charts and diagrams are placed as pictures">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"></rect><path d="M12 17v3M8 20h8M7 9h6M7 12h4"></path></svg>
+          Download as PowerPoint (PPTX)
+        </button>
+        <button id="download-video" type="button" class="menu-item with-icon" title="Each slide is a scene; set lengths, transitions and clips in the Video tab">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="M16 10.5l5-3v9l-5-3z"></path></svg>
+          Download as video (MP4)
+        </button>
+        <hr class="pop-sep" />
+        <!-- Share link of the active design (share.ts). -->
+        <div class="share-link">
+          <p class="pop-title">Share link</p>
+          <p class="share-note">Anyone with the link can view this design's slides, but can't change them.</p>
+          <div id="share-on" class="share-on" hidden>
+            <div class="share-row">
+              <input id="share-url" type="text" readonly aria-label="Share link" />
+              <button id="share-copy" type="button" class="btn primary">Copy</button>
+            </div>
+            <p id="share-local" class="share-note warn" hidden>
+              This link has a local address, so it only opens on this computer. Set <code>CANVAS_PUBLIC_URL</code> to your domain so other people can open it.
+            </p>
+            <button id="share-off" type="button" class="btn">Turn off link</button>
+          </div>
+          <button id="share-create" type="button" class="btn primary">Create link</button>
+          <p id="share-error" class="share-note error" role="alert" hidden></p>
+        </div>
+      </div>
+
+      <!-- CLI agent and model choices; only the ones installed on this computer can be picked (chat-view.ts). -->
+      <div id="pop-agent" class="pop agent-pop" popover>
+        <label>
+          <span class="muted">Agent</span>
+          <select id="agent"></select>
+        </label>
+        <label>
+          <span class="muted">Model</span>
+          <select id="model"></select>
+        </label>
+      </div>
+
+      <div class="body">
+        <!-- Left menu rail: each button opens its panel; click again to close it. -->
+        <nav class="rail" aria-label="Menu">
+          <button type="button" class="rail-btn" data-tab="chat" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5z"></path></svg>
+            <span>Chat</span>
+          </button>
+          <button type="button" class="rail-btn" data-tab="elements" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"></rect><circle cx="17" cy="7" r="4"></circle><path d="M7 14l4 7H3l4-7z"></path><rect x="14" y="14" width="7" height="7" rx="3.5"></rect></svg>
+            <span>Elements</span>
+          </button>
+          <button type="button" class="rail-btn" data-tab="uploads" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.5V5M7.5 9.5 12 5l4.5 4.5"></path><path d="M4 14.5v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+            <span>Uploads</span>
+          </button>
+          <button type="button" class="rail-btn" data-tab="text" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"></path></svg>
+            <span>Text</span>
+          </button>
+          <button type="button" class="rail-btn" data-tab="video" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="M16 10.5l5-3v9l-5-3z"></path></svg>
+            <span>Video</span>
+          </button>
+          <button type="button" class="rail-btn" data-tab="designs" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M8 12.2h8M8 15.6h5"></path></svg>
+            <span>Designs</span>
+          </button>
+          {
+            /* Sign out: at the bottom of the rail, away from the work buttons in the top bar. */
+            loginEnabled && (
+              <form method="post" action="/logout" class="logout">
+                <button type="submit" class="rail-btn rail-logout" title="Sign out of your account">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"></path></svg>
+                  <span>Sign out</span>
+                </button>
+              </form>
+            )
+          }
+        </nav>
+
+        <!-- Side panel: its content follows the active tab in the rail. Managed by sidebar.ts. -->
+        <aside id="side" class="side">
+          <!-- Phones: the panel is a drawer; this grip changes its height (sheet.ts). -->
+          <div
+            id="sheet-grip"
+            class="sheet-grip"
+            role="slider"
+            aria-orientation="vertical"
+            aria-label="Drag to change the panel height"
+            aria-valuemin="25"
+            aria-valuemax="100"
+            aria-valuenow="70"
+            tabindex="0">
+          </div>
+          <!-- Panel header: active tab name + close button (same as the Properties & Layers panel). -->
+          <header class="layers-head side-head">
+            <strong id="side-title"></strong>
+            <span class="tool-spacer"></span>
+            <!-- Agent & model answering the chat: compact in the panel header, choices in the popover. -->
+            <button id="agent-btn" type="button" class="agent-pill" popovertarget="pop-agent" title="Choose agent and model">
+              <span id="agent-btn-label"></span>
+              <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+            </button>
+            <button id="side-close" type="button" class="tool small" title="Close panel" aria-label="Close panel">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+            </button>
+          </header>
+          <section class="pane chat" data-pane="chat" aria-label="Chat with the agent" hidden>
+            <div id="messages" class="messages" aria-live="polite"></div>
+            <!-- Shown when no agent CLI can be used; outside #messages so switching designs keeps it (chat-view.ts). -->
+            <div id="no-agent" class="no-agent" role="status" hidden>
+              <p id="no-agent-text"></p>
+              <button id="no-agent-retry" type="button" class="btn">Check again</button>
+            </div>
+            <!-- Attachments that will be sent along (images/text files); filled by chat-view.ts. -->
+            <div id="attachments" class="attachments" hidden></div>
+            <form id="composer" class="composer">
+              <input id="attach-input" type="file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,.md,.markdown,.txt,.csv,.json,text/*" />
+              <button id="attach" type="button" class="btn icon ghost" aria-label="Attach file" title="Attach an image or text file (you can also paste an image from the clipboard)">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7"></path></svg>
+              </button>
+              <textarea
+                id="input"
+                rows="2"
+                placeholder="Ask the agent to change the canvas… (Enter to send, Shift+Enter for a new line)"></textarea>
+              <!-- Icon-only button; aria-label/title keep it readable for screen readers & tooltips. -->
+              <button id="send" type="submit" class="btn primary icon" aria-label="Send" title="Send">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path
+                    d="M12 19V5M5 12l7-7 7 7"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"></path>
+                </svg>
+              </button>
+              <button id="stop" type="button" class="btn danger icon" aria-label="Stop" title="Stop" hidden>
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2" opacity=".3"></circle>
+                  <circle class="stop-ring" cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="18 45"></circle>
+                  <rect x="8" y="8" width="8" height="8" rx="1.5" fill="currentColor"></rect>
+                </svg>
+              </button>
+            </form>
+          </section>
+
+          <section class="pane" data-pane="elements" aria-label="Elements" hidden>
+
+            <h3>Shapes</h3>
+            <div class="tiles">
+              <button type="button" class="tile" data-add="rect">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="8" y="7" width="32" height="22" fill="currentColor"></rect></svg>
+                <span>Rectangle</span>
+              </button>
+              <button type="button" class="tile" data-add="rect" data-preset="rounded">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="8" y="7" width="32" height="22" rx="7" fill="currentColor"></rect></svg>
+                <span>Rounded rectangle</span>
+              </button>
+              <button type="button" class="tile" data-add="circle">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><circle cx="24" cy="18" r="13" fill="currentColor"></circle></svg>
+                <span>Circle</span>
+              </button>
+              <button type="button" class="tile" data-add="triangle">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polygon points="24,5 40,31 8,31" fill="currentColor"></polygon></svg>
+                <span>Triangle</span>
+              </button>
+              <button type="button" class="tile" data-add="polygon" data-preset="diamond">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polygon points="24,4 41,18 24,32 7,18" fill="currentColor"></polygon></svg>
+                <span>Diamond</span>
+              </button>
+              <button type="button" class="tile" data-add="polygon" data-preset="pentagon">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polygon points="24,4 39,15 33,32 15,32 9,15" fill="currentColor"></polygon></svg>
+                <span>Pentagon</span>
+              </button>
+              <button type="button" class="tile" data-add="polygon" data-preset="hexagon">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polygon points="14,5 34,5 43,18 34,31 14,31 5,18" fill="currentColor"></polygon></svg>
+                <span>Hexagon</span>
+              </button>
+              <button type="button" class="tile" data-add="polygon" data-preset="star">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polygon points="24,3 27.6,13 38.3,13.4 29.9,19.9 32.8,30.1 24,24.2 15.2,30.1 18.1,19.9 9.7,13.4 20.4,13" fill="currentColor"></polygon></svg>
+                <span>Star</span>
+              </button>
+              <button type="button" class="tile" data-add="polygon" data-preset="callout">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M11,5 H37 Q41,5 41,9 V21 Q41,25 37,25 H20 L13,32 L14,25 H11 Q7,25 7,21 V9 Q7,5 11,5 Z" fill="currentColor"></path></svg>
+                <span>Speech bubble</span>
+              </button>
+              <button type="button" class="tile" data-add="polygon" data-preset="heart">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M24,31 C7,20 9,5 17,5 C21,5 24,8 24,11 C24,8 27,5 31,5 C39,5 41,20 24,31 Z" fill="currentColor"></path></svg>
+                <span>Heart</span>
+              </button>
+            </div>
+
+            <h3>Lines</h3>
+            <div class="tiles">
+              <button type="button" class="tile" data-add="line">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M7 18h34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
+                <span>Line</span>
+              </button>
+              <button type="button" class="tile" data-add="line" data-preset="dashed">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M7 18h34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 6"></path></svg>
+                <span>Dashed line</span>
+              </button>
+              <button type="button" class="tile" data-add="arrow">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M7 18h26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path><polygon points="42,18 32,12 32,24" fill="currentColor"></polygon></svg>
+                <span>Arrow</span>
+              </button>
+              <button type="button" class="tile" data-add="arrow" data-preset="both">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M15 18h18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path><polygon points="42,18 32,12 32,24" fill="currentColor"></polygon><polygon points="6,18 16,12 16,24" fill="currentColor"></polygon></svg>
+                <span>Two-way arrow</span>
+              </button>
+            </div>
+
+            <h3>Flowchart</h3>
+            <div class="tiles">
+              <button type="button" class="tile" data-add="node" data-preset="terminator">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="6" y="9" width="36" height="18" rx="9" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></rect></svg>
+                <span>Start / End</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="process">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="6" y="8" width="36" height="20" rx="2" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></rect></svg>
+                <span>Process</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="decision">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polygon points="24,4 43,18 24,32 5,18" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></polygon></svg>
+                <span>Decision</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="data">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polygon points="13,8 43,8 35,28 5,28" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></polygon></svg>
+                <span>Data</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="document">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M6,7 H42 V27 Q33,21 24,27 T6,27 Z" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path></svg>
+                <span>Document</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="subprocess">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="6" y="8" width="36" height="20" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></rect><path d="M11 8v20M37 8v20" stroke="currentColor" stroke-width="2"></path></svg>
+                <span>Subprocess</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="junction">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><circle cx="24" cy="18" r="11" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></circle></svg>
+                <span>Junction</span>
+              </button>
+            </div>
+
+            <h3>Network</h3>
+            <div class="tiles">
+              <button type="button" class="tile" data-add="node" data-preset="internet">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="internet" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Internet</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="router">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="router" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Router</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="switch">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="switch" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Switch</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="firewall">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="firewall" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Firewall</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="server">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="server" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Server</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="database">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="database" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Database</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="pc">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="pc" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>PC</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="laptop">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="laptop" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Laptop</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="smartphone">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="smartphone" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Smartphone</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="wifi">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="wifi" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Wi-Fi</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="printer">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="printer" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Printer</span>
+              </button>
+            </div>
+
+            <h3>Icons</h3>
+            <div class="tiles">
+              <button type="button" class="tile" data-add="node" data-preset="check">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="check" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Check</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="cross">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="cross" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Cross</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="info">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="info" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Info</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="warning">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="warning" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Warning</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="pin">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="pin" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Location</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="phone">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="phone" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Phone</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="mail">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="mail" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Email</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="calendar">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="calendar" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Calendar</span>
+              </button>
+              <button type="button" class="tile" data-add="node" data-preset="user">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path data-icon="user" transform="translate(24 18) scale(30)" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+                <span>Person</span>
+              </button>
+            </div>
+
+            <h3>Table</h3>
+            <div class="tiles">
+              <button type="button" class="tile" data-add="table">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="6" y="6" width="36" height="24" fill="none" stroke="currentColor" stroke-width="2"></rect><rect x="6" y="6" width="36" height="8" fill="currentColor" opacity=".35"></rect><path d="M6 14h36M6 22h36M18 6v24M30 6v24" stroke="currentColor" stroke-width="2"></path></svg>
+                <span>Table</span>
+              </button>
+            </div>
+
+            <h3>Charts</h3>
+            <div class="tiles">
+              <button type="button" class="tile" data-add="chart" data-preset="bar">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="8" y="18" width="7" height="12" fill="currentColor"></rect><rect x="20" y="9" width="7" height="21" fill="currentColor"></rect><rect x="32" y="14" width="7" height="16" fill="currentColor"></rect></svg>
+                <span>Bar</span>
+              </button>
+              <button type="button" class="tile" data-add="chart" data-preset="line">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><polyline points="7,27 17,15 27,21 41,8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+                <span>Line</span>
+              </button>
+              <button type="button" class="tile" data-add="chart" data-preset="pie">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><circle cx="24" cy="18" r="13" fill="currentColor" opacity=".4"></circle><path d="M24 18V5a13 13 0 0 1 11.3 19.5z" fill="currentColor"></path></svg>
+                <span>Pie</span>
+              </button>
+              <button type="button" class="tile" data-add="chart" data-preset="donut">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><circle cx="24" cy="18" r="10" fill="none" stroke="currentColor" stroke-width="6" opacity=".4"></circle><path d="M24 8a10 10 0 0 1 8.7 15" fill="none" stroke="currentColor" stroke-width="6"></path></svg>
+                <span>Donut</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Uploads: images, video clips and music in folders; the three top folders are fixed (uploads.ts). -->
+          <section class="pane" data-pane="uploads" aria-label="Uploads" hidden>
+            <label class="upload" title="Images (PNG, JPEG, GIF, WebP, up to 10 MB), video (MP4, MOV, WebM and most others, up to 500 MB) and music (MP3, WAV, M4A, OGG, up to 100 MB)">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"></path></svg>
+              <span id="upload-label">Upload images, video or music</span>
+              <input id="upload-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/*,audio/*,.mkv,.mov,.m4a,.ogg" multiple />
+            </label>
+            <p class="muted upload-into">Goes into <strong id="upload-target">Assets</strong>. Click a folder to choose another; click a file to add it to the slide.</p>
+            <div id="upload-tree" class="upload-tree"></div>
+          </section>
+
+          <section class="pane" data-pane="text" aria-label="Text" hidden>
+            <p class="muted pane-intro">Click a style to add it to the slide. Size, font and color can be changed afterwards.</p>
+            <h3>Headings</h3>
+            <div class="text-presets">
+              <button type="button" class="text-preset h1" data-add="text" data-preset="h1"><span>Heading 1</span><small>H1</small></button>
+              <button type="button" class="text-preset h2" data-add="text" data-preset="h2"><span>Heading 2</span><small>H2</small></button>
+              <button type="button" class="text-preset h3" data-add="text" data-preset="h3"><span>Heading 3</span><small>H3</small></button>
+              <button type="button" class="text-preset h4" data-add="text" data-preset="h4"><span>Heading 4</span><small>H4</small></button>
+              <button type="button" class="text-preset h5" data-add="text" data-preset="h5"><span>Heading 5</span><small>H5</small></button>
+              <button type="button" class="text-preset h6" data-add="text" data-preset="h6"><span>Heading 6</span><small>H6</small></button>
+            </div>
+            <h3>Paragraph</h3>
+            <div class="text-presets">
+              <button type="button" class="text-preset body" data-add="text" data-preset="body"><span>Body text for sentences and descriptions</span><small>Body</small></button>
+            </div>
+          </section>
+
+          <!-- Video: every slide is a scene with a length and a transition; clips play inside a slide (video.ts). -->
+          <section class="pane" data-pane="video" aria-label="Video" hidden>
+            <p class="muted video-intro">Each slide is one scene of the video. Set how long it shows, add video clips from Uploads, then preview or download.</p>
+
+            <h3 id="video-scene-title">This scene</h3>
+            <div class="prop-grid">
+              <label class="prop"><span>Seconds on screen</span><input id="video-duration" type="number" min="0.5" max="600" step="any" /></label>
+              <label class="prop">
+                <span>Comes in with</span>
+                <select id="video-transition">
+                  <option value="none">Cut</option>
+                  <option value="fade">Fade</option>
+                  <option value="slide">Slide</option>
+                </select>
+              </label>
+            </div>
+            <div id="video-clips" class="video-clips"></div>
+
+            <h3>Animation</h3>
+            <p id="anim-hint" class="muted video-intro">Select an element on the canvas to animate it.</p>
+            <div id="anim-controls" class="prop-grid" hidden>
+              <label class="prop">
+                <span>Comes in</span>
+                <select id="anim-in">
+                  <option value="none">No animation</option>
+                  <option value="fade">Fade in</option>
+                  <option value="rise">Rise up</option>
+                  <option value="drop">Drop down</option>
+                  <option value="slide-left">Slide from the right</option>
+                  <option value="slide-right">Slide from the left</option>
+                  <option value="pop">Pop</option>
+                  <option value="words" data-for="text">Word by word</option>
+                </select>
+              </label>
+              <label class="prop"><span>Starts at (s)</span><input id="anim-start" type="number" min="0" max="600" step="any" /></label>
+              <label class="prop"><span>Takes (s)</span><input id="anim-duration" type="number" min="0.05" max="30" step="any" /></label>
+              <label class="prop" title="0 = stays until the scene ends"><span>Leaves at (s)</span><input id="anim-end" type="number" min="0" max="600" step="any" /></label>
+              <label class="prop">
+                <span>Leaves with</span>
+                <select id="anim-out">
+                  <option value="none">Cut</option>
+                  <option value="fade">Fade out</option>
+                  <option value="rise">Rise away</option>
+                  <option value="drop">Drop away</option>
+                  <option value="pop">Shrink</option>
+                </select>
+              </label>
+            </div>
+
+            <h3>Subtitles</h3>
+            <label class="check video-check">
+              <input id="cap-on" type="checkbox" />
+              <span>Show what is said <small class="muted">From the transcript of each clip. Transcribe a clip under This scene.</small></span>
+            </label>
+            <div id="cap-controls" class="prop-grid" hidden>
+              <label class="prop"><span>Size (px)</span><input id="cap-size" type="number" min="12" max="400" step="2" /></label>
+              <label class="prop"><span>Words at once</span><input id="cap-words" type="number" min="1" max="8" step="1" /></label>
+              <label class="prop"><span>Height on screen</span><input id="cap-position" type="range" min="5" max="95" step="1" title="Top to bottom" /></label>
+              <label class="video-sound"><input id="cap-plate" type="checkbox" />Dark plate</label>
+            </div>
+
+            <h3>Music</h3>
+            <p id="music-none" class="muted video-intro">No music yet. Upload a sound file in Uploads, then click it there to use it.</p>
+            <div id="music-row" class="music-row" hidden>
+              <span id="music-name" class="music-name"></span>
+              <label class="music-volume"><span>Volume</span><input id="music-volume" type="range" min="0" max="100" step="5" /></label>
+              <button id="music-remove" type="button" class="btn">Remove</button>
+            </div>
+            <button id="music-choose" type="button" class="btn">Choose music in Uploads</button>
+
+            <h3>Whole video</h3>
+            <p id="video-total" class="muted video-total"></p>
+            <div class="video-actions">
+              <button id="video-preview-btn" type="button" class="btn with-icon">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"></path></svg>
+                Preview
+              </button>
+              <button id="video-export" type="button" class="btn primary with-icon">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"></path></svg>
+                <span id="video-export-label">Download MP4</span>
+              </button>
+            </div>
+            <p id="video-status" class="muted video-status" role="status"></p>
+          </section>
+
+          <section class="pane" data-pane="designs" aria-label="Designs" hidden>
+            <header class="pane-head">
+              <button id="new-design" type="button" class="btn primary">New design</button>
+            </header>
+            <ul id="design-list" class="design-list"></ul>
+            {
+              /* Phones: the tab bar holds only the four tabs, so Sign out lives here. */
+              loginEnabled && (
+                <form method="post" action="/logout" class="pane-logout">
+                  <button type="submit" class="btn">Sign out</button>
+                </form>
+              )
+            }
+          </section>
+          <!-- Handle for dragging the panel width (resize.ts). -->
+          <div class="resizer" data-resize="side" role="separator" aria-orientation="vertical" aria-label="Drag to adjust the panel width" tabindex="0"></div>
+        </aside>
+
+        <!-- Work area -->
+        <section class="canvas-panel" aria-label="Canvas">
+        <div class="workspace">
+          <!-- Center column: floating toolbar, canvas, slide strip. -->
+          <div class="center">
+            <!--
+              Floating toolbar: its content changes with the currently selected layer
+              (text -> font controls; shape -> color & corners). Controlled by toolbar.ts.
+            -->
+            <div class="toolbar-row">
+              <div class="toolbar" role="toolbar" aria-label="Edit canvas">
+                <span id="edit-hint" class="muted edit-hint">Select an element to edit, or add one from the menu</span>
+
+                <!-- Controls for the selected element. -->
+                <div id="tb-context" class="tool-group context" hidden>
+                  <!-- Text only: font + size -->
+                  <div class="tool-group" data-for="text">
+                    <select id="tb-font" class="tool-select" aria-label="Font" title="Font">
+                      <option value="sans">Sans</option>
+                      <option value="serif">Serif</option>
+                      <option value="mono">Mono</option>
+                    </select>
+                    <div class="stepper" role="group" aria-label="Font size">
+                      <button id="tb-size-dec" type="button" title="Decrease font size" aria-label="Decrease font size">−</button>
+                      <input id="tb-size" type="number" min="4" step="1" aria-label="Font size (px)" />
+                      <button id="tb-size-inc" type="button" title="Increase font size" aria-label="Increase font size">+</button>
+                    </div>
+                  </div>
+
+                  <!-- Color: a letter "A" with a color bar for text, a color circle for shapes -->
+                  <label id="tb-color" class="tool color" title="Color" data-for="text rect circle triangle polygon line arrow table chart diagram node connector">
+                    <span class="color-letter" aria-hidden="true">A</span>
+                    <span id="tb-swatch" class="swatch"></span>
+                    <input id="tb-fill" type="color" aria-label="Color" />
+                  </label>
+
+                  <!-- Text only: font style + alignment -->
+                  <div class="tool-group" data-for="text">
+                    <button type="button" class="tool" data-toggle="bold" aria-pressed="false" title="Bold" aria-label="Bold">
+                      <b>B</b>
+                    </button>
+                    <button type="button" class="tool" data-toggle="italic" aria-pressed="false" title="Italic" aria-label="Italic">
+                      <i class="serif">I</i>
+                    </button>
+                    <button
+                      type="button"
+                      class="tool"
+                      data-toggle="underline"
+                      aria-pressed="false"
+                      title="Underline"
+                      aria-label="Underline">
+                      <u>U</u>
+                    </button>
+                    <button type="button" class="tool" data-toggle="strike" aria-pressed="false" title="Strikethrough" aria-label="Strikethrough">
+                      <s>S</s>
+                    </button>
+                    <button
+                      type="button"
+                      class="tool"
+                      data-toggle="uppercase"
+                      aria-pressed="false"
+                      title="Uppercase"
+                      aria-label="Uppercase">
+                      aA
+                    </button>
+                    <button id="tb-align" type="button" class="tool" data-align="left" title="Text alignment" aria-label="Text alignment">
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="a-left" d="M4 6h16M4 10h10M4 14h16M4 18h10"></path><path class="a-center" d="M4 6h16M7 10h10M4 14h16M7 18h10"></path><path class="a-right" d="M4 6h16M10 10h10M4 14h16M10 18h10"></path></svg>
+                    </button>
+                  </div>
+
+                  <!-- Lines & arrows only: thickness and direction -->
+                  <button
+                    id="tb-stroke-btn"
+                    type="button"
+                    class="tool"
+                    data-for="line arrow connector"
+                    popovertarget="pop-stroke"
+                    title="Line thickness"
+                    aria-label="Line thickness">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16" stroke-width="1.5"></path><path d="M4 12h16" stroke-width="3"></path><path d="M4 18.5h16" stroke-width="5"></path></svg>
+                  </button>
+                  <button
+                    id="tb-dash"
+                    type="button"
+                    class="tool"
+                    data-for="line arrow connector"
+                    aria-pressed="false"
+                    title="Dashed line"
+                    aria-label="Dashed line">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4M10 12h4M17 12h4"></path></svg>
+                  </button>
+                  <button
+                    id="tb-both"
+                    type="button"
+                    class="tool"
+                    data-for="arrow"
+                    aria-pressed="false"
+                    title="Two-way arrow"
+                    aria-label="Two-way arrow">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M9 8l-4 4 4 4M15 8l4 4-4 4"></path></svg>
+                  </button>
+                  <button id="tb-direction" type="button" class="tool" data-for="line arrow" data-dir="right" title="Direction" aria-label="Direction">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"></path></svg>
+                  </button>
+
+                  <!-- Rectangles only: corner radius -->
+                  <button
+                    id="tb-radius-btn"
+                    type="button"
+                    class="tool"
+                    data-for="rect"
+                    popovertarget="pop-radius"
+                    title="Rounded corners"
+                    aria-label="Rounded corners">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19v-6a8 8 0 0 1 8-8h6"></path></svg>
+                  </button>
+
+                  <button
+                    id="tb-opacity-btn"
+                    type="button"
+                    class="tool"
+                    popovertarget="pop-opacity"
+                    title="Opacity"
+                    aria-label="Opacity">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect><path d="M4 12h16M12 4v16" stroke-width="1.2"></path><rect x="4" y="4" width="8" height="8" fill="currentColor" stroke="none" opacity=".55"></rect><rect x="12" y="12" width="8" height="8" fill="currentColor" stroke="none" opacity=".55"></rect></svg>
+                  </button>
+
+                  <button
+                    id="tb-arrow"
+                    type="button"
+                    class="tool"
+                    data-for="connector"
+                    aria-pressed="false"
+                    title="Arrowhead"
+                    aria-label="Arrowhead">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"></path></svg>
+                  </button>
+                  <button
+                    id="tb-position-btn"
+                    type="button"
+                    class="tool text"
+                    data-for="text rect circle triangle polygon line arrow image table chart diagram node"
+                    popovertarget="pop-position">
+                    Position
+                  </button>
+                </div>
+              </div>
+            </div>
+
+              <div id="stage" class="stage">
+                <svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Canvas content"></svg>
+
+                <!-- Quick actions that follow the selected element (positioned by editor.ts). -->
+                <div id="edit-props" class="quick" role="toolbar" aria-label="Element actions" hidden>
+  <button id="edit-connect" type="button" class="tool small" title="Connect to another element" aria-label="Connect to another element" aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><path d="M8 16l8-8"></path></svg>
+  </button>
+                  <button id="edit-duplicate" type="button" class="tool small" title="Duplicate (Ctrl+D)" aria-label="Duplicate">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h8"></path></svg>
+                  </button>
+                  <button id="edit-delete" type="button" class="tool small" title="Delete (Delete)" aria-label="Delete">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"></path></svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Bottom panel: the slide strip or the timeline. Its height can be dragged (resize.ts). -->
+              <div id="bottom-panel" class="bottom-panel" data-view="slides">
+                <div class="resizer horizontal" data-resize="bottom" role="separator" aria-orientation="horizontal" aria-label="Drag to adjust the height of the slides or timeline" title="Drag to resize · double-click to reset" tabindex="0"></div>
+                <!-- Slides / Timeline switch, offered when the design is used as a video. -->
+                <div id="strip-switch" class="strip-switch" role="group" aria-label="Bottom panel" hidden>
+                  <button type="button" data-view="slides" aria-pressed="true">Slides</button>
+                  <button type="button" data-view="timeline" aria-pressed="false">Timeline</button>
+                </div>
+                <!-- Slide strip: 1 slide = a single image, more than 1 = a carousel. Filled by canvas-view.ts. -->
+                <nav id="slides" class="slides" aria-label="Slide list"></nav>
+                <!-- Timeline: the same slides as scenes over time, with the active scene's elements. Shown instead of the strip (timeline.ts). -->
+                <section id="timeline" class="timeline" aria-label="Timeline" hidden>
+                  <div class="tl-head">
+                    <button id="tl-play" type="button" class="btn icon" title="Preview from this scene" aria-label="Preview from this scene">
+                      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"></path></svg>
+                    </button>
+                    <span id="tl-info" class="tl-info"></span>
+                    <span class="tl-hint muted">Drag a bar or its ends to set when an element is on screen · drag a scene's right edge to change its length</span>
+                  </div>
+                  <div id="tl-scenes" class="tl-scenes" role="list" aria-label="Scenes"></div>
+                  <div id="tl-tracks" class="tl-tracks"></div>
+                </section>
+              </div>
+          </div>
+
+          <!-- Right panel: Properties of the selected element (top) + Layers, the active slide's elements (bottom). -->
+          <aside id="layers" class="layers" aria-label="Layers and properties" hidden>
+            <div class="resizer" data-resize="layers" role="separator" aria-orientation="vertical" aria-label="Drag to adjust the panel width" tabindex="0"></div>
+            <!-- Properties of the currently selected layer. Filled & controlled by editor.ts. -->
+            <section class="props" aria-label="Properties">
+              <header class="layers-head">
+                <strong>Properties</strong>
+                <span id="prop-type" class="muted"></span>
+                <span class="tool-spacer"></span>
+                <button id="layers-close" type="button" class="tool small" title="Close panel" aria-label="Close Layers panel">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+                  </button>
+              </header>
+              <p id="props-empty" class="muted props-empty">Select an element on the canvas or in the Layers list.</p>
+              <div id="props-body" class="props-body" hidden>
+                <div id="prop-box" class="prop-grid">
+                  <label class="prop"><span>X</span><input id="prop-x" type="number" step="any" min="0" /></label>
+                  <label class="prop"><span>Y</span><input id="prop-y" type="number" step="any" min="0" /></label>
+                  <label class="prop"><span>Width</span><input id="prop-w" type="number" step="any" min="10" /></label>
+                  <label class="prop"><span>Height</span><input id="prop-h" type="number" step="any" min="10" /></label>
+                </div>
+                <div id="prop-color-field" class="prop">
+                  <label for="edit-fill-hex">Color</label>
+                  <div class="prop-color">
+                    <input id="edit-fill" type="color" aria-label="Pick a color" />
+                    <input id="edit-fill-hex" type="text" maxlength="64" spellcheck="false" />
+                  </div>
+                  <!-- Colors from the design's design system (filled by editor.ts). -->
+                  <div id="prop-palette" class="palette" role="group" aria-label="Design system colors"></div>
+                </div>
+                <label id="prop-text-field" class="prop">
+                  <span>Text</span>
+                  <textarea id="edit-text" rows="3" maxlength="500"></textarea>
+                </label>
+
+                <!-- Tables only: row/column count + each cell's content. Managed by props-data.ts. -->
+                <div id="prop-table" class="prop" hidden>
+                  <span>Table</span>
+                  <div class="prop-actions">
+                    <button type="button" class="btn" data-table="add-row">+ Row</button>
+                    <button type="button" class="btn" data-table="del-row">− Row</button>
+                    <button type="button" class="btn" data-table="add-col">+ Column</button>
+                    <button type="button" class="btn" data-table="del-col">− Column</button>
+                  </div>
+                  <div id="prop-cells" class="cell-grid"></div>
+                </div>
+
+                <!-- Diagrams only: type, direction, list of nodes and lines. Managed by props-data.ts. -->
+                <div id="prop-diagram" class="prop" hidden>
+                  <div class="prop-grid">
+                    <label class="prop">
+                      <span>Type</span>
+                      <select id="prop-diagram-type">
+                        <option value="flowchart">Flowchart</option>
+                        <option value="network">Network</option>
+                      </select>
+                    </label>
+                    <label class="prop">
+                      <span>Direction</span>
+                      <select id="prop-diagram-dir">
+                        <option value="down">Down</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </label>
+                  </div>
+                  <span>Nodes (label, shape)</span>
+                  <div id="prop-nodes" class="data-rows"></div>
+                  <button type="button" class="btn" id="prop-node-add">+ Node</button>
+                  <span>Lines (from, to, label)</span>
+                  <div id="prop-edges" class="data-rows"></div>
+                  <button type="button" class="btn" id="prop-edge-add">+ Line</button>
+                </div>
+
+                <!-- Charts only: type + data series. Managed by props-data.ts. -->
+                <div id="prop-chart" class="prop" hidden>
+                  <label for="prop-chart-type">Chart type</label>
+                  <select id="prop-chart-type">
+                    <option value="bar">Bar</option>
+                    <option value="line">Line</option>
+                    <option value="pie">Pie</option>
+                    <option value="donut">Donut</option>
+                  </select>
+                  <span>Data (label, value)</span>
+                  <div id="prop-data" class="data-rows"></div>
+                  <button type="button" class="btn" id="prop-data-add">+ Data</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="layers-section" aria-label="Layers">
+              <header class="layers-head">
+                <strong>Layers</strong>
+                <span class="tool-spacer"></span>
+                <button id="layer-up" type="button" class="tool small" title="Bring forward" aria-label="Bring forward">
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
+                </button>
+                <button id="layer-down" type="button" class="tool small" title="Send backward" aria-label="Send backward">
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"></path></svg>
+                </button>
+                </header>
+              <ol id="layer-list" class="layer-list"></ol>
+            </section>
+          </aside>
+        </div>
+
+        <!-- Toolbar popovers (positioned by toolbar.ts right below their buttons). -->
+        <div id="pop-radius" class="pop" popover>
+          <label class="pop-row">
+            <span>Corners</span>
+            <input id="tb-radius" type="range" min="0" max="100" step="1" />
+            <output id="tb-radius-out"></output>
+          </label>
+        </div>
+        <div id="pop-stroke" class="pop" popover>
+          <label class="pop-row">
+            <span>Thickness</span>
+            <input id="tb-stroke" type="range" min="1" max="60" step="1" />
+            <output id="tb-stroke-out"></output>
+          </label>
+        </div>
+        <div id="pop-opacity" class="pop" popover>
+          <label class="pop-row">
+            <span>Opacity</span>
+            <input id="tb-opacity" type="range" min="0" max="100" step="1" />
+            <output id="tb-opacity-out"></output>
+          </label>
+        </div>
+        <div id="pop-position" class="pop" popover>
+          <p class="pop-title">Align to canvas</p>
+          <div class="pop-grid">
+            <button type="button" class="btn" data-place="left">Left</button>
+            <button type="button" class="btn" data-place="center">Center</button>
+            <button type="button" class="btn" data-place="right">Right</button>
+            <button type="button" class="btn" data-place="top">Top</button>
+            <button type="button" class="btn" data-place="middle">Middle</button>
+            <button type="button" class="btn" data-place="bottom">Bottom</button>
+          </div>
+        </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Size conversion dialog; it also serves as the confirmation before the size changes. -->
+    <!-- Full-size popup for chat attachment images (chat-view.ts). -->
+    <!-- Video preview: plays the slides as scenes, with clips and transitions (video.ts). -->
+    <dialog id="video-preview" class="video-preview" aria-label="Video preview">
+      <div id="vp-stage" class="vp-stage"></div>
+      <div class="vp-bar">
+        <button id="vp-play" type="button" class="btn icon" aria-label="Play" title="Play / pause (Space)"></button>
+        <input id="vp-seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video" />
+        <span id="vp-time" class="vp-time">0:00 / 0:00</span>
+        <button id="vp-close" type="button" class="btn">Close</button>
+      </div>
+    </dialog>
+
+    <dialog id="transcript-dialog" class="dialog wide">
+      <form method="dialog">
+        <h2>Transcript</h2>
+        <p class="muted">Fix words the speech-to-text got wrong. Every word keeps its time, so change words in place: do not add or remove any.</p>
+        <textarea id="transcript-text" class="transcript-text" rows="14" spellcheck="false" aria-label="Words spoken in the clip"></textarea>
+        <p id="transcript-count" class="muted" role="status"></p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button id="transcript-save" type="button" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="lightbox" class="lightbox" aria-label="Attached image">
+      <img id="lightbox-img" alt="Attached image" />
+    </dialog>
+
+    <dialog id="convert-dialog" class="dialog">
+      <form method="dialog">
+        <h2>Convert canvas</h2>
+        <p class="muted">Choose a target size. Elements won't be deleted.</p>
+        <fieldset class="choices">
+          <legend class="sr-only">Target size</legend>
+          {
+            presets.map((p) => (
+              <label class="choice">
+                <input type="radio" name="preset" value={p.id} />
+                <span>
+                  {p.label}
+                  <small class="muted">
+                    {p.width} × {p.height}
+                  </small>
+                </span>
+              </label>
+            ))
+          }
+        </fieldset>
+        <label class="check">
+          <input id="convert-fit" type="checkbox" checked />
+          <span>
+            Fit elements
+            <small class="muted">The background is stretched; content is scaled and centered.</small>
+          </span>
+        </label>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button id="convert-submit" type="submit" value="ok" class="btn primary">Convert</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Design system dialog: required when creating a new design; also used to change it. -->
+    <dialog id="ds-dialog" class="dialog wide">
+      <form method="dialog">
+        <h2 id="ds-heading">Design system</h2>
+
+        <!-- Step indicator: Source -> Import -> Review. Managed by design-system.ts. -->
+        <ol id="ds-steps" class="steps" aria-label="Steps">
+          <li data-step="1"><span class="step-num">1</span><span>Source</span></li>
+          <li data-step="2"><span class="step-num">2</span><span>Import</span></li>
+          <li data-step="3"><span class="step-num">3</span><span>Review</span></li>
+        </ol>
+
+        <!-- Step 1: choose where the design system comes from. -->
+        <section class="ds-step" data-ds-step="1" aria-label="Choose a source">
+          <div class="ds-sources">
+            <button type="button" class="ds-source" data-source="web">
+              <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"></path></svg>
+              <strong>Website</strong>
+              <span class="muted">Colors and fonts taken from a website</span>
+            </button>
+            <button type="button" class="ds-source" data-source="md">
+              <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6V3z"></path><path d="M14 3v4h4M9 13h6M9 17h6"></path></svg>
+              <strong>.md file</strong>
+              <span class="muted">A style guide in a Markdown file</span>
+            </button>
+            <button type="button" class="ds-source" data-source="json">
+              <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"></rect><circle cx="9" cy="10" r="1.6"></circle><circle cx="15" cy="10" r="1.6"></circle><path d="M8 15h8"></path></svg>
+              <strong>Exported file</strong>
+              <span class="muted">A design system exported from another design</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Step 2: import from the chosen source. -->
+        <section class="ds-step" data-ds-step="2" aria-label="Import" hidden>
+          <div id="ds-web" class="ds-field">
+            <label for="ds-url">Website address</label>
+            <div class="ds-row">
+              <input id="ds-url" type="text" inputmode="url" placeholder="example.com" autocomplete="off" />
+              <button id="ds-fetch" type="button" class="btn primary">Fetch</button>
+            </div>
+          </div>
+          <label id="ds-md" class="ds-drop">
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"></path></svg>
+            <strong id="ds-file-label">Choose an .md file</strong>
+            <input id="ds-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" />
+          </label>
+        </section>
+
+        <p id="ds-status" class="ds-status" role="status" hidden></p>
+
+        <!-- Step 3: check the import result, adjust if needed, then save. -->
+        <section class="ds-step" data-ds-step="3" aria-label="Review" hidden>
+        <div class="ds-origin">
+          <span id="ds-origin" class="muted"></span>
+          <button id="ds-export" type="button" class="btn" title="Download this design system as a file, to import into another design">Export</button>
+          <button id="ds-reimport" type="button" class="btn">Import again</button>
+        </div>
+        <label class="ds-field">
+          <span>Name</span>
+          <input id="ds-name" type="text" maxlength="80" required />
+        </label>
+        <fieldset class="ds-colors">
+          <legend>Colors</legend>
+            <label class="ds-color">
+              <input id="ds-color-background" type="color" />
+              <span>Background</span>
+            </label>
+            <label class="ds-color">
+              <input id="ds-color-text" type="color" />
+              <span>Text</span>
+            </label>
+            <label class="ds-color">
+              <input id="ds-color-primary" type="color" />
+              <span>Primary</span>
+            </label>
+            <label class="ds-color">
+              <input id="ds-color-secondary" type="color" />
+              <span>Secondary</span>
+            </label>
+            <label class="ds-color">
+              <input id="ds-color-accent" type="color" />
+              <span>Accent</span>
+            </label>
+        </fieldset>
+        <label class="ds-field">
+          <span>Font</span>
+          <select id="ds-font">
+            <option value="sans">Sans</option>
+            <option value="serif">Serif</option>
+            <option value="mono">Mono</option>
+          </select>
+        </label>
+        <label class="ds-field">
+          <span>Style notes</span>
+          <textarea id="ds-notes" rows="5" maxlength="20000"></textarea>
+        </label>
+
+        </section>
+
+        <div class="dialog-actions">
+          <button id="ds-back" type="button" class="btn" hidden>Back</button>
+          <span class="top-spacer"></span>
+          <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button id="ds-submit" type="submit" value="ok" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script>
+      import '../../scripts/app.ts';
+    </script>
+  </body>
+</html>

@@ -104,6 +104,34 @@ body {
   flex: none;
 }
 
+a.brand {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+/* Project name: the way back to the list of projects */
+.top-btn.project {
+  text-decoration: none;
+  color: var(--top-muted);
+  max-width: 22ch;
+}
+
+.top-btn.project span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-btn.project:hover {
+  color: var(--top-text);
+}
+
+.top-slash {
+  color: var(--top-muted);
+  opacity: 0.6;
+}
+
 .topbar h1 {
   margin: 0;
   font-size: 15px;
@@ -403,11 +431,6 @@ body {
   color: var(--text);
 }
 
-/* A rail item that is a link (Integrate) rather than a tab. */
-.rail-link {
-  text-decoration: none;
-}
-
 /* Sign out sticks to the bottom of the menu rail. */
 .rail-logout {
   margin-top: auto;
@@ -553,8 +576,7 @@ body.resizing {
   color: var(--muted);
 }
 
-.tile:hover,
-.text-preset:hover {
+.tile:hover {
   border-color: var(--accent);
 }
 
@@ -562,30 +584,80 @@ body.resizing {
   color: var(--accent);
 }
 
-/* Text presets: shown at the size of their role */
+/* Text presets: one list per group, each row written at the size of its role */
+.pane-intro {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .text-presets {
   display: grid;
-  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
 }
 
 .text-preset {
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 9px 10px 9px 14px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
   color: var(--text);
   font: inherit;
+  line-height: 1.2;
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
-.text-preset.h1 { font-size: 26px; font-weight: 700; }
-.text-preset.h2 { font-size: 22px; font-weight: 700; }
-.text-preset.h3 { font-size: 19px; font-weight: 700; }
-.text-preset.h4 { font-size: 16px; font-weight: 700; }
-.text-preset.h5 { font-size: 14px; font-weight: 700; }
-.text-preset.h6 { font-size: 12px; font-weight: 700; }
-.text-preset.body { font-size: 13px; }
+.text-preset:first-child {
+  border-top: 0;
+}
+
+.text-preset span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+
+/* The role, as a small tag at the end of the row */
+.text-preset small {
+  flex: none;
+  min-width: 30px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.text-preset:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.text-preset:hover small {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.text-preset.h1 span { font-size: 26px; font-weight: 800; letter-spacing: -0.025em; }
+.text-preset.h2 span { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.text-preset.h3 span { font-size: 18px; font-weight: 700; }
+.text-preset.h4 span { font-size: 16px; font-weight: 600; }
+.text-preset.h5 span { font-size: 14px; font-weight: 600; }
+.text-preset.h6 span { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.text-preset.body span { font-size: 13px; color: var(--muted); letter-spacing: 0; }
 
 .pane h3 {
   margin: 8px 0 0;
@@ -667,10 +739,239 @@ body.resizing {
   object-fit: cover;
 }
 
-/* Design list */
-.design-list {
+/* Uploads menu: folders, each with its files */
+.upload-into {
+  margin: 8px 0 4px;
+  font-size: 12px;
+}
+
+.upload-tree {
+  display: grid;
+  gap: 14px;
+}
+
+.folder-root,
+.folder {
   display: grid;
   gap: 6px;
+  border-radius: 8px;
+}
+
+.folder {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+
+.folder-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.folder-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-head.root .folder-name {
+  font-weight: 600;
+}
+
+.folder-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-name small {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-name svg {
+  flex: none;
+}
+
+.folder-name:hover {
+  background: var(--bg);
+}
+
+.folder-name[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.folder-tool {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.folder-tool:hover,
+.folder-tool:focus-visible {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.folder-caret svg {
+  transition: transform 120ms ease;
+}
+
+.folder-caret[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.folder-empty {
+  margin: 0;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.upload-tree .drop-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+.upload-cell {
+  position: relative;
+}
+
+.upload-cell .upload-thumb {
+  display: block;
+  width: 100%;
+}
+
+/* Music in a folder: a list of rows (listen, name, move). */
+.music-list {
+  display: grid;
+  gap: 2px;
+}
+
+.music-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.music-use {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.music-use svg {
+  flex: none;
+}
+
+.music-use span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-use small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.music-use:hover {
+  background: var(--bg);
+}
+
+.music-item.used .music-use,
+.music-item.used .music-use small {
+  color: var(--accent);
+}
+
+.music-item .upload-move {
+  position: relative;
+  top: auto;
+  right: auto;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  background: none;
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Corner button with an invisible <select> over it: move the file to another folder. */
+.upload-move {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.upload-cell:hover .upload-move,
+.upload-move:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .upload-move {
+    opacity: 1;
+  }
+}
+
+.upload-move select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Design list: a picture of the first slide, the title, when it changed; actions on hover */
+.design-list {
+  display: grid;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -682,40 +983,71 @@ body.resizing {
 }
 
 .design-item {
-  display: flex;
-  align-items: stretch;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
+  position: relative;
+  border-radius: 12px;
+  transition: background-color 120ms ease;
+}
+
+.design-item:hover,
+.design-item:focus-within {
+  background: var(--bg);
 }
 
 .design-item.current {
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .design-open {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
   min-width: 0;
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
+  padding: 8px;
   border: 0;
-  background: transparent;
+  border-radius: 12px;
+  background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.design-open:hover,
-.design-action:hover {
-  background: var(--bubble-bot);
+/* A fixed frame; the slide keeps its own shape inside it. */
+.design-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  background: var(--stage);
+  overflow: hidden;
+}
+
+.design-thumb img {
+  display: block;
+  max-width: 54px;
+  max-height: 54px;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+}
+
+.design-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
 }
 
 .design-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .design-date {
@@ -723,16 +1055,90 @@ body.resizing {
   color: var(--muted);
 }
 
+.design-item.current .design-date {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Rename, duplicate, delete: over the end of the row, shown when the row is pointed at. */
+.design-actions {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.design-item:hover .design-actions,
+.design-item:focus-within .design-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .design-action {
-  flex: none;
-  width: 32px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 0;
-  border-left: 1px solid var(--line);
-  background: transparent;
+  border-radius: 6px;
+  background: none;
   color: var(--muted);
-  font: inherit;
-  font-size: 15px;
   cursor: pointer;
+}
+
+.design-action:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.design-move {
+  position: relative;
+}
+
+.design-move select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.design-action.danger:hover {
+  color: var(--danger);
+}
+
+/* Touch screens have no hover: keep the actions in the row, always visible. */
+@media (hover: none) {
+  .design-item {
+    display: flex;
+    align-items: center;
+  }
+
+  .design-open {
+    flex: 1;
+  }
+
+  .design-actions {
+    position: static;
+    flex: none;
+    margin-right: 6px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .bar {
@@ -2294,6 +2700,77 @@ select {
   outline-offset: 2px;
 }
 
+/* ---------- Bottom panel: slide strip or timeline, with a draggable height ---------- */
+
+.bottom-panel {
+  position: relative; /* anchor for the resize handle */
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bottom-panel.sized-slides[data-view='slides'] {
+  height: var(--bottom-h-slides);
+}
+
+.bottom-panel.sized-timeline[data-view='timeline'] {
+  height: var(--bottom-h-timeline);
+}
+
+/* The handle lies across the panel's top edge. */
+.resizer.horizontal {
+  top: -4px;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.resizer.horizontal::after {
+  inset: 3px 0;
+}
+
+body.resizing-rows {
+  cursor: row-resize;
+}
+
+/* With a set height the thumbnails grow and shrink with the strip... */
+.bottom-panel.sized-slides .slides {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.bottom-panel.sized-slides .slide-item {
+  min-height: 0;
+}
+
+.bottom-panel.sized-slides .slide-thumb {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.bottom-panel.sized-slides .slide-add {
+  align-self: center;
+}
+
+/* ...and the timeline gives the room to its tracks. */
+.bottom-panel.sized-timeline .timeline {
+  flex: 1;
+  min-height: 0;
+}
+
+.bottom-panel.sized-timeline .tl-tracks {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  align-content: start;
+}
+
 /* ---------- Slides / Timeline switch and the timeline (video designs) ---------- */
 
 .strip-switch {
@@ -2700,7 +3177,9 @@ select {
   }
 
   .top-info,
-  .topbar h1 {
+  .topbar h1,
+  .top-btn.project span,
+  .top-slash {
     display: none;
   }
 
@@ -2800,8 +3279,7 @@ select {
   }
 
   /* The tab bar holds only the four tabs; Sign out moves into the Designs panel. */
-  .rail-logout,
-  .rail-link {
+  .rail-logout {
     display: none;
   }
 
@@ -3209,4 +3687,622 @@ select {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* ---------- Start page: a file browser (projects on the left, designs as cards) ---------- */
+
+body.home {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.home-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px 8px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 10px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.home-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.home-search:focus-within {
+  border-color: var(--accent);
+}
+
+.home-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.home-nav {
+  display: grid;
+  gap: 1px;
+}
+
+.home-nav a,
+.home-foot a,
+.home-foot button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.home-nav svg,
+.home-foot svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.home-nav a span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-nav a small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-nav a:hover,
+.home-foot a:hover,
+.home-foot button:hover {
+  background: var(--bg);
+}
+
+.home-nav a[aria-current='page'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-weight: 600;
+}
+
+.home-nav a[aria-current='page'] svg {
+  color: var(--accent);
+}
+
+.home-side :is(a, button):focus-visible,
+.home-main :is(a, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.home-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding: 0 4px 2px 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.home-add {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.home-add:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.home-projects {
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+}
+
+.home-foot {
+  display: grid;
+  gap: 1px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.home-foot form {
+  display: contents;
+}
+
+.home-foot button {
+  width: 100%;
+}
+
+.home-main {
+  min-width: 0;
+  padding: 0 28px 48px;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.home-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 64px;
+  margin-bottom: 8px;
+  background: var(--bg);
+}
+
+.home-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.home-title h1 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.home-title-tools {
+  display: flex;
+  gap: 2px;
+}
+
+.home-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-actions a.btn {
+  text-decoration: none;
+}
+
+/* Grid / list switch */
+.home-layout {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.home-layout button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.home-layout button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.home-note {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.home-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 96px 0;
+  color: var(--muted);
+}
+
+.home-empty p {
+  margin: 0;
+}
+
+.home-empty a.btn {
+  text-decoration: none;
+}
+
+/* Cards: the picture fills the top, name and date sit in the foot */
+.file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 24px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-card {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.file-card:hover,
+.file-card:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.1);
+}
+
+.file-open {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.file-open:focus-visible {
+  outline-offset: -2px !important;
+  border-radius: 12px;
+}
+
+.file-shot {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: var(--stage);
+  overflow: hidden;
+}
+
+/* The slide whole, whatever its shape, with some room around it */
+.file-shot > img {
+  position: absolute;
+  inset: 12px;
+  width: calc(100% - 24px);
+  height: calc(100% - 24px);
+  object-fit: contain;
+  filter: drop-shadow(0 1px 4px rgb(0 0 0 / 0.25));
+}
+
+.file-shot.mosaic {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+}
+
+.file-shot.mosaic.count-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.file-shot.mosaic:is(.count-3, .count-4) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.file-shot.mosaic.count-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.mosaic-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mosaic-cell img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.25));
+}
+
+.file-empty {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.file-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.file-icon.of-project {
+  color: var(--muted);
+}
+
+.file-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.file-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.1);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.file-card:hover .file-tools,
+.file-card:focus-within .file-tools {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .file-tools {
+    opacity: 1;
+  }
+}
+
+.card-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.card-tool:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.card-tool.danger:hover {
+  color: var(--danger);
+}
+
+/* The same cards as rows */
+.as-list .file-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.as-list .file-card {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.as-list .file-card:first-child {
+  border-top: 0;
+}
+
+.as-list .file-card:hover {
+  background: var(--bg);
+}
+
+.as-list .file-open {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 96px 8px 12px;
+}
+
+.as-list .file-shot {
+  flex: none;
+  width: 72px;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+}
+
+.as-list .file-shot > img {
+  inset: 5px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+}
+
+.as-list .file-foot {
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  padding: 0;
+  border: 0;
+}
+
+.as-list .file-icon {
+  display: none;
+}
+
+.as-list .file-text {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+
+.as-list .file-tools {
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.name-field {
+  display: grid;
+  gap: 6px;
+}
+
+.name-field input {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.name-field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Phones: the side menu becomes a strip on top; projects scroll sideways. */
+@media (max-width: 760px) {
+  body.home {
+    display: block;
+    height: auto;
+  }
+
+  .home-side {
+    padding: 10px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .home-nav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+  }
+
+  .home-nav a {
+    flex: none;
+    max-width: 60vw;
+  }
+
+  .home-section {
+    margin-top: 6px;
+  }
+
+  .home-projects {
+    flex: none;
+  }
+
+  .home-foot {
+    display: flex;
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .home-main {
+    padding: 0 14px 40px;
+    overflow: visible;
+  }
+
+  .home-head {
+    position: static;
+  }
+
+  .file-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  .as-list .file-text {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-card,
+  .file-tools {
+    transition: none;
+  }
 }

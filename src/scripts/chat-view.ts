@@ -5,7 +5,7 @@
  * switching designs switches the canvas too. Chat messages always go to the
  * active design (POST /api/chat) and the reply is read as SSE.
  */
-import { refreshCanvas } from './canvas-view.ts';
+import { onCanvasChange, refreshCanvas } from './canvas-view.ts';
 import { askDesignSystem } from './design-system.ts';
 
 interface DesignInfo {
@@ -28,6 +28,9 @@ interface AgentInfo {
 interface DesignStore {
   activeId: string;
   designs: DesignInfo[];
+  /** The project these designs are in, and every project there is. */
+  project?: { id: string; name: string };
+  projects?: { id: string; name: string }[];
 }
 
 const HISTORY_PREFIX = 'mini-canvas:chat:';
@@ -52,13 +55,69 @@ const topbarDesign = document.querySelector<HTMLButtonElement>('#topbar-design')
 
 let activeId: string | null = null;
 let designs: DesignInfo[] = [];
+/** Every project (to move a design), and the one this page is for. */
+let projects: { id: string; name: string }[] = [];
+const pageProject = document.querySelector<HTMLElement>('#topbar-project')?.dataset.project ?? '';
 let abort: AbortController | null = null;
 
 // ---------- Designs ----------
 
 const showTab = (tab: string) => document.dispatchEvent(new CustomEvent('mini-canvas:show-tab', { detail: tab }));
 
-const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+const sameYear = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const otherYear = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
+const clockTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short' });
+
+/** When a design last changed, short: "Today, 2:40 PM", "Yesterday", "Dec 3", "Dec 3, 2025". */
+function whenChanged(iso: string): string {
+  const date = new Date(iso);
+  const now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86_400_000);
+  if (days === 0) return `Today, ${clockTime.format(date)}`;
+  if (days === 1) return `Yesterday, ${clockTime.format(date)}`;
+  return date.getFullYear() === now.getFullYear() ? sameYear.format(date) : otherYear.format(date);
+}
+
+const DESIGN_ICONS = {
+  rename: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"></path>',
+  duplicate: '<rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>',
+  remove: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"></path>',
+};
+
+function designAction(icon: keyof typeof DESIGN_ICONS, label: string, hint: string, onClick: () => void): HTMLButtonElement {
+  const action = document.createElement('button');
+  action.type = 'button';
+  action.className = icon === 'remove' ? 'design-action danger' : 'design-action';
+  action.title = hint;
+  action.setAttribute('aria-label', label);
+  action.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${DESIGN_ICONS[icon]}</svg>`;
+  action.addEventListener('click', onClick);
+  return action;
+}
+
+/** A small button with an invisible <select> over it: move the design to another project. */
+function moveAction(design: DesignInfo): HTMLElement {
+  const move = document.createElement('label');
+  move.className = 'design-action design-move';
+  move.title = 'Move to another project';
+  move.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M9 13.5h6M12.5 11l2.5 2.5-2.5 2.5"></path></svg>`;
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', `Move design "${design.title}" to another project`);
+  select.append(new Option('Move to project…', '', true, true));
+  for (const project of projects) if (project.id !== pageProject) select.append(new Option(project.name, project.id));
+  select.addEventListener('change', () => {
+    if (select.value && !abort) void postDesign({ action: 'move', id: design.id, projectId: select.value });
+    select.value = '';
+  });
+  move.append(select);
+  return move;
+}
+
+/**
+ * The open design changes without its date changing (every edit on the canvas), so its picture
+ * gets a new address each time the list is drawn after an edit.
+ */
+let canvasEdits = 0;
 
 /** Redraw the design list and the active design's title in the top bar. */
 function renderDesigns(): void {
@@ -74,40 +133,39 @@ function renderDesigns(): void {
       open.type = 'button';
       open.className = 'design-open';
       if (current) open.setAttribute('aria-current', 'true');
+
+      const thumb = document.createElement('span');
+      thumb.className = 'design-thumb';
+      const picture = document.createElement('img');
+      picture.alt = '';
+      picture.loading = 'lazy';
+      picture.addEventListener('error', () => picture.remove()); // an empty frame is fine
+      picture.src = `/api/designs/thumb?id=${design.id}&v=${encodeURIComponent(design.updatedAt)}${current ? `-${canvasEdits}` : ''}`;
+      thumb.append(picture);
+
+      const text = document.createElement('span');
+      text.className = 'design-text';
       const title = document.createElement('span');
       title.className = 'design-title';
       title.textContent = design.title; // textContent: the title comes from a user message
       const date = document.createElement('span');
       date.className = 'design-date';
-      date.textContent = dateFormat.format(new Date(design.updatedAt));
-      open.append(title, date);
+      date.textContent = current ? 'Open now' : whenChanged(design.updatedAt);
+      text.append(title, date);
+
+      open.append(thumb, text);
       open.addEventListener('click', () => void switchDesign(design.id));
 
-      const rename = document.createElement('button');
-      rename.type = 'button';
-      rename.className = 'design-action';
-      rename.textContent = '✎';
-      rename.title = 'Rename';
-      rename.setAttribute('aria-label', `Rename design "${design.title}"`);
-      rename.addEventListener('click', () => void renameDesign(design));
+      const actions = document.createElement('span');
+      actions.className = 'design-actions';
+      actions.append(
+        designAction('rename', `Rename design "${design.title}"`, 'Rename', () => void renameDesign(design)),
+        designAction('duplicate', `Duplicate design "${design.title}"`, 'Duplicate', () => void duplicateDesign(design)),
+        ...(projects.length > 1 ? [moveAction(design)] : []),
+        designAction('remove', `Delete design "${design.title}"`, 'Delete design', () => void removeDesign(design)),
+      );
 
-      const duplicate = document.createElement('button');
-      duplicate.type = 'button';
-      duplicate.className = 'design-action';
-      duplicate.textContent = '⧉';
-      duplicate.title = 'Duplicate';
-      duplicate.setAttribute('aria-label', `Duplicate design "${design.title}"`);
-      duplicate.addEventListener('click', () => void duplicateDesign(design));
-
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'design-action';
-      remove.textContent = '×';
-      remove.title = 'Delete design';
-      remove.setAttribute('aria-label', `Delete design "${design.title}"`);
-      remove.addEventListener('click', () => void removeDesign(design));
-
-      item.append(open, rename, duplicate, remove);
+      item.append(open, actions);
       return item;
     }),
   );
@@ -240,6 +298,13 @@ function showNoAgent(none: boolean): void {
  * and the chat history on screen are replaced too.
  */
 async function applyStore(store: DesignStore): Promise<void> {
+  // The active design is in another project (switched from another tab, or by the API): this
+  // page is for one project, so go to that one.
+  if (store.project && pageProject && store.project.id !== pageProject) {
+    location.replace(`/project/${store.project.id}`);
+    return;
+  }
+  projects = store.projects ?? [];
   const changed = store.activeId !== activeId;
   designs = store.designs;
   activeId = store.activeId;
@@ -426,8 +491,9 @@ function imageSize(src: string): Promise<{ width: number; height: number }> {
 async function readAttachment(file: File): Promise<Attachment> {
   const name = file.name || 'pasted image';
   if (file.type.startsWith('image/')) {
-    // Images are saved through the same upload path as the Elements tab (the server checks the type).
-    const res = await fetch('/api/upload', {
+    // Images are saved through the same upload path as the Uploads menu (the server checks the type),
+    // into its References folder: what is attached to a message is something to work from.
+    const res = await fetch('/api/upload?folder=reference', {
       method: 'POST',
       headers: { 'content-type': file.type || 'application/octet-stream' },
       body: file,
@@ -763,6 +829,19 @@ async function sendMessage(text: string, files: Attachment[]): Promise<void> {
 }
 
 export function initChat(): void {
+  // Opening the Designs menu after editing the canvas shows the open design as it is now.
+  let drawnEdits = 0;
+  let firstState = true;
+  onCanvasChange(() => {
+    if (firstState) firstState = false;
+    else canvasEdits += 1;
+  });
+  document.querySelector('.rail-btn[data-tab="designs"]')?.addEventListener('click', () => {
+    if (drawnEdits === canvasEdits) return;
+    drawnEdits = canvasEdits;
+    renderDesigns();
+  });
+
   void loadAgents();
   noAgentRetry.addEventListener('click', () => void loadAgents());
   agentPop.addEventListener('toggle', (e) => {
@@ -865,6 +944,12 @@ export function initChat(): void {
   // Abort the fetch -> the server receives the cancel signal and kills the agent process.
   stopBtn.addEventListener('click', () => abort?.abort());
   newDesignBtn.addEventListener('click', () => void newDesign());
+  // The address may say which design to open (done by the server) or ask for a new one; either
+  // way it is tidied, so reloading the page does not repeat it.
+  const params = new URLSearchParams(location.search);
+  const wantsNew = params.has('new');
+  if (wantsNew || params.has('design')) history.replaceState(null, '', location.pathname);
+  if (wantsNew) void newDesign();
   topbarDesign.addEventListener('click', () => {
     const active = designs.find((s) => s.id === activeId);
     if (active) void renameDesign(active);

@@ -28,6 +28,7 @@ import {
   setDesignAgent,
   type Design,
 } from './designs.ts';
+import { listLibrary, type LibraryItem } from './library.ts';
 import { UPLOAD_SRC_RE, uploadFileOf } from './uploads.ts';
 
 export const chatInputSchema = z.object({
@@ -57,6 +58,72 @@ export type ChatInput = z.infer<typeof chatInputSchema>;
 const LANGUAGE_NOTE =
   "\n\n[Reply in the same language as the user's message above, including any progress notes " +
   'between tool calls. Write slide text in that language too unless the user asked for another.]';
+
+/** Files listed per top folder in the note; the agent gets the rest from list_uploads. */
+const LIBRARY_LISTED = 8;
+
+/** What each top folder of the upload library is for, as an instruction to the agent. */
+const LIBRARY_ROLES: Record<string, string> = {
+  reference:
+    'examples to FOLLOW. Look at them first (open the file paths) and match their style: layout, colors, type, ' +
+    'the kind of pictures, and for a video the pacing and structure. Do not place them in the design unless asked.',
+  asset:
+    'the material to USE in the carousel, slide or video: logos, photos, screenshots, clips, music. Prefer these over ' +
+    'drawing or importing something else, and place the ones that fit what each slide says.',
+  raw:
+    'the footage a video is BUILT FROM. When the user asks for a video, start from these clips (add the clip to a ' +
+    'slide, then follow "Editing a raw talking video" in your instructions) instead of an empty canvas.',
+};
+
+/**
+ * A note about the user's upload library (Uploads menu), added to every message while the
+ * library has files: which folders have what, and what the agent must do with each.
+ */
+export async function libraryNote(): Promise<{ note: string; hasFiles: boolean }> {
+  const library = await listLibrary().catch(() => null);
+  if (!library || library.items.length === 0) return { note: '', hasFiles: false };
+
+  const pathOf = (place: string) => {
+    const own = library.folders.find((f) => f.id === place);
+    const root = library.roots.find((r) => r.id === (own?.parent ?? place));
+    return own ? `${root?.name} / ${own.name}` : (root?.name ?? '');
+  };
+  const describe = async (item: LibraryItem): Promise<string> => {
+    const where = `[${pathOf(item.folder)}]`;
+    if (item.kind === 'audio') return `${where} music "${item.audio?.name || 'Music'}" (the user sets the video's music, you cannot)`;
+    // A clip is looked at through its poster frame, which is an uploaded image.
+    const file = await uploadFileOf(item.src);
+    const look = file ? `, file: ${file}` : '';
+    if (item.kind === 'video' && item.video) {
+      const v = item.video;
+      return `${where} video ${v.duration}s ${v.width}x${v.height}, src (poster): ${item.src}, video: ${v.video}${look} (poster frame)`;
+    }
+    return `${where} image, src: ${item.src}${look}`;
+  };
+
+  const sections: string[] = [];
+  for (const root of library.roots) {
+    const inside = new Set([root.id, ...library.folders.filter((f) => f.parent === root.id).map((f) => f.id)]);
+    const items = library.items.filter((item) => inside.has(item.folder));
+    if (items.length === 0) continue;
+    const listed = await Promise.all(items.slice(0, LIBRARY_LISTED).map(describe));
+    const more = items.length > listed.length ? `\n   … and ${items.length - listed.length} more: call list_uploads.` : '';
+    sections.push(
+      `- ${root.name} (${items.length} file${items.length === 1 ? '' : 's'}): ${LIBRARY_ROLES[root.id] ?? ''}\n` +
+        listed.map((line, i) => `   ${i + 1}. ${line}`).join('\n') +
+        more,
+    );
+  }
+  if (sections.length === 0) return { note: '', hasFiles: false };
+  return {
+    hasFiles: true,
+    note:
+      "\n\n[The user's upload library (Uploads menu). Whenever you make or change a design, use what is in it; " +
+      'a folder inside a top folder says what its files are for. If the request has nothing to do with these files ' +
+      '(a small edit, a question), leave them alone.]\n' +
+      sections.join('\n'),
+  };
+}
 
 export type ChatEventName = 'design' | 'claude' | 'agent' | 'error' | 'done';
 export type ChatEmit = (event: ChatEventName, data: unknown) => void;
@@ -121,13 +188,15 @@ export async function prepareChat(input: ChatInput): Promise<PreparedChat> {
         images.map((img, i) => `${i + 1}. src: ${img.src} (file: ${img.file}${img.size})`).join('\n') +
         '\nView the image contents via the file path if needed. To place it on the canvas, use add_element ' +
         'with type "image" and the src above, and keep its original aspect ratio.';
-  const prompt = input.message + attachmentNote + LANGUAGE_NOTE;
+  const library = await libraryNote();
+  const prompt = input.message + attachmentNote + library.note + LANGUAGE_NOTE;
 
   await setDesignAgent(design.id, agentId, model);
   const context: RunContext = {
     message: prompt,
     model,
     images: images.map((img) => img.file),
+    readUploads: images.length > 0 || library.hasFiles,
     resumeId,
     root: PROJECT_ROOT,
   };

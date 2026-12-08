@@ -1,12 +1,15 @@
 /**
  * Design = canvas + conversation (see lib/designs.ts).
  *
- * GET    /api/designs          -> { activeId, designs } (newest first)
+ * The editor works in one project (the active design's), so these list that project's designs.
+ *
+ * GET    /api/designs          -> { activeId, designs, project, projects } (newest first)
  * POST   /api/designs          -> actions:
  *   { action: "new", designSystem }   new design (a design system is required), active right away
  *   { action: "switch", id }          switch designs; its canvas is loaded too
  *   { action: "rename", id, title }   rename
  *   { action: "duplicate", id }       copy the design (canvas + design system); the copy becomes active
+ *   { action: "move", id, projectId } move the design to another project
  * DELETE /api/designs?id=...   -> delete the design along with its canvas
  *
  * Creating, duplicating, switching, and deleting designs is rejected (409) while the agent is still working.
@@ -20,7 +23,9 @@ import {
   createDesign,
   deleteDesign,
   duplicateDesign,
-  getDesigns,
+  getProjectDesigns,
+  moveDesign,
+  PROJECT_ID_RE,
   isChatRunning,
   renameDesign,
   switchDesign,
@@ -34,12 +39,19 @@ const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('switch'), id: designId }),
   z.object({ action: z.literal('rename'), id: designId, title: z.string().max(200) }),
   z.object({ action: z.literal('duplicate'), id: designId }),
+  z.object({ action: z.literal('move'), id: designId, projectId: z.string().regex(PROJECT_ID_RE) }),
 ]);
 
 const busy = () => json({ error: 'The agent is still working. Wait for it to finish or press Stop first.' }, 409);
 const notFound = () => json({ error: 'Design not found.' }, 404);
 
-export const GET: APIRoute = async () => json(await getDesigns());
+/** What the editor shows: this project's designs, and the names of all projects (to move a design). */
+async function listing() {
+  const store = await getProjectDesigns();
+  return json({ activeId: store.activeId, designs: store.designs, project: store.project, projects: store.projects });
+}
+
+export const GET: APIRoute = () => listing();
 
 export const POST: APIRoute = async ({ request }) => {
   const parsed = bodySchema.safeParse(await readJsonBody(request));
@@ -48,12 +60,20 @@ export const POST: APIRoute = async ({ request }) => {
 
   if (body.action === 'rename') {
     const renamed = await renameDesign(body.id, body.title);
-    return renamed ? json(renamed) : notFound();
+    return renamed ? listing() : notFound();
   }
   if (isChatRunning()) return busy();
-  if (body.action === 'new') return json(await createDesign(body.designSystem));
-  const store = body.action === 'duplicate' ? await duplicateDesign(body.id) : await switchDesign(body.id);
-  return store ? json(store) : notFound();
+  if (body.action === 'new') {
+    await createDesign(body.designSystem);
+    return listing();
+  }
+  const store =
+    body.action === 'duplicate'
+      ? await duplicateDesign(body.id)
+      : body.action === 'move'
+        ? await moveDesign(body.id, body.projectId)
+        : await switchDesign(body.id);
+  return store ? listing() : notFound();
 };
 
 export const DELETE: APIRoute = async ({ url }) => {
@@ -61,5 +81,5 @@ export const DELETE: APIRoute = async ({ url }) => {
   if (!DESIGN_ID_RE.test(id)) return json({ error: 'invalid id' }, 400);
   if (isChatRunning()) return busy();
   const store = await deleteDesign(id);
-  return store ? json(store) : notFound();
+  return store ? listing() : notFound();
 };

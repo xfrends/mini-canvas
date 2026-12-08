@@ -3,8 +3,7 @@
  *
  * - This scene: seconds on screen and the transition it comes in with (saved on the slide), and
  *   the start point / sound of each video clip on it.
- * - Video clips: upload a clip (stored and, if needed, converted by the server) and add it to the
- *   active slide as a `video` element; it can be moved and resized like an image.
+ *   Clips are uploaded in the Uploads menu (uploads.ts) and added to the slide from there.
  * - Animation: how the selected element comes in and leaves during its scene (animation.ts).
  * - Subtitles: a clip can be transcribed (speech to text, by the server); the words are then shown
  *   while they are said, and the clip can be cut into scenes at the speaker's pauses.
@@ -24,7 +23,7 @@ import { applyAnimation, fitTexts, renderAnimated, renderElement, svgEl } from '
 /** Must match TRANSITION_SECONDS in lib/canvas.ts. */
 const TRANSITION_MS = 500;
 
-interface ClipInfo {
+export interface ClipInfo {
   video: string;
   poster: string;
   duration: number;
@@ -39,10 +38,6 @@ const sceneTitle = $('#video-scene-title');
 const durationInput = $<HTMLInputElement>('#video-duration');
 const transitionSelect = $<HTMLSelectElement>('#video-transition');
 const clipList = $('#video-clips');
-const uploadButton = $('#video-upload');
-const uploadLabel = $('#video-upload-label');
-const uploadInput = $<HTMLInputElement>('#video-input');
-const library = $('#video-list');
 const animHint = $('#anim-hint');
 const animControls = $('#anim-controls');
 const animIn = $<HTMLSelectElement>('#anim-in');
@@ -60,9 +55,8 @@ const transcriptDialog = $<HTMLDialogElement>('#transcript-dialog');
 const transcriptText = $<HTMLTextAreaElement>('#transcript-text');
 const transcriptCount = $('#transcript-count');
 const transcriptSave = $<HTMLButtonElement>('#transcript-save');
-const musicUpload = $('#music-upload');
-const musicUploadLabel = $('#music-upload-label');
-const musicInput = $<HTMLInputElement>('#music-input');
+const musicNone = $('#music-none');
+const musicChoose = $<HTMLButtonElement>('#music-choose');
 const musicRow = $('#music-row');
 const musicName = $('#music-name');
 const musicVolume = $<HTMLInputElement>('#music-volume');
@@ -304,7 +298,7 @@ function syncPanel(state: CanvasState): void {
   }
 
   musicRow.hidden = !state.music;
-  musicUploadLabel.textContent = musicUpload.classList.contains('busy') ? musicUploadLabel.textContent : state.music ? 'Replace music' : 'Upload music';
+  musicNone.hidden = Boolean(state.music);
   if (state.music) {
     musicName.textContent = state.music.name || 'Music';
     if (document.activeElement !== musicVolume) musicVolume.value = String(Math.round(state.music.volume * 100));
@@ -351,19 +345,16 @@ function saveAnimNumber(input: HTMLInputElement, field: 'animStart' | 'animDurat
 
 // ---------- Music ----------
 
-async function uploadMusic(file: File): Promise<void> {
-  const res = await fetch('/api/audio', { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file });
-  if (res.status === 401) return location.assign('/login');
-  const body = (await res.json().catch(() => ({}))) as { src?: string; error?: string };
-  if (!res.ok || !body.src) throw new Error(body.error ?? `Failed to upload ${file.name}.`);
+/** Use an uploaded sound file (Uploads menu) as the video's background music. */
+export async function useMusic(src: string, name: string): Promise<void> {
   const volume = getRenderedCanvas()?.state.music?.volume ?? 0.8;
-  await postAction({ action: 'set_music', music: { src: body.src, volume, name: file.name.slice(0, 120) } });
+  await postAction({ action: 'set_music', music: { src, volume, name: name.slice(0, 120) } });
 }
 
-// ---------- Clips: upload and library ----------
+// ---------- Clips: adding and uploading (used by the Uploads menu, uploads.ts) ----------
 
 /** Add a clip to the active slide: its own ratio, as large as fits the canvas, centered. */
-async function addClip(clip: ClipInfo): Promise<void> {
+export async function addClip(clip: ClipInfo): Promise<void> {
   const state = getRenderedCanvas()?.state;
   if (!state) return;
   const scale = Math.min(state.width / clip.width, state.height / clip.height);
@@ -390,43 +381,15 @@ async function addClip(clip: ClipInfo): Promise<void> {
   }
 }
 
-function libraryItem(clip: ClipInfo): HTMLButtonElement {
-  const item = document.createElement('button');
-  item.type = 'button';
-  item.className = 'upload-thumb video-thumb';
-  item.title = 'Add to the active slide';
-  const img = document.createElement('img');
-  img.src = clip.poster;
-  img.alt = 'Uploaded video clip';
-  img.loading = 'lazy';
-  const length = document.createElement('span');
-  length.textContent = clock(clip.duration);
-  item.append(img, length);
-  item.addEventListener('click', () => void addClip(clip));
-  return item;
-}
-
-async function loadLibrary(): Promise<void> {
-  try {
-    const res = await fetch('/api/videos', { cache: 'no-store' });
-    if (!res.ok) return;
-    library.replaceChildren(...((await res.json()) as ClipInfo[]).map(libraryItem));
-  } catch {
-    /* the library is only an extra; ignore failures */
-  }
-}
-
 /** Upload with XMLHttpRequest: fetch cannot report how much of a large file has been sent. */
-function uploadClip(file: File): Promise<ClipInfo> {
+export function uploadClip(file: File, query = '', onProgress?: (percent: number) => void): Promise<ClipInfo> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open('POST', '/api/videos');
+    request.open('POST', `/api/videos${query}`);
     request.setRequestHeader('content-type', file.type || 'application/octet-stream');
     request.upload.addEventListener('progress', (event) => {
       if (!event.lengthComputable) return;
-      const percent = Math.round((event.loaded / event.total) * 100);
-      // After the last byte the server still checks (and maybe converts) the clip.
-      uploadLabel.textContent = percent < 100 ? `Uploading… ${percent}%` : 'Preparing the clip…';
+      onProgress?.(Math.round((event.loaded / event.total) * 100));
     });
     request.addEventListener('load', () => {
       let body: (Partial<ClipInfo> & { error?: string }) | null = null;
@@ -764,28 +727,11 @@ async function exportVideo(): Promise<void> {
 export function initVideo(): void {
   playButton.innerHTML = PLAY_ICON;
   onCanvasChange(syncPanel);
-  void loadLibrary();
 
   durationInput.addEventListener('change', saveDuration);
   transitionSelect.addEventListener('change', () => {
     const state = getRenderedCanvas()?.state;
     if (state) void postAction({ action: 'set_scene', slide: state.activeSlide, transition: transitionSelect.value });
-  });
-
-  uploadInput.addEventListener('change', async () => {
-    const file = uploadInput.files?.[0];
-    if (!file) return;
-    uploadButton.classList.add('busy');
-    try {
-      await addClip(await uploadClip(file));
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : String(err));
-    } finally {
-      uploadButton.classList.remove('busy');
-      uploadLabel.textContent = 'Upload video clip';
-      uploadInput.value = ''; // so the same file can be picked again
-      void loadLibrary();
-    }
   });
 
   onEditorSync(syncAnimation);
@@ -795,22 +741,7 @@ export function initVideo(): void {
   animDuration.addEventListener('change', () => saveAnimNumber(animDuration, 'animDuration'));
   animEnd.addEventListener('change', () => saveAnimNumber(animEnd, 'animEnd'));
 
-  musicInput.addEventListener('change', async () => {
-    const file = musicInput.files?.[0];
-    if (!file) return;
-    musicUpload.classList.add('busy');
-    musicUploadLabel.textContent = 'Uploading…';
-    try {
-      await uploadMusic(file);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : String(err));
-    } finally {
-      musicUpload.classList.remove('busy');
-      musicInput.value = '';
-      const state = getRenderedCanvas()?.state;
-      if (state) syncPanel(state);
-    }
-  });
+  musicChoose.addEventListener('click', () => document.dispatchEvent(new CustomEvent('mini-canvas:show-tab', { detail: 'uploads' })));
   musicVolume.addEventListener('change', () => {
     const music = getRenderedCanvas()?.state.music;
     if (music) void postAction({ action: 'set_music', music: { ...music, volume: Number(musicVolume.value) / 100 } });

@@ -42,7 +42,22 @@
       <a class="btn" href="https://github.com/xfrends/mini-canvas">Get the code on GitHub</a>
       <a class="btn ghost" href="#start">Quick start</a>
     </div>
-    <img class="shot" src="../screenshots/ui-chat.png" width="2160" height="1350" alt="Mini Canvas editor: a chat conversation with the agent on the left, an Instagram carousel slide on the canvas, and the Layers panel on the right">
+    <div class="demo" role="img" aria-label="The real Mini Canvas interface, one screen after another: the start page with projects and designs, the editor with the agent chat beside the canvas, the Uploads menu with the References, Assets and Raw video folders, then the Video tab with its timeline">
+      <div class="demo-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:4321</span></div>
+      <div class="demo-screen" aria-hidden="true">
+        <img src="../screenshots/hero-1.webp" width="1600" height="1000" alt="">
+        <img src="../screenshots/hero-2.webp" width="1600" height="1000" alt="">
+        <img src="../screenshots/hero-3.webp" width="1600" height="1000" alt="">
+        <img src="../screenshots/hero-4.webp" width="1600" height="1000" alt="">
+        <span class="demo-cursor"></span>
+      </div>
+      <ol class="demo-steps" aria-hidden="true">
+        <li>Pick a project</li>
+        <li>Chat with the agent</li>
+        <li>Bring your material</li>
+        <li>Time the video</li>
+      </ol>
+    </div>
   </div>
 
   <section id="results" class="soft">
@@ -86,9 +101,9 @@
           <ul class="points">
             <li><b>Animation per element.</b> Fade, rise, drop, slide, pop, or text that appears word by word, each with its own start and end time.</li>
             <li><b>Timeline.</b> Swap the slide strip for a timeline: drag a bar to set when an element appears and leaves, drag a scene's edge to change its length.</li>
-            <li><b>Video clips and music.</b> Upload clips, put text and shapes over them, add background music, and use transitions between scenes.</li>
+            <li><b>Video clips and music.</b> Upload clips and music in the Uploads menu, put text and shapes over a clip, choose the background music, and use transitions between scenes.</li>
             <li><b>Subtitles and automatic cuts.</b> Speech in a clip is transcribed (on your computer with Whisper, or through an API), shown as subtitles, and its pauses can be cut out with one click.</li>
-            <li><b>Editing raw footage by chat.</b> <span class="tag">experimental</span> The agent reads the transcript, cuts the clip, and adds subtitles, a title, emphasis text, and the supporting pictures you upload.</li>
+            <li><b>Editing raw footage by chat.</b> <span class="tag">experimental</span> Put the clip in the Raw video folder, a style example in References, and supporting pictures in Assets. The agent reads the transcript, cuts the clip, and adds subtitles, a title, emphasis text, and those pictures.</li>
           </ul>
         </div>
       </div>
@@ -100,8 +115,8 @@
       <h2>How it works</h2>
       <p class="sub">No new AI account and no cloud service: Mini Canvas hands your chat to an agent CLI that is already installed and signed in on your machine.</p>
       <ol class="steps">
-        <li><h3>You chat</h3><p>Describe the slide, poster, carousel, or video you want in the chat panel, in your own language.</p></li>
-        <li><h3>The agent designs</h3><p>Claude Code, Codex, or Antigravity edits the canvas through a small MCP server in the repo, and checks each slide before moving on.</p></li>
+        <li><h3>You chat</h3><p>Describe the slide, poster, carousel, or video you want in the chat panel, in your own language. Style examples and material go in the Uploads menu.</p></li>
+        <li><h3>The agent designs</h3><p>Claude Code, Codex, or Antigravity edits the canvas through a small MCP server in the repo: it follows your references, uses your material, and checks each slide before moving on.</p></li>
         <li><h3>You refine and export</h3><p>Adjust anything by hand, then download PNGs, a PowerPoint file, or an MP4, or share the result with a link.</p></li>
       </ol>
     </div>
@@ -117,6 +132,9 @@
         <div><h3>Editable by hand</h3><p>Select any element and change it in the toolbar or in the Properties and Layers panel.</p></div>
         <div><h3>A design system per design</h3><p>Colors, font, and style notes the agent follows. It can be picked up automatically from a website.</p></div>
         <div><h3>Export and share</h3><p>Download one slide as PNG, all slides as a ZIP, an editable PowerPoint file, or an MP4 video. Or share the design with a link.</p></div>
+        <div><h3>Projects and a start page</h3><p>Designs are grouped in projects, for example one client or one campaign. The start page shows them all as picture cards, with search and a list of recent work.</p></div>
+        <div><h3>An upload library with folders</h3><p>Images, video, and music live in three folders: <b>References</b> for examples the agent follows, <b>Assets</b> for the material it uses, and <b>Raw video</b> for footage to edit. You can make your own folders inside them.</p></div>
+        <div><h3>Optional sign-in</h3><p>Set a username and password in <code>.env</code> to open the app through your own domain; without them it can only be opened from your computer.</p></div>
         <div><h3>An API for other apps</h3><p><code>/api/v1</code> lets tools such as n8n create designs, send chat, and download the results.</p></div>
       </div>
     </div>
@@ -124,14 +142,16 @@
 
   <section id="tour">
     <div class="wrap">
-      <h2>A look around the editor</h2>
-      <p class="sub">The left menu switches between Chat, Elements, Text, Video, and Designs. The canvas sits in the middle with its slide strip or timeline below.</p>
+      <h2>A look around the app</h2>
+      <p class="sub">Begin on the start page, pick a project, and you are in the editor. Its left menu switches between Chat, Elements, Uploads, Text, Video, and Designs; the canvas sits in the middle with its slide strip or timeline below.</p>
       <div class="tour">
-        <figure class="wide"><img src="../screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Video tab with animation settings on the left, a Reels canvas in the middle, and a timeline with a bar per element below it"><figcaption><b>Video.</b> Scene length, animation, subtitles, and music in the left panel; a timeline under the canvas to set the timing by dragging bars.</figcaption></figure>
-        <figure><img src="../screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Elements panel with uploads and shapes, a flowchart node selected on the canvas"><figcaption><b>Elements.</b> Uploads, shapes, lines, and flowchart or network items to add by hand.</figcaption></figure>
-        <figure><img src="../screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Text panel with heading presets, a slide title selected on the canvas"><figcaption><b>Text.</b> Heading and body presets, with font, size, and style in the toolbar.</figcaption></figure>
-        <figure><img src="../screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Designs panel listing two saved designs"><figcaption><b>Designs.</b> Each design keeps its own canvas, slides, and design system.</figcaption></figure>
+        <figure class="wide"><img src="../screenshots/ui-home.png" width="2160" height="1350" loading="lazy" alt="Start page: search and the list of projects on the left, recent designs as picture cards on the right"><figcaption><b>Start page.</b> Projects on the left, designs as cards on the right. Click a card to open that design; the cards can be shown as a list instead.</figcaption></figure>
+        <figure><img src="../screenshots/ui-uploads.png" width="2160" height="1350" loading="lazy" alt="Uploads menu with the References, Assets and Raw video folders holding images, music and a clip, beside a Reels canvas"><figcaption><b>Uploads.</b> Images, video, and music in the References, Assets, and Raw video folders. The agent knows what is in each and how to use it.</figcaption></figure>
         <figure><img src="../screenshots/ui-chat.png" width="2160" height="1350" loading="lazy" alt="Chat panel with a conversation next to the canvas"><figcaption><b>Chat.</b> Ask for a change and the agent replies with what it did.</figcaption></figure>
+        <figure class="wide"><img src="../screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Video tab with animation settings on the left, a Reels canvas in the middle, and a timeline with a bar per element below it"><figcaption><b>Video.</b> Scene length, animation, subtitles, and music in the left panel; a timeline under the canvas to set the timing by dragging bars.</figcaption></figure>
+        <figure><img src="../screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Elements panel with shapes and lines, a flowchart node selected on the canvas"><figcaption><b>Elements.</b> Shapes, lines, and flowchart or network items to add by hand.</figcaption></figure>
+        <figure><img src="../screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Text panel with heading presets, a slide title selected on the canvas"><figcaption><b>Text.</b> Heading and body presets, with font, size, and style in the toolbar.</figcaption></figure>
+        <figure><img src="../screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Designs panel listing the designs of the project, each with a picture of its first slide"><figcaption><b>Designs.</b> The designs of the open project, each with its own canvas, slides, and design system.</figcaption></figure>
       </div>
     </div>
   </section>

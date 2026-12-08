@@ -23,6 +23,7 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 
 const strip = $('#slides');
 const panel = $('#timeline');
+const bottom = $('#bottom-panel');
 const switcher = $('#strip-switch');
 const scenesRow = $('#tl-scenes');
 const tracks = $('#tl-tracks');
@@ -352,6 +353,8 @@ function render(): void {
   const shown = offered && view === 'timeline';
   panel.hidden = !shown;
   strip.hidden = shown;
+  // The strip and the timeline each keep their own height (resize.ts).
+  bottom.dataset.view = shown ? 'timeline' : 'slides';
   for (const button of switcher.querySelectorAll<HTMLButtonElement>('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.view === (shown ? 'timeline' : 'slides')));
   }

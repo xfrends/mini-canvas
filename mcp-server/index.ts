@@ -42,6 +42,7 @@ import { cutClipElement } from '../src/lib/auto-edit.ts';
 import { phrasesOf } from '../src/scripts/captions.ts';
 import { readTranscript, startTranscript, transcriptStatus, writeTranscript } from '../src/lib/transcribe.ts';
 import { VideoError, videoInfo } from '../src/lib/videos.ts';
+import { listLibrary } from '../src/lib/library.ts';
 import { ImageError, drawSvg, importImage, searchStock, stockProviders } from '../src/lib/images.ts';
 import { lintSlide, squeezeProblem, unfinishedSlide } from '../src/lib/lint.ts';
 import { renderSlidePng } from '../src/lib/render-png.ts';
@@ -133,15 +134,17 @@ server.registerTool(
   {
     description:
       'Add an element to a slide (default: the active slide). Types: rect, circle, triangle, polygon, text, line, arrow, ' +
-      'table, chart, node, connector, image. x,y is the top-left corner of the bounding box. ' +
+      'table, chart, node, connector, image, video. x,y is the top-left corner of the bounding box. ' +
       'text: font size = height / number of lines x 0.8; text that would not fit the box width is rejected with the ' +
       'numbers to fix it (a line needs roughly 0.55 x font size per character, more for bold or uppercase). ' +
       'line/arrow: use direction + strokeWidth. ' +
       'table: set cells (first row = header). chart: set chartType + data. ' +
       'node: a single flowchart/network item (kind + text). connector: a line from element "from" to "to" (element ids on the ' +
       'same slide; its box can be anything, e.g. x=0,y=0,width=1,height=1, because its position follows those two elements). ' +
-      'image: needs the src of an image in the uploads: one the user uploaded (see the image elements in get_canvas) or one ' +
+      'image: needs the src of an image in the uploads: one the user uploaded (see list_uploads) or one ' +
       'returned by import_image / draw_svg; keep its width:height ratio. ' +
+      'video: a clip the user uploaded (see list_uploads): src = its poster, video = its clip path, box in the clip\'s ' +
+      'width:height ratio; then set the slide\'s duration to the clip\'s length with set_scene. ' +
       'Optional styles: opacity, radius (rect), fontFamily/bold/italic/underline/strike/uppercase/align (text). ' +
       'An element is rejected if its box extends past the canvas bounds. Elements added later sit on top.',
     inputSchema: addShape,
@@ -411,6 +414,42 @@ server.registerTool(
     });
     await writeTranscript(clip.video, words);
     return { changedWords: changed };
+  }),
+);
+
+server.registerTool(
+  'list_uploads',
+  {
+    description:
+      'The pictures, video clips and music the user has uploaded, with the folder each is in (music is listed for ' +
+      'your information only: the user chooses the video\'s music). Top folders: "References" ' +
+      '(material to look at and work from: examples of a style, briefs, screenshots; do not place these in the design ' +
+      'unless asked), "Assets" (pictures and clips meant to be used in designs), "Raw video" (raw clips to edit). The ' +
+      'user may have made folders inside them; `folder` is the full path, e.g. "Assets / Product photos". Use an ' +
+      'image by its `src` in an image element. A clip is used as a video element with `src` = its poster and `video` ' +
+      '= its clip path, sized in the proportions given by `width` and `height`.',
+    inputSchema: {
+      folder: z.string().optional().describe('Only files whose folder path starts with this, e.g. "Assets" (case ignored)'),
+    },
+  },
+  handle(async ({ folder }: { folder?: string }) => {
+    const library = await listLibrary();
+    const path = (place: string) => {
+      const own = library.folders.find((f) => f.id === place);
+      const root = library.roots.find((r) => r.id === (own?.parent ?? place));
+      return own ? `${root?.name} / ${own.name}` : (root?.name ?? '');
+    };
+    const wanted = folder?.trim().toLowerCase();
+    const files = library.items
+      .map((item) =>
+        item.kind === 'video' && item.video
+          ? { kind: 'video', folder: path(item.folder), src: item.src, video: item.video.video, seconds: item.video.duration, width: item.video.width, height: item.video.height, hasAudio: item.video.hasAudio }
+          : item.kind === 'audio'
+            ? { kind: 'music', folder: path(item.folder), name: item.audio?.name ?? '', seconds: item.audio?.duration ?? 0 }
+            : { kind: 'image', folder: path(item.folder), src: item.src },
+      )
+      .filter((f) => !wanted || f.folder.toLowerCase().startsWith(wanted));
+    return { folders: [...library.roots.map((r) => r.name), ...library.folders.map((f) => path(f.id))], files };
   }),
 );
 

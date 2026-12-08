@@ -1,12 +1,157 @@
 /**
- * Elements tab > Uploads: upload an image to the server, then add it to the active slide.
- * Previously uploaded images appear as a small gallery and can be reused.
+ * Uploads menu: the library of uploaded images, video clips and music, in folders.
+ *
+ * Three top folders are fixed (References, Assets, Raw video); the user makes, renames and
+ * removes folders inside them. Raw video is shown only for the video canvas sizes (YouTube,
+ * Reels). Every folder can be minimized and expanded. The folder marked as selected receives new uploads; uploading only stores the file.
+ * Clicking a picture or a clip adds it to the active slide; clicking music makes it the video's
+ * background music. A file is moved by dragging it onto a folder,
+ * or with the small menu in its corner.
  */
+import { onCanvasChange } from './canvas-view.ts';
 import { addImageElement } from './editor.ts';
+import { addClip, uploadClip, useMusic, type ClipInfo } from './video.ts';
+
+interface Root {
+  id: string;
+  name: string;
+  videoOnly: boolean;
+}
+interface Folder {
+  id: string;
+  name: string;
+  parent: string;
+}
+interface Item {
+  kind: 'image' | 'video' | 'audio';
+  src: string;
+  folder: string;
+  video?: ClipInfo;
+  audio?: { name: string; duration: number };
+}
+interface Library {
+  roots: Root[];
+  folders: Folder[];
+  items: Item[];
+}
+
+const TARGET_KEY = 'mini-canvas:uploadFolder';
+const CLOSED_KEY = 'mini-canvas:uploadFoldersClosed';
+const DRAG_TYPE = 'application/x-mini-canvas-upload';
 
 const input = document.querySelector<HTMLInputElement>('#upload-input')!;
 const button = input.closest<HTMLElement>('.upload')!;
-const gallery = document.querySelector<HTMLElement>('#upload-list')!;
+const buttonLabel = document.querySelector<HTMLElement>('#upload-label')!;
+const targetLabel = document.querySelector<HTMLElement>('#upload-target')!;
+const tree = document.querySelector<HTMLElement>('#upload-tree')!;
+
+let library: Library | null = null;
+let target = 'asset';
+let closed = new Set<string>();
+let videoCanvas = false;
+/** The music the design uses now, to mark it in the list. */
+let musicInUse = '';
+/** One player for listening to music in the list. */
+const player = new Audio();
+player.addEventListener('ended', () => render());
+
+try {
+  target = localStorage.getItem(TARGET_KEY) || 'asset';
+  closed = new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
+} catch {
+  /* localStorage unavailable -> nothing is remembered */
+}
+
+function remember(): void {
+  try {
+    localStorage.setItem(TARGET_KEY, target);
+    localStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
+  } catch {
+    /* not remembered */
+  }
+}
+
+const ICONS = {
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path>',
+  add: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M12 11v5M9.5 13.5h5"></path>',
+  rename: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"></path>',
+  remove: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"></path>',
+  caret: '<path d="M9 6l6 6-6 6"></path>',
+  music: '<path d="M9 18V5l11-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle>',
+  play: '<path d="M8 5l11 7-11 7z"></path>',
+  pause: '<path d="M8 5v14M16 5v14"></path>',
+  move: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M9 13.5h6M12.5 11l2.5 2.5-2.5 2.5"></path>',
+};
+const icon = (name: keyof typeof ICONS, size = 16) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+function clock(seconds: number): string {
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** What identifies a file in the library: an image by its src, a clip by its video path. */
+const keyOf = (item: Item) => item.video?.video ?? item.src;
+
+const rootIdOf = (place: string) => library?.folders.find((f) => f.id === place)?.parent ?? place;
+const rootShown = (root: Root) => !root.videoOnly || videoCanvas;
+
+/** Folders a file may be put in: every shown folder that takes its kind. */
+function placesFor(item: Item): { id: string; label: string }[] {
+  if (!library) return [];
+  const places: { id: string; label: string }[] = [];
+  for (const root of library.roots) {
+    if (!rootShown(root) || (root.videoOnly && item.kind !== 'video')) continue;
+    places.push({ id: root.id, label: root.name });
+    for (const folder of library.folders) {
+      if (folder.parent === root.id) places.push({ id: folder.id, label: `${root.name} / ${folder.name}` });
+    }
+  }
+  return places;
+}
+
+function placeName(place: string): string {
+  if (!library) return '';
+  const folder = library.folders.find((f) => f.id === place);
+  const root = library.roots.find((r) => r.id === (folder?.parent ?? place));
+  return folder ? `${root?.name} / ${folder.name}` : (root?.name ?? '');
+}
+
+async function change(body: Record<string, unknown>): Promise<boolean> {
+  try {
+    const res = await fetch('/api/library', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) {
+      location.assign('/login');
+      return false;
+    }
+    const reply = (await res.json().catch(() => ({}))) as Library & { error?: string };
+    if (!res.ok) {
+      window.alert(reply.error ?? 'That could not be done.');
+      return false;
+    }
+    library = reply;
+    render();
+    return true;
+  } catch {
+    window.alert('Could not reach the server.');
+    return false;
+  }
+}
+
+async function load(): Promise<void> {
+  try {
+    const res = await fetch('/api/library', { cache: 'no-store' });
+    if (!res.ok) return;
+    library = (await res.json()) as Library;
+    render();
+  } catch {
+    /* keep what is shown */
+  }
+}
 
 /** The image's natural size, to keep its ratio when it is added to the canvas. */
 function naturalSize(src: string): Promise<{ width: number; height: number }> {
@@ -18,61 +163,345 @@ function naturalSize(src: string): Promise<{ width: number; height: number }> {
   });
 }
 
-async function addToCanvas(src: string): Promise<void> {
-  const { width, height } = await naturalSize(src);
-  await addImageElement(src, width, height);
+async function addToCanvas(item: Item): Promise<void> {
+  if (item.video) return addClip(item.video);
+  const { width, height } = await naturalSize(item.src);
+  await addImageElement(item.src, width, height);
 }
 
-function thumbnail(src: string): HTMLButtonElement {
+function thumbnail(item: Item): HTMLElement {
+  const cell = document.createElement('div');
+  cell.className = 'upload-cell';
+
   const thumb = document.createElement('button');
   thumb.type = 'button';
-  thumb.className = 'upload-thumb';
+  thumb.className = item.video ? 'upload-thumb video-thumb' : 'upload-thumb';
   thumb.title = 'Add to the active slide';
   const img = document.createElement('img');
-  img.src = src;
-  img.alt = 'Uploaded image';
+  img.src = item.src;
+  img.alt = item.video ? 'Uploaded video clip' : 'Uploaded image';
   img.loading = 'lazy';
   thumb.append(img);
-  thumb.addEventListener('click', () => void addToCanvas(src).catch((err) => window.alert(String(err.message ?? err))));
-  return thumb;
+  if (item.video) {
+    const length = document.createElement('span');
+    length.textContent = clock(item.video.duration);
+    thumb.append(length);
+  }
+  thumb.addEventListener('click', () => void addToCanvas(item).catch((err) => window.alert(String(err.message ?? err))));
+  dragSource(thumb, item);
+  cell.append(thumb, moveMenu(item));
+  return cell;
 }
 
-async function loadGallery(): Promise<void> {
-  try {
-    const res = await fetch('/api/upload', { cache: 'no-store' });
-    if (!res.ok) return;
-    const files = (await res.json()) as { src: string }[];
-    gallery.replaceChildren(...files.map((f) => thumbnail(f.src)));
-  } catch {
-    /* the gallery is only an extra; ignore failures */
+/** The <select> behind a small button that moves a file to another folder. */
+function moveMenu(item: Item): HTMLElement {
+  const move = document.createElement('label');
+  move.className = 'upload-move';
+  move.title = 'Move to another folder';
+  move.innerHTML = icon('move', 14);
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Move to folder');
+  for (const place of placesFor(item)) select.append(new Option(place.label, place.id, false, place.id === item.folder));
+  select.addEventListener('change', () => void change({ action: 'move_item', src: keyOf(item), folder: select.value }));
+  move.append(select);
+  return move;
+}
+
+function dragSource(node: HTMLElement, item: Item): void {
+  node.draggable = true;
+  node.addEventListener('dragstart', (event) => {
+    event.dataTransfer?.setData(DRAG_TYPE, JSON.stringify({ src: keyOf(item), kind: item.kind }));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    tree.classList.add('dragging');
+    tree.dataset.dragKind = item.kind;
+  });
+  node.addEventListener('dragend', () => {
+    tree.classList.remove('dragging');
+    for (const over of tree.querySelectorAll('.drop-over')) over.classList.remove('drop-over');
+  });
+}
+
+/** A piece of music: listen to it, or click its name to make it the video's music. */
+function musicRow(item: Item): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'music-item';
+  const used = item.src === musicInUse;
+  if (used) row.classList.add('used');
+  const playing = !player.paused && player.src.endsWith(item.src);
+
+  const listen = toolButton(playing ? 'pause' : 'play', playing ? 'Stop' : 'Listen', () => {
+    if (playing) player.pause();
+    else {
+      player.src = item.src;
+      void player.play().catch(() => undefined);
+    }
+    render();
+  });
+
+  const name = item.audio?.name || 'Music';
+  const use = document.createElement('button');
+  use.type = 'button';
+  use.className = 'music-use';
+  use.title = used ? "This is the video's music" : "Use as the video's music";
+  use.setAttribute('aria-pressed', String(used));
+  use.innerHTML = icon('music', 14);
+  const label = document.createElement('span');
+  label.textContent = name;
+  const meta = document.createElement('small');
+  meta.textContent = used ? 'In use' : item.audio?.duration ? clock(item.audio.duration) : '';
+  use.append(label, meta);
+  use.addEventListener('click', () => void useMusic(item.src, name));
+  dragSource(use, item);
+
+  row.append(listen, use, moveMenu(item));
+  return row;
+}
+
+/** The files of one folder: pictures and clips as thumbnails, music as a list under them. */
+function filesOf(place: string): HTMLElement[] {
+  const items = (library?.items ?? []).filter((item) => item.folder === place);
+  const nodes: HTMLElement[] = [];
+  const visual = items.filter((item) => item.kind !== 'audio');
+  if (visual.length > 0) {
+    const box = document.createElement('div');
+    box.className = 'uploads';
+    box.append(...visual.map(thumbnail));
+    nodes.push(box);
   }
+  const music = items.filter((item) => item.kind === 'audio');
+  if (music.length > 0) {
+    const list = document.createElement('div');
+    list.className = 'music-list';
+    list.append(...music.map(musicRow));
+    nodes.push(list);
+  }
+  return nodes;
+}
+
+/** Make a folder header (or section) accept files dragged from the library. */
+function acceptDrops(node: HTMLElement, place: string): void {
+  const allowed = () => !(rootIdOf(place) === 'raw' && tree.dataset.dragKind !== 'video');
+  node.addEventListener('dragover', (event) => {
+    if (!event.dataTransfer?.types.includes(DRAG_TYPE) || !allowed()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    node.classList.add('drop-over');
+  });
+  node.addEventListener('dragleave', (event) => {
+    if (!node.contains(event.relatedTarget as Node | null)) node.classList.remove('drop-over');
+  });
+  node.addEventListener('drop', (event) => {
+    const data = event.dataTransfer?.getData(DRAG_TYPE);
+    node.classList.remove('drop-over');
+    if (!data) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { src } = JSON.parse(data) as { src: string };
+    void change({ action: 'move_item', src, folder: place });
+  });
+}
+
+function toolButton(name: keyof typeof ICONS, label: string, onClick: () => void): HTMLButtonElement {
+  const tool = document.createElement('button');
+  tool.type = 'button';
+  tool.className = 'folder-tool';
+  tool.title = label;
+  tool.setAttribute('aria-label', label);
+  tool.innerHTML = icon(name);
+  tool.addEventListener('click', (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return tool;
+}
+
+/** The clickable name of a folder: choosing it makes it the place new uploads go. */
+function nameButton(place: string, name: string, count: number): HTMLButtonElement {
+  const pick = document.createElement('button');
+  pick.type = 'button';
+  pick.className = 'folder-name';
+  pick.title = 'Upload into this folder';
+  pick.setAttribute('aria-pressed', String(place === target));
+  pick.innerHTML = icon('folder');
+  const text = document.createElement('span');
+  text.textContent = name;
+  const total = document.createElement('small');
+  total.textContent = String(count);
+  pick.append(text, total);
+  pick.addEventListener('click', () => {
+    target = place;
+    closed.delete(place);
+    closed.delete(rootIdOf(place));
+    remember();
+    render();
+  });
+  return pick;
+}
+
+function folderSection(folder: Folder): HTMLElement {
+  const section = document.createElement('div');
+  section.className = 'folder';
+  const isClosed = closed.has(folder.id);
+  const count = library!.items.filter((item) => item.folder === folder.id).length;
+
+  const head = document.createElement('div');
+  head.className = 'folder-head';
+  const caret = toolButton('caret', isClosed ? 'Show the files' : 'Hide the files', () => {
+    if (isClosed) closed.delete(folder.id);
+    else closed.add(folder.id);
+    remember();
+    render();
+  });
+  caret.classList.add('folder-caret');
+  caret.setAttribute('aria-expanded', String(!isClosed));
+  head.append(
+    caret,
+    nameButton(folder.id, folder.name, count),
+    toolButton('rename', 'Rename folder', () => {
+      const name = window.prompt('Folder name', folder.name)?.trim();
+      if (name && name !== folder.name) void change({ action: 'rename_folder', id: folder.id, name });
+    }),
+    toolButton('remove', 'Delete folder', () => {
+      const note = count > 0 ? ` Its ${count} file${count === 1 ? '' : 's'} will move to ${placeName(folder.parent)}.` : '';
+      if (window.confirm(`Delete the folder "${folder.name}"?${note}`)) void change({ action: 'delete_folder', id: folder.id });
+    }),
+  );
+  section.append(head);
+  if (!isClosed) {
+    if (count > 0) section.append(...filesOf(folder.id));
+    else section.append(emptyNote('Empty. Drag files here, or select it and upload.'));
+  }
+  acceptDrops(section, folder.id);
+  return section;
+}
+
+function emptyNote(text: string): HTMLElement {
+  const note = document.createElement('p');
+  note.className = 'muted folder-empty';
+  note.textContent = text;
+  return note;
+}
+
+function rootSection(root: Root): HTMLElement {
+  const section = document.createElement('section');
+  section.className = 'folder-root';
+  const folders = library!.folders.filter((f) => f.parent === root.id);
+  const inside = new Set([root.id, ...folders.map((f) => f.id)]);
+  const count = library!.items.filter((item) => inside.has(item.folder)).length;
+  const own = library!.items.filter((item) => item.folder === root.id).length;
+
+  const isClosed = closed.has(root.id);
+  const head = document.createElement('div');
+  head.className = 'folder-head root';
+  const caret = toolButton('caret', isClosed ? `Expand ${root.name}` : `Minimize ${root.name}`, () => {
+    if (isClosed) closed.delete(root.id);
+    else closed.add(root.id);
+    remember();
+    render();
+  });
+  caret.classList.add('folder-caret');
+  caret.setAttribute('aria-expanded', String(!isClosed));
+  head.append(
+    caret,
+    nameButton(root.id, root.name, count),
+    toolButton('add', `New folder in ${root.name}`, () => {
+      const name = window.prompt(`New folder in ${root.name}`)?.trim();
+      if (!name) return;
+      closed.delete(root.id);
+      remember();
+      void change({ action: 'create_folder', parent: root.id, name });
+    }),
+  );
+  section.append(head);
+  acceptDrops(section, root.id);
+  if (isClosed) return section;
+  if (own > 0) section.append(...filesOf(root.id));
+  else if (folders.length === 0) section.append(emptyNote(ROOT_HINT[root.id] ?? 'Empty.'));
+  section.append(...folders.map(folderSection));
+  return section;
+}
+
+const ROOT_HINT: Record<string, string> = {
+  reference: 'Examples and briefs for the agent to work from. Files attached in the chat land here.',
+  asset: 'Pictures, clips and music to use in designs.',
+  raw: 'Raw video to be edited into a reel or a short.',
+};
+
+function render(): void {
+  if (!library) return;
+  // The selected folder may be gone (deleted) or hidden (Raw video on a non-video canvas).
+  const root = library.roots.find((r) => r.id === rootIdOf(target));
+  const exists = library.roots.some((r) => r.id === target) || library.folders.some((f) => f.id === target);
+  if (!exists || !root || !rootShown(root)) target = 'asset';
+  targetLabel.textContent = placeName(target);
+  tree.replaceChildren(...library.roots.filter(rootShown).map(rootSection));
 }
 
 async function uploadFile(file: File): Promise<void> {
-  const res = await fetch('/api/upload', {
+  const isVideoFile = file.type.startsWith('video/') || /\.(mkv|mov|mp4|webm|avi|m4v)$/i.test(file.name);
+  const isAudioFile = !isVideoFile && (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i.test(file.name));
+  const query = `?folder=${encodeURIComponent(target)}`;
+  if (isAudioFile) {
+    const res = await fetch(`/api/audio${query}&name=${encodeURIComponent(file.name.slice(0, 120))}`, {
+      method: 'POST',
+      headers: { 'content-type': file.type || 'application/octet-stream' },
+      body: file,
+    });
+    const body = (await res.json().catch(() => ({}))) as { src?: string; error?: string };
+    if (!res.ok || !body.src) throw new Error(body.error ?? `Failed to upload ${file.name}.`);
+    return;
+  }
+  if (isVideoFile) {
+    await uploadClip(file, query, (percent) => {
+      // After the last byte the server still checks (and maybe converts) the clip.
+      buttonLabel.textContent = percent < 100 ? `Uploading… ${percent}%` : 'Preparing the clip…';
+    });
+    return;
+  }
+  const res = await fetch(`/api/upload${query}`, {
     method: 'POST',
     headers: { 'content-type': file.type || 'application/octet-stream' },
     body: file,
   });
   const body = (await res.json().catch(() => ({}))) as { src?: string; error?: string };
   if (!res.ok || !body.src) throw new Error(body.error ?? `Failed to upload ${file.name}.`);
-  await addToCanvas(body.src);
 }
 
 export function initUploads(): void {
-  void loadGallery();
+  const idle = buttonLabel.textContent;
+  onCanvasChange((state) => {
+    const now = state.preset === 'youtube' || state.preset === 'ig-reels';
+    const music = state.music?.src ?? '';
+    if (now === videoCanvas && music === musicInUse) return;
+    videoCanvas = now;
+    musicInUse = music;
+    render();
+  });
+  void load();
+  // The agent and the chat add files too: refresh whenever the menu is opened.
+  document.querySelector('.rail-btn[data-tab="uploads"]')?.addEventListener('click', () => void load());
+
   input.addEventListener('change', async () => {
     const files = [...(input.files ?? [])];
     if (files.length === 0) return;
     button.classList.add('busy');
-    try {
-      for (const file of files) await uploadFile(file);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : String(err));
-    } finally {
-      button.classList.remove('busy');
-      input.value = ''; // so the same file can be picked again
-      void loadGallery();
+    const failed: string[] = [];
+    for (const [index, file] of files.entries()) {
+      buttonLabel.textContent = files.length > 1 ? `Uploading ${index + 1} of ${files.length}…` : 'Uploading…';
+      try {
+        await uploadFile(file);
+      } catch (err) {
+        failed.push(err instanceof Error ? err.message : String(err));
+      }
     }
+    button.classList.remove('busy');
+    buttonLabel.textContent = idle;
+    input.value = ''; // so the same file can be picked again
+    closed.delete(target);
+    closed.delete(rootIdOf(target));
+    remember();
+    await load();
+    if (failed.length > 0) window.alert(failed.join('\n'));
   });
 }

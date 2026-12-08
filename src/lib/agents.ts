@@ -61,6 +61,8 @@ export interface RunContext {
    * folder). The agent may read only that folder, so it can look at the images.
    */
   images: string[];
+  /** True if the agent should be able to read the uploads folder (attachments, or files in the upload library). */
+  readUploads: boolean;
   /** Id of the previous conversation in this CLI (to resume), or null. */
   resumeId: string | null;
   /** Project root: where mcp.json, mcp-server/, and the agent instruction files live. */
@@ -120,7 +122,7 @@ const claude: AgentDef = {
   label: 'Claude Code',
   bin: process.env.CLAUDE_BIN ?? 'claude',
   // The message goes after "--" so a message starting with "-" isn't taken as a CLI option.
-  args: ({ message, model, images, resumeId, root }) => [
+  args: ({ message, model, images, readUploads, resumeId, root }) => [
     '-p',
     ...(model ? ['--model', model] : []),
     '--output-format', 'stream-json',
@@ -130,8 +132,8 @@ const claude: AgentDef = {
     '--strict-mcp-config', // only the canvas MCP server; ignore the user's other MCP servers
     // Only the canvas tools and web reading (read-only); Bash, file edits, etc. stay denied.
     '--allowedTools', 'mcp__canvas__*', 'WebFetch', 'WebSearch',
-    // Attachments present -> may read the uploads folder ("//" = absolute path), nothing more.
-    ...(images.length > 0 ? [`Read(/${uploadsDirectory()}/**)`] : []),
+    // Attachments or library files -> may read the uploads folder ("//" = absolute path), nothing more.
+    ...(readUploads ? [`Read(/${uploadsDirectory()}/**)`] : []),
     ...(resumeId ? ['--resume', resumeId] : []),
     '--',
     message,
@@ -203,7 +205,7 @@ const codex: AgentDef = {
   id: 'codex',
   label: 'Codex CLI',
   bin: process.env.CODEX_BIN ?? 'codex',
-  args: ({ message, model, images, resumeId, root }) => [
+  args: ({ message, model, images, readUploads, resumeId, root }) => [
     'exec',
     ...(resumeId ? ['resume'] : []),
     '--json',
@@ -290,14 +292,14 @@ const antigravity: AgentDef = {
   id: 'antigravity',
   label: 'Antigravity',
   bin: process.env.AGY_BIN ?? 'agy',
-  args: ({ message, model, images, resumeId }) => [
+  args: ({ message, model, readUploads, resumeId }) => [
     '--output-format', 'stream-json',
     ...(model ? ['--model', model] : []),
     // Permissions for this turn only (not saved to the user's settings).
     '--settings', JSON.stringify({
       permissions: {
         // Allowed: the canvas tools, reading web pages, and (with attachments) the uploads folder.
-        allow: ['mcp(canvas/*)', 'read_url(*)', ...(images.length > 0 ? [`read_file(${uploadsDirectory()})`] : [])],
+        allow: ['mcp(canvas/*)', 'read_url(*)', ...(readUploads ? [`read_file(${uploadsDirectory()})`] : [])],
         // Not allowed: shell commands, writing files (allowed by default inside the project),
         // and controlling the browser.
         deny: ['command(*)', 'write_file(*)', 'execute_url(*)'],

@@ -4,7 +4,8 @@ A local web app: a chat panel on the left, a canvas on the right. Chat is forwar
 **Claude Code CLI** (`claude`) that is already installed and signed in on this laptop, and
 the agent edits the canvas through a small MCP server in this repo. A design can be a single
 image, a carousel, a slide deck, or a short video for YouTube, Reels and Shorts with animated
-elements, clips, subtitles and music.
+elements, clips, subtitles and music. Designs are grouped in projects, and the pictures, clips and
+music you upload sit in folders that tell the agent what to follow and what to use.
 
 ## Results
 
@@ -23,11 +24,20 @@ A 36-second reel for Reels / Shorts (1080 × 1920), built and exported with the 
 
 ## Screenshots
 
+**Start page.** Projects on the left, every design as a card on the right; click a card to open it.
+
+![Start page with the list of projects and designs as cards](docs/screenshots/ui-home.png)
+
 **Chat.** Ask the agent to build or change the design; its replies stay in the panel next to the canvas.
 
 ![Chat panel with a conversation next to the canvas](docs/screenshots/ui-chat.png)
 
-**Elements.** Uploads, shapes, lines, flowchart and network items to add by hand; the selected
+**Uploads.** Images, video and music in the References, Assets and Raw video folders; the agent
+is told what is in each and how to use it.
+
+![Uploads menu with the three folders next to a Reels canvas](docs/screenshots/ui-uploads.png)
+
+**Elements.** Shapes, lines, flowchart and network items to add by hand; the selected
 element can be edited in the toolbar and in the Properties + Layers panel.
 
 ![Elements panel with a flowchart node selected](docs/screenshots/ui-elements.png)
@@ -36,7 +46,7 @@ element can be edited in the toolbar and in the Properties + Layers panel.
 
 ![Text panel with a title selected](docs/screenshots/ui-text.png)
 
-**Designs.** Every design is kept with its own canvas, slides and design system.
+**Designs.** The designs of the open project, each kept with its own canvas, slides and design system.
 
 ![Designs panel listing saved designs](docs/screenshots/ui-designs.png)
 
@@ -77,11 +87,30 @@ Other commands: `npm run typecheck` (tsc), `npm run mcp` (run the MCP server on 
 
 ## How to use it
 
-The layout: a **top bar**, a **left menu** with four tabs (Chat, Elements, Text, Designs),
+**Start page.** The app opens on a file browser. If sign-in is configured (see Security), the
+sign-in page comes first.
+
+- On the left: search (by design title), **Recents** (every design, newest first), **All
+  projects**, and the list of projects. A project is a group of designs, for example one client
+  or one campaign. The **+** next to "Projects" (or **New project**) asks for a name.
+- On the right: the designs as cards, each with a picture of its first slide, its title and when
+  it was last edited. Click a card to open that design in the editor. The two buttons at the top
+  switch between cards and a list.
+- Click a project to see only its designs; **New design** there starts a design in that project.
+  Next to the project's name are the buttons to rename or delete it (deleting a project deletes
+  its designs; the last project cannot be deleted).
+- Pointing at a design shows the buttons to rename or delete it.
+- Designs made before projects existed are in a project called "My designs".
+
+In the editor, the project's name in the top bar leads back to the start page. The Designs
+menu lists only the designs of that project; when there is more than one project, each design has
+a folder button to move it to another one. Uploads are shared by all projects.
+
+The editor's layout: a **top bar**, a **left menu** with tabs (Chat, Elements, Uploads, Text, Video, Designs),
 the canvas in the middle, and the **Properties + Layers** panel on the right. Click the active
 tab to close its left panel and give the canvas more room.
 
-The top bar, from left to right: the title of the active design (click to rename it), the canvas
+The top bar, from left to right: the project (click to go back to the projects), the title of the active design (click to rename it), the canvas
 size (click to change the size), the design's design system, then on the right the slide status
 and zoom, the button that opens/closes the right panel, and **Share**. Behind that button are the
 downloads (a PNG of the slide on screen, a ZIP of all slides when there is more than one, or an
@@ -92,9 +121,25 @@ the **Share link**.
   dark blue background"*. The reply text appears gradually; tool use is shown as chips such as
   `🔧 add_element` (red when rejected, e.g. an element out of bounds). **Stop** cancels the reply
   in progress (the `claude` process is killed). Messages always go to the active design.
+- **Uploads**: everything you uploaded, in folders. **Upload images, video or music** takes several
+  files at once: images (PNG, JPEG, GIF, WebP, max. 10 MB), video and music (see Video below).
+  Uploading only stores the file; click a picture or a clip to add it to the active slide, click
+  a piece of music to make it the video's background music (the play button lets you listen first).
+  - Three top folders are fixed: **References** (material for the agent to work from; files
+    attached in the chat land here), **Assets** (pictures and clips to place in designs) and
+    **Raw video** (clips to be edited; video only, shown for the YouTube and Reels sizes).
+  - Make your own folders inside them with the folder-plus button; rename or delete them with the
+    buttons on the folder (deleting a folder moves its files up, it never deletes files).
+  - The arrow in front of a folder minimizes or expands it (remembered per browser).
+  - Click a folder to select it: new uploads go there. Move a file by dragging it onto a folder,
+    or with the small button in its corner.
+  - The agent is told what is in the folders with every chat message, and how to use each:
+    **References** are examples to follow (style, layout, pacing), **Assets** are the material
+    to put in the carousel or video, **Raw video** is the footage a video is built from. So
+    "make a reel like my reference" works without attaching anything, and so does "use the
+    photos in Assets / Launch".
+  - Files are stored in `data/uploads/`, `data/videos/` and `data/audio/`; the folders in `data/library.json`.
 - **Elements**: click to add to the active slide.
-  - **Uploads**: upload an image (PNG, JPEG, GIF, WebP, max. 10 MB); images uploaded before
-    appear as a gallery and can be reused. Files are stored in `data/uploads/`.
   - **Shapes**: Rectangle, Rounded rectangle, Circle, Triangle, Diamond, Pentagon,
     Hexagon, Star, Speech bubble, Heart.
   - **Lines**: Line, Dashed line, Arrow, Double arrow (thickness, direction, dashes, and both
@@ -112,13 +157,14 @@ the **Share link**.
     also deletes its lines. Click a line to select it: the label is entered in the Properties
     panel, and the color, thickness, and arrowhead are set from the toolbar. Any element can be
     connected, including plain shapes, text, and images.
-- **Text**: Heading 1 through Heading 6 and Body text.
+- **Text**: Heading 1 through Heading 6 and Body text, each shown in its own size.
 - **Designs**: one design = one canvas + one conversation with the agent.
   **New design** always starts by filling in the **design system** (see below), then
-  creates a new canvas with that design system's background color; click another design to load
-  its canvas and conversation; **✎** renames it (the initial title is taken from the first
-  message); **⧉** duplicates it (same canvas, slides and design system; the copy opens right
-  away with a new, empty conversation and no share link); **×** deletes the design along with
+  creates a new canvas with that design system's background color. Each design is listed with a
+  picture of its first slide and the day it last changed; click another design to load
+  its canvas and conversation. Pointing at a design shows its buttons: the pencil renames it (the initial title is taken from the first
+  message); the two squares duplicate it (same canvas, slides and design system; the copy opens right
+  away with a new, empty conversation and no share link); the bin deletes the design along with
   its canvas. While the agent is still working, creating/duplicating/switching/deleting designs
   is rejected.
 
@@ -199,9 +245,9 @@ The **Video** tab turns a design into a video: every slide is one scene.
 - **This scene**: how many seconds the active slide stays on screen (4 by default) and how it
   comes in from the previous one: **Cut**, **Fade** or **Slide** (half a second). When a design is
   used as a video, the seconds are shown under each thumbnail in the slide strip.
-- **Video clips**: **Upload video clip** takes MP4, MOV, WebM and most other formats, up to 500 MB
+- **Video clips**: upload them in the **Uploads** menu, which takes MP4, MOV, WebM and most other formats, up to 500 MB
   and 60 minutes. Clips a browser cannot play (HEVC from a phone, for example) are converted to
-  MP4 once, at upload. The clip is added to the active slide as an element: move, resize and
+  MP4 once, at upload. Click a clip there to add it to the active slide as an element: move, resize and
   restack it like an image (it is cropped to its box the same way), and put text, shapes or
   pictures over or under it. The first clip on a slide sets the scene to the clip's length. Per
   clip you can set the second where it starts and turn its sound off. A clip shorter than its
@@ -226,7 +272,8 @@ The **Video** tab turns a design into a video: every slide is one scene.
   one scene per stretch of speech, dropping the silences between them. Turn on **Subtitles** to
   show the words a few at a time while they are said, on every scene, with size, words at once,
   height on screen and an optional dark plate.
-- **Music**: **Upload music** (MP3, WAV, M4A, OGG and most other sound files, up to 100 MB) puts
+- **Music**: upload a sound file in the **Uploads** menu (MP3, WAV, M4A, OGG and most other sound
+  files, up to 100 MB) and click it there; that puts
   one track under the whole video, with a volume slider. It starts with the video, is mixed with
   the sound of the clips, and fades out over the last second.
 - **Preview** plays the scenes in the browser, with clips, sound and transitions, starting from
@@ -256,11 +303,15 @@ the clipboard** (Ctrl+V in the message field), or drag files onto the Chat panel
 
 ### Side panels
 
-The left panel (Chat, Elements, Text, Video, Designs) and the right panel (Properties & Layers) can be
+The left panel (Chat, Elements, Uploads, Text, Video, Designs) and the right panel (Properties & Layers) can be
 closed with the × button in the panel header; the left panel is reopened from the menu, the right
 panel from the button in the top bar. Both widths are set by dragging the panel edge that faces
 the canvas (double-click to return to the default width; left/right arrows while the handle is
-focused). The widths and open/closed state are remembered per browser.
+focused). The slide strip or timeline under the canvas has the same kind of handle on its top
+edge: drag it up to give the strip or timeline more room and the canvas less (the thumbnails and
+the timeline's tracks grow with it; double-click to return to the default height; up/down arrows
+while focused). The strip and the timeline each keep their own height. All sizes and the
+open/closed state are remembered per browser.
 
 ### Choosing an agent
 
@@ -292,7 +343,7 @@ which CLIs it can use, with a **Check again** button, and does not send messages
 
 ### On a phone
 
-On screens 760 px wide or narrower the arrangement changes: the menu (Chat, Elements, Text, Designs)
+On screens 760 px wide or narrower the arrangement changes: the menu (Chat, Elements, Uploads, Text, Video, Designs)
 becomes a tab bar at the bottom of the screen, and the opened panel appears as a bottom sheet while
 the canvas shrinks to fill the remaining space above it. The Properties & Layers panel (the button
 in the top bar) uses the same place, so only one panel is open at a time. The top bar is reduced to
@@ -304,7 +355,7 @@ is tried through device mode in the browser's DevTools, not from another phone o
 ## API for other apps
 
 The same information, filled in with this server's address, API key, presets and installed
-agents, is available inside the app: **Integrate** in the menu rail (desktop) opens
+agents, is available inside the app: **Integrate** on the start page opens
 `/integrations`, a guide with copyable examples for curl, JavaScript, Python and n8n.
 
 Other apps **on the same computer** can use Mini Canvas through `/api/v1`: creating
@@ -327,7 +378,7 @@ another origin are allowed (CORS) as long as they carry the key.
 | `GET /api/v1` | Endpoint summary |
 | `GET /api/v1/agents` | Installed agent CLIs and their models |
 | `GET /api/v1/designs` | List of designs |
-| `POST /api/v1/designs` | Create a design: `{ title?, preset?, designSystem?, designSystemUrl? }` |
+| `POST /api/v1/designs` | Create a design: `{ title?, preset?, designSystem?, designSystemUrl? }` (it goes into the project of the active design) |
 | `GET /api/v1/designs/:id` | Design details, canvas contents, download links |
 | `DELETE /api/v1/designs/:id` | Delete a design |
 | `POST /api/v1/designs/:id/chat` | Send a message: `{ message, agent?, model?, attachments?, stream? }` |
@@ -540,7 +591,8 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
 ### Designs and data files
 
 `data/canvas.json` always holds the canvas of the **active** design; this is what the API
-and the MCP server read/write. `data/designs.json` stores `{ activeId, designs }`, and each design has
+and the MCP server read/write. `data/designs.json` stores `{ activeId, designs, projects }`: each design
+names its project in `projectId`, and has
 a copy of its canvas in `data/canvases/<id>.json`. The design system is stored inside the design's canvas
 (`designSystem`), so it moves along with the design. When switching designs, the active canvas is saved to
 its file and then the target design's canvas is loaded into `canvas.json`. The chat history shown in the panel
@@ -595,8 +647,9 @@ mcp.json                MCP configuration for the CLI
 CLAUDE.md               agent instructions
 mcp-server/index.ts     MCP server "canvas"
 src/lib/canvas.ts       canvas model, validation, operations (used by API + MCP)
-src/lib/designs.ts     designs (canvas + conversation), switch/create/delete
+src/lib/designs.ts     projects and designs (canvas + conversation), switch/create/delete
 src/lib/design-*.ts     design system schema + extraction from a website
+src/lib/library.ts      upload library: folders of uploaded images and clips
 src/lib/videos.ts       video clips: upload, ffprobe check, conversion, poster, range serving
 src/lib/audio.ts        background music: upload, conversion to AAC, range serving
 src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), stored per clip
@@ -607,8 +660,9 @@ src/scripts/animation.ts element animation as a pure function of time (shared by
 src/lib/video-jobs.ts   video export as a background job with progress
 src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
-src/pages/api/          chat.ts, canvas.ts, designs.ts, upload.ts, uploads/[name].ts
-src/pages/index.astro   the page
+src/pages/api/          chat.ts, canvas.ts, designs.ts, projects.ts, upload.ts, library.ts, uploads/[name].ts
+src/pages/index.astro   the start page: projects and designs
+src/pages/project/[id].astro  the editor, for the designs of one project
 src/scripts/            browser scripts (left menu, chat, canvas + slide strip, editor, toolbar, Layers panel, download)
 data/                   canvas.json, designs.json, canvases/, uploads/, videos/, audio/ (created automatically)
 ```

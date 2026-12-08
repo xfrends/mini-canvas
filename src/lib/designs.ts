@@ -1,7 +1,8 @@
 /**
- * Design = one canvas + one conversation with the agent.
+ * Design = one canvas + one conversation with the agent. Designs are grouped in projects: the
+ * user picks a project first (the start page), then works on its designs in the editor.
  *
- * - data/designs.json         : { activeId, designs: [...] }
+ * - data/designs.json         : { activeId, designs: [...], projects: [...] }
  * - data/canvas.json          : the WORKING canvas of the active design (this is what the API
  *                               and MCP server read/write, so neither needs to know about designs)
  * - data/canvases/<id>.json   : a copy of each design's canvas, saved when switching designs
@@ -26,12 +27,20 @@ export const DESIGN_ID_RE = /^s[a-z0-9]{6,24}$/;
 /** Share link token: 16 random bytes in base64url. */
 export const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{22}$/;
 
+/** Project ids we generate. */
+export const PROJECT_ID_RE = /^p[a-z0-9]{6,24}$/;
+export const MAX_PROJECTS = 200;
+/** The project that designs made before projects existed are put in. */
+const FIRST_PROJECT = 'My designs';
+
 export const UNTITLED = 'New design';
 /** Default titles saved by earlier versions; treated as UNTITLED when the store is loaded. */
 const LEGACY_UNTITLED = new Set(['Desain baru', 'Session baru']);
 
 const designSchema = z.object({
   id: z.string().regex(DESIGN_ID_RE),
+  /** The project this design is in ('' in files from before projects; fixed when loaded). */
+  projectId: z.string().default(''),
   title: z.string(),
   /** The agent CLI this design uses. */
   agent: z.enum(AGENT_IDS).default('claude'),
@@ -47,9 +56,15 @@ const designSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
+const projectSchema = z.object({
+  id: z.string().regex(PROJECT_ID_RE),
+  name: z.string(),
+  createdAt: z.string(),
+});
 const storeSchema = z.object({
   activeId: z.string(),
   designs: z.array(designSchema).min(1),
+  projects: z.array(projectSchema).default([]),
 });
 /** Legacy format: an array of chat designs (id = Claude id) without their own canvases. */
 const legacySchema = z.array(
@@ -57,17 +72,21 @@ const legacySchema = z.array(
 );
 
 export type Design = z.infer<typeof designSchema>;
+export type Project = z.infer<typeof projectSchema>;
 export type DesignStore = z.infer<typeof storeSchema>;
 
 const storeFile = () => dataPath('designs.json');
 const canvasFileOf = (id: string) => dataPath(`canvases/${id}.json`);
 
 const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const newProjectId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const now = () => new Date().toISOString();
+const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 60);
 
-function blankDesign(): Design {
+function blankDesign(projectId: string): Design {
   return {
     id: newId(),
+    projectId,
     title: UNTITLED,
     agent: 'claude',
     model: null,
@@ -97,10 +116,23 @@ async function load(): Promise<DesignStore> {
     const store = parsed.data;
     for (const design of store.designs) if (LEGACY_UNTITLED.has(design.title)) design.title = UNTITLED;
     if (!store.designs.some((s) => s.id === store.activeId)) store.activeId = store.designs[0]!.id;
+    // Files from before projects, or a design whose project is gone: everything gets a project.
+    let fixed = false;
+    if (store.projects.length === 0) {
+      store.projects.push({ id: newProjectId(), name: FIRST_PROJECT, createdAt: now() });
+      fixed = true;
+    }
+    for (const design of store.designs) {
+      if (store.projects.some((p) => p.id === design.projectId)) continue;
+      design.projectId = store.projects[0]!.id;
+      fixed = true;
+    }
+    if (fixed) await writeJsonAtomic(storeFile(), store);
     return store;
   }
 
   const legacy = legacySchema.safeParse(raw);
+  const project: Project = { id: newProjectId(), name: FIRST_PROJECT, createdAt: now() };
   let designs: Design[];
   if (legacy.success && legacy.data.length > 0) {
     // Legacy designs have no canvas of their own: the newest inherits the current canvas,
@@ -109,6 +141,7 @@ async function load(): Promise<DesignStore> {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((old, i) => ({
         id: newId() + i,
+        projectId: project.id,
         title: LEGACY_UNTITLED.has(old.title) ? UNTITLED : old.title,
         agent: 'claude' as const,
         model: null,
@@ -118,9 +151,9 @@ async function load(): Promise<DesignStore> {
         updatedAt: old.updatedAt,
       }));
   } else {
-    designs = [blankDesign()];
+    designs = [blankDesign(project.id)];
   }
-  const store: DesignStore = { activeId: designs[0]!.id, designs };
+  const store: DesignStore = { activeId: designs[0]!.id, designs, projects: [project] };
   await writeJsonAtomic(storeFile(), store);
   return store;
 }
@@ -172,6 +205,26 @@ export function getDesigns(): Promise<DesignStore> {
   return serial(async () => sorted(await load()));
 }
 
+const activeOf = (store: DesignStore) => store.designs.find((s) => s.id === store.activeId)!;
+
+/**
+ * What the editor lists: the designs of the project being worked on (the active design's),
+ * newest first, and that project.
+ */
+export function getProjectDesigns(): Promise<DesignStore & { project: Project }> {
+  return serial(async () => inProject(await load()));
+}
+
+function inProject(store: DesignStore): DesignStore & { project: Project } {
+  const projectId = activeOf(store).projectId;
+  const all = sorted(store);
+  return {
+    ...all,
+    designs: all.designs.filter((s) => s.projectId === projectId),
+    project: store.projects.find((p) => p.id === projectId)!,
+  };
+}
+
 export function getActiveDesign(): Promise<Design> {
   return serial(async () => {
     const store = await load();
@@ -190,7 +243,7 @@ export function createDesign(
   return serial(async () => {
     const store = await load();
     await stashCanvas(store.activeId);
-    const created = blankDesign();
+    const created = blankDesign(activeOf(store).projectId);
     const title = options.title?.replace(/\s+/g, ' ').trim().slice(0, 80);
     if (title) created.title = title;
     store.designs.push(created);
@@ -222,7 +275,7 @@ export function duplicateDesign(id: string): Promise<DesignStore | null> {
     const parsed = canvasSchema.safeParse(await readJson(canvasFileOf(id)));
     const canvas = parsed.success ? parsed.data : emptyCanvas();
 
-    const copy: Design = { ...blankDesign(), title: copyTitle(source.title), agent: source.agent, model: source.model };
+    const copy: Design = { ...blankDesign(source.projectId), title: copyTitle(source.title), agent: source.agent, model: source.model };
     store.designs.push(copy);
     store.activeId = copy.id;
     await writeCanvas(canvas);
@@ -272,24 +325,169 @@ export function renameDesign(id: string, title: string): Promise<DesignStore | n
 }
 
 /**
- * Delete a design along with its canvas. If the deleted one is the active design,
- * the next newest design becomes active (or a new empty design is created).
+ * Delete a design along with its canvas. If the deleted one is the active design, the next
+ * newest design of its project becomes active (or a new empty design is created there).
  */
 export function deleteDesign(id: string): Promise<DesignStore | null> {
   return serial(async () => {
     const store = await load();
-    if (!store.designs.some((s) => s.id === id)) return null;
+    const removed = store.designs.find((s) => s.id === id);
+    if (!removed) return null;
     store.designs = store.designs.filter((s) => s.id !== id);
     await rm(canvasFileOf(id), { force: true });
 
     if (store.activeId === id) {
-      if (store.designs.length === 0) store.designs.push(blankDesign());
-      const next = sorted(store).designs[0]!;
+      // Stay in the same project: its next newest design, or a new empty one.
+      let next = sorted(store).designs.find((s) => s.projectId === removed.projectId);
+      if (!next) {
+        next = blankDesign(removed.projectId);
+        store.designs.push(next);
+      }
       store.activeId = next.id;
       await restoreCanvas(next.id);
     }
     await save(store);
     return sorted(store);
+  });
+}
+
+// ---------- Projects ----------
+
+export interface ProjectSummary extends Project {
+  /** Number of designs in it. */
+  designs: number;
+  /** When one of its designs last changed (its own creation if it has none). */
+  updatedAt: string;
+  /** Its newest designs (at most four), for the pictures on its card. */
+  preview: { id: string; updatedAt: string }[];
+}
+
+function summaries(store: DesignStore): { activeProjectId: string; projects: ProjectSummary[] } {
+  const all = sorted(store).designs;
+  const projects = store.projects
+    .map((project): ProjectSummary => {
+      const own = all.filter((s) => s.projectId === project.id);
+      return {
+        ...project,
+        designs: own.length,
+        updatedAt: own[0]?.updatedAt ?? project.createdAt,
+        preview: own.slice(0, 4).map((s) => ({ id: s.id, updatedAt: s.updatedAt })),
+      };
+    })
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return { activeProjectId: activeOf(store).projectId, projects };
+}
+
+/** Every project (most recently worked on first) and the one being worked on. */
+export function getProjects(): Promise<{ activeProjectId: string; projects: ProjectSummary[] }> {
+  return serial(async () => summaries(await load()));
+}
+
+/** A problem with a project whose message is safe to show to the user. */
+export class ProjectError extends Error {}
+
+export function createProject(name: string): Promise<{ id: string; activeProjectId: string; projects: ProjectSummary[] }> {
+  return serial(async () => {
+    const store = await load();
+    if (store.projects.length >= MAX_PROJECTS) throw new ProjectError(`There are already ${MAX_PROJECTS} projects.`);
+    const project: Project = { id: newProjectId(), name: cleanName(name) || 'New project', createdAt: now() };
+    store.projects.push(project);
+    await save(store);
+    return { id: project.id, ...summaries(store) };
+  });
+}
+
+export function renameProject(id: string, name: string): Promise<{ activeProjectId: string; projects: ProjectSummary[] } | null> {
+  return serial(async () => {
+    const store = await load();
+    const project = store.projects.find((p) => p.id === id);
+    if (!project) return null;
+    project.name = cleanName(name) || project.name;
+    await save(store);
+    return summaries(store);
+  });
+}
+
+/**
+ * Delete a project with all its designs and their canvases. The last project cannot be
+ * deleted. If the active design was in it, the newest design left becomes active.
+ */
+export function deleteProject(id: string): Promise<{ activeProjectId: string; projects: ProjectSummary[] } | null> {
+  return serial(async () => {
+    const store = await load();
+    if (!store.projects.some((p) => p.id === id)) return null;
+    if (store.projects.length === 1) throw new ProjectError('This is the only project. Make another one before deleting it.');
+    const wasActive = activeOf(store).projectId === id;
+    for (const design of store.designs.filter((s) => s.projectId === id)) await rm(canvasFileOf(design.id), { force: true });
+    store.designs = store.designs.filter((s) => s.projectId !== id);
+    store.projects = store.projects.filter((p) => p.id !== id);
+    if (wasActive) {
+      let next = sorted(store).designs[0];
+      if (!next) {
+        next = blankDesign(store.projects[0]!.id);
+        store.designs.push(next);
+      }
+      store.activeId = next.id;
+      await restoreCanvas(next.id);
+    }
+    await save(store);
+    return summaries(store);
+  });
+}
+
+/**
+ * Start working in a project. With `designId` (a design of that project) that design becomes
+ * the active one; otherwise the project's newest design does, unless one of its designs is
+ * active already (a new empty design is made if it has none). Returns null if the project
+ * doesn't exist, 'busy' if that would swap out the design the agent is working on.
+ */
+export function openProject(id: string, designId?: string): Promise<Project | 'busy' | null> {
+  return serial(async () => {
+    const store = await load();
+    const project = store.projects.find((p) => p.id === id);
+    if (!project) return null;
+    const wanted = store.designs.find((s) => s.id === designId && s.projectId === id);
+    if (wanted ? wanted.id === store.activeId : activeOf(store).projectId === id) return project;
+    if (isChatRunning()) return 'busy';
+    await stashCanvas(store.activeId);
+    let next = wanted ?? sorted(store).designs.find((s) => s.projectId === id);
+    if (!next) {
+      next = blankDesign(id);
+      store.designs.push(next);
+    }
+    store.activeId = next.id;
+    await restoreCanvas(next.id);
+    await save(store);
+    return project;
+  });
+}
+
+/**
+ * Move a design to another project. Returns what the editor lists afterwards; if the open design
+ * was moved, the editor stays in its project and opens that project's next design.
+ */
+export function moveDesign(id: string, projectId: string): Promise<(DesignStore & { project: Project }) | null> {
+  return serial(async () => {
+    const store = await load();
+    const design = store.designs.find((s) => s.id === id);
+    if (!design || !store.projects.some((p) => p.id === projectId)) return null;
+    if (design.projectId !== projectId) {
+      const from = design.projectId;
+      design.projectId = projectId;
+      // The open design left its project: stay there, on that project's next design.
+      if (store.activeId === id) {
+        await stashCanvas(id);
+        let next = sorted(store).designs.find((s) => s.projectId === from);
+        if (!next) {
+          next = blankDesign(from);
+          store.designs.push(next);
+        }
+        store.activeId = next.id;
+        await restoreCanvas(next.id);
+      }
+      await save(store);
+    }
+    return inProject(store);
   });
 }
 
