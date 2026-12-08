@@ -5,6 +5,7 @@
  * Both live in the "Share" button's popover:
  * - "Download this slide (PNG)"  : the slide currently shown, one PNG file
  * - "Download all slides (ZIP)"  : all carousel slides in one archive (slide-01.png, ...)
+ * - "Download as PowerPoint (PPTX)": built on the server (lib/export-pptx.ts), all slides, editable
  *
  * File size = the current canvas size. For another size, convert the canvas
  * first with the Convert button.
@@ -16,6 +17,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const button = document.querySelector<HTMLButtonElement>('#download')!;
 const allButton = document.querySelector<HTMLButtonElement>('#download-all')!;
+const pptxButton = document.querySelector<HTMLButtonElement>('#download-pptx')!;
 const shareButton = document.querySelector<HTMLButtonElement>('#share')!;
 const menu = document.querySelector<HTMLElement>('#pop-share')!;
 
@@ -197,6 +199,31 @@ const downloadAll = () =>
     saveBlob(createZip(entries), `mini-canvas-carousel-${target.name}-${target.width}x${target.height}.zip`);
   });
 
+/** File name from Content-Disposition (the UTF-8 title if given), or a fallback. */
+function fileNameOf(res: Response, fallback: string): string {
+  const header = res.headers.get('content-disposition') ?? '';
+  const utf8 = header.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (utf8) {
+    try {
+      return decodeURIComponent(utf8);
+    } catch {
+      /* fall through */
+    }
+  }
+  return header.match(/filename="([^"]+)"/i)?.[1] ?? fallback;
+}
+
+/** Download the active design as an editable PowerPoint file, built by the server. */
+const downloadPptx = () =>
+  run(async (_state, target) => {
+    const res = await fetch('/api/export.pptx', { cache: 'no-store' });
+    if (!res.ok) {
+      const detail = await res.json().then((b: { error?: string }) => b.error).catch(() => null);
+      throw new Error(`Could not create the PowerPoint file. ${detail ?? `Server responded with ${res.status}.`}`);
+    }
+    saveBlob(await res.blob(), fileNameOf(res, `mini-canvas-${target.name}-${target.width}x${target.height}.pptx`));
+  });
+
 export function initExport(): void {
   // Close the popover first, then download.
   button.addEventListener('click', () => {
@@ -206,6 +233,10 @@ export function initExport(): void {
   allButton.addEventListener('click', () => {
     menu.hidePopover();
     void downloadAll();
+  });
+  pptxButton.addEventListener('click', () => {
+    menu.hidePopover();
+    void downloadPptx();
   });
   // The "all slides" option is only relevant for a carousel.
   onCanvasChange((state) => {

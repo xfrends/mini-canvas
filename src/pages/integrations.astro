@@ -52,7 +52,8 @@ curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
 
 # 3. Download the result
 curl -s -H "Authorization: Bearer $KEY" -o slide-1.png $API/designs/$ID/slides/1.png
-curl -s -H "Authorization: Bearer $KEY" -o all.zip     $API/designs/$ID/download`;
+curl -s -H "Authorization: Bearer $KEY" -o all.zip     $API/designs/$ID/download
+curl -s -H "Authorization: Bearer $KEY" -o deck.pptx   $API/designs/$ID/pptx`;
 
 // One prompt that gives an AI coding assistant (or an AI building an n8n workflow) everything
 // it needs to integrate with this server. Values are this server's; the key is filled in on copy.
@@ -85,6 +86,8 @@ change, attach images, and download the finished slides as PNG. Use only what is
 - POST /designs/:id/chat         body: { message, agent?, model?, attachments?, stream? }  (see "Chat")
 - GET /designs/:id/slides/:n.png -> slide n (from 1) as PNG at canvas size; ":n.svg" for SVG
 - GET /designs/:id/download      -> ZIP of all slides (slide-01.png, slide-02.png, ...)
+- GET /designs/:id/pptx          -> all slides as one editable PowerPoint file (.pptx); text, shapes,
+                                    lines, tables and pictures stay editable, charts and diagrams are pictures
 - POST /uploads                  raw image body (Content-Type: image/png etc.), or multipart/form-data
                                  with a field named "file" -> 201 { src }
 - POST /images/import            { url } -> 201 { src, width, height }
@@ -121,7 +124,7 @@ These always show the current state of the design and stop working when the link
   style rules for the agent, up to 20,000 characters. source: optional label of where it came from. Or pass designSystemUrl (a website) and the palette and fonts
   are detected from it (422 if the site cannot be read). With neither, a neutral default is used.
 - canvas (in replies): { preset, width, height, activeSlide, slideCount,
-  slides: [{ slide, elementCount, png, svg }], zip } where png, svg and zip are absolute URLs that
+  slides: [{ slide, elementCount, png, svg }], zip, pptx } where png, svg, zip and pptx are absolute URLs that
   need the same Authorization header.
 
 ## Chat (the main call)
@@ -386,6 +389,7 @@ CANVAS_API_KEY=a-long-random-string`;
               <tr><td><code>POST /designs/:id/chat</code></td><td>Send a message to the agent. Body: <code>message</code>, optional <code>agent</code>, <code>model</code>, <code>attachments</code>, <code>stream</code>. See <a href="#chat">Sending a chat</a>.</td></tr>
               <tr><td><code>GET /designs/:id/slides/:n.png</code></td><td>Slide <code>n</code> (from 1) as a PNG at canvas size. Use <code>:n.svg</code> for SVG.</td></tr>
               <tr><td><code>GET /designs/:id/download</code></td><td>Every slide as PNG in one ZIP.</td></tr>
+              <tr><td><code>GET /designs/:id/pptx</code></td><td>Every slide in one editable PowerPoint file (.pptx). Text, shapes, lines, tables and pictures stay editable; charts and diagrams are placed as pictures.</td></tr>
               <tr><td><code>POST /uploads</code></td><td>Upload an image: raw body, or multipart field <code>file</code>. Replies <code>201 {'{ src }'}</code>.</td></tr>
               <tr><td><code>POST /images/import</code></td><td>Download an image from a public URL into the uploads. Body <code>{'{ url }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
               <tr><td><code>POST /images/svg</code></td><td>Draw SVG markup into a PNG in the uploads. Body <code>{'{ svg, width? }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
@@ -457,7 +461,8 @@ CANVAS_API_KEY=a-long-random-string`;
   "canvas": {
     "preset": "ig-feed", "width": 1080, "height": 1440, "slideCount": 1,
     "slides": [{ "slide": 1, "elementCount": 9, "png": "${api}/designs/sabc123/slides/1.png", "svg": "…" }],
-    "zip": "${api}/designs/sabc123/download"
+    "zip": "${api}/designs/sabc123/download",
+    "pptx": "${api}/designs/sabc123/pptx"
   }
 }`}</code></pre></div>
           <p>

@@ -19,12 +19,19 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
     "astro": "^7.4.13",
+    "jszip": "^3.10.2",
     "linkedom": "^0.18.15",
+    "pptxgenjs": "^4.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "^2.3.0"
+    }
   }
 }

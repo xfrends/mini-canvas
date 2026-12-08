@@ -1034,6 +1034,32 @@ select {
   border-top: 0;
 }
 
+/* No agent CLI can be used: says what to install, above the composer. */
+.no-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.no-agent[hidden] {
+  display: none;
+}
+
+.no-agent p {
+  flex: 1;
+  margin: 0;
+}
+
+.no-agent code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+}
+
 .attachment {
   position: relative;
   display: flex;

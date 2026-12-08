@@ -68,7 +68,8 @@ tab to close its left panel and give the canvas more room.
 The top bar, from left to right: the title of the active design (click to rename it), the canvas
 size (click to change the size), the design's design system, then on the right the slide status
 and zoom, the button that opens/closes the right panel, and **Share**. Behind that button are the
-downloads (a PNG of the slide on screen, or a ZIP of all slides when there is more than one) and
+downloads (a PNG of the slide on screen, a ZIP of all slides when there is more than one, or an
+editable PowerPoint file) and
 the **Share link**.
 
 - **Chat**: type a request to the agent, e.g. *"Make an article thumbnail with a big title and a
@@ -154,6 +155,13 @@ the **Share link**.
 - **Share → Download all slides (ZIP)** downloads all slides (`slide-01.png`, …) in one archive.
 - **Share → Download this slide (PNG)** saves the slide on screen as a PNG, always at the
   current canvas size. Need another size? Change the size first, then download.
+- **Share → Download as PowerPoint (PPTX)** saves all slides in one `.pptx`, built on the server
+  (`src/lib/export-pptx.ts`). Text, rectangles, circles, triangles, preset shapes, lines, arrows,
+  tables and photos become PowerPoint objects that can still be edited; the slide background
+  becomes the PowerPoint slide background. Charts, flowchart/network nodes, connectors and speech
+  bubbles are placed as transparent pictures, drawn by the same renderer as the canvas, so they
+  look the same. Fonts map to Arial, Georgia and Consolas. Text the canvas squeezes to fit its box
+  gets a smaller font instead, since PowerPoint cannot squeeze letters.
 - **Share → Share link** creates a `/s/<token>` address: a view-only page with all the slides of
   that design, which anyone holding the link can open without signing in. Its contents always
   follow the latest canvas, and the design title is shown there too. **Turn off link** makes
@@ -194,6 +202,9 @@ In the Chat panel header there is a small pill (e.g. "Claude Code · Haiku"); cl
 Antigravity (`agy`). Only CLIs installed on this computer's PATH can be chosen; the rest
 are shown as "not installed". Each CLI uses its own sign-in, so sign in once in the
 terminal first (e.g. run `agy`, `codex`, or `claude`).
+The list is checked again each time the pill is opened, so a CLI installed while the page is
+open shows up without a reload. With none installed, the canvas still works; the Chat panel says
+which CLIs it can use, with a **Check again** button, and does not send messages.
 
 - Next to it is the **model** choice for that agent. The list is taken from the CLI itself
   (`codex debug models`, `agy models`; for Claude Code it is the aliases `fable`, `opus`, `sonnet`,
@@ -260,6 +271,7 @@ another origin are allowed (CORS) as long as they carry the key.
 | `GET /api/v1/images/search` | Stock photos: `?query=&orientation=&count=` → `{ providers, photos }`; needs `PEXELS_API_KEY` or `UNSPLASH_ACCESS_KEY` |
 | `GET /api/v1/designs/:id/slides/:n.png` | Download one slide as PNG (`:n.svg` for SVG) |
 | `GET /api/v1/designs/:id/download` | Download all slides as a ZIP of PNGs |
+| `GET /api/v1/designs/:id/pptx` | Download all slides as one editable PowerPoint file (`.pptx`) |
 
 A complete example flow:
 
@@ -283,6 +295,7 @@ curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
 # 4. Download the result
 curl -s -H "Authorization: Bearer $KEY" -o slide-1.png $API/designs/$SID/slides/1.png
 curl -s -H "Authorization: Bearer $KEY" -o all.zip    $API/designs/$SID/download
+curl -s -H "Authorization: Bearer $KEY" -o deck.pptx  $API/designs/$SID/pptx
 ```
 
 Things to know:

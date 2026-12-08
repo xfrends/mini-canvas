@@ -63,7 +63,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg>
         </button>
 
-        <!-- Share: PNG/ZIP download and the share link, all in its popover. -->
+        <!-- Share: PNG/ZIP/PPTX download and the share link, all in its popover. -->
         <div class="split">
           <button id="share" type="button" class="split-main" popovertarget="pop-share" title="Download or share with a link">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"></path></svg>
@@ -81,6 +81,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <button id="download-all" type="button" class="menu-item with-icon" hidden>
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="12" height="12" rx="2"></rect><path d="M8 20h10a2 2 0 0 0 2-2V8"></path></svg>
           Download all slides (ZIP)
+        </button>
+        <button id="download-pptx" type="button" class="menu-item with-icon" title="Text, shapes, lines, tables and pictures stay editable; charts and diagrams are placed as pictures">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"></rect><path d="M12 17v3M8 20h8M7 9h6M7 12h4"></path></svg>
+          Download as PowerPoint (PPTX)
         </button>
         <hr class="pop-sep" />
         <!-- Share link of the active design (share.ts). -->
@@ -180,6 +184,11 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           </header>
           <section class="pane chat" data-pane="chat" aria-label="Chat with the agent" hidden>
             <div id="messages" class="messages" aria-live="polite"></div>
+            <!-- Shown when no agent CLI can be used; outside #messages so switching designs keeps it (chat-view.ts). -->
+            <div id="no-agent" class="no-agent" role="status" hidden>
+              <p id="no-agent-text"></p>
+              <button id="no-agent-retry" type="button" class="btn">Check again</button>
+            </div>
             <!-- Attachments that will be sent along (images/text files); filled by chat-view.ts. -->
             <div id="attachments" class="attachments" hidden></div>
             <form id="composer" class="composer">
