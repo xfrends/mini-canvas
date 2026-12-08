@@ -104,7 +104,18 @@ h2 { font-size: clamp(26px, 3.6vw, 36px); line-height: 1.15; letter-spacing: -.0
 .tour img { border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); }
 .tour figcaption { margin-top: 12px; color: var(--muted); font-size: 15.5px; }
 .tour figcaption b { color: var(--text); }
+.tour figure.wide { grid-column: 1 / -1; }
 @media (max-width: 860px) { .tour { grid-template-columns: 1fr; } }
+
+/* Video: the reel beside what it shows */
+.split { display: grid; grid-template-columns: minmax(0, 300px) 1fr; gap: 40px; align-items: center; }
+.split video { width: 100%; height: auto; aspect-ratio: 9 / 16; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); background: #0b1020; }
+.note { color: var(--muted); margin: 0 0 18px; }
+.points { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+.points li { padding-left: 18px; border-left: 3px solid var(--primary); color: var(--muted); font-size: 15.5px; }
+.points b { color: var(--text); }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); vertical-align: 1px; }
+@media (max-width: 760px) { .split { grid-template-columns: 1fr; } .split video { max-width: 280px; margin: 0 auto; } }
 
 /* Quick start */
 pre { background: var(--code-bg); color: var(--code-text); border-radius: var(--radius); padding: 20px 22px; overflow-x: auto; font: 14.5px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace; margin: 0; }

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mini Canvas: desain cukup lewat chat dengan agent AI milikmu</title>
-<meta name="description" content="Mini Canvas adalah aplikasi web lokal open source: panel chat di kiri, kanvas di kanan. Kamu mengetik permintaan, agent AI di laptopmu yang mendesain slide-nya.">
+<title>Mini Canvas: desain dan video cukup lewat chat dengan agent AI milikmu</title>
+<meta name="description" content="Mini Canvas adalah aplikasi web lokal open source: panel chat di kiri, kanvas di kanan. Kamu mengetik permintaan, agent AI di laptopmu yang mendesain slide, carousel, dan video pendeknya.">
 <link rel="canonical" href="https://mini-canvas.frendi.web.id/">
 <link rel="alternate" hreflang="id" href="https://mini-canvas.frendi.web.id/">
 <link rel="alternate" hreflang="en" href="https://mini-canvas.frendi.web.id/en/">
 <link rel="alternate" hreflang="x-default" href="https://mini-canvas.frendi.web.id/">
 <meta property="og:title" content="Mini Canvas">
-<meta property="og:description" content="Ketik permintaan. Agent AI yang mendesain slide-nya. Open source, jalan di komputermu sendiri.">
+<meta property="og:description" content="Ketik permintaan. Agent AI yang mendesain slide, carousel, dan video pendeknya. Open source, jalan di komputermu sendiri.">
 <meta property="og:image" content="https://mini-canvas.frendi.web.id/screenshots/ui-chat.png">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="id_ID">
@@ -23,6 +23,7 @@
     <a class="brand" href="#top"><span class="mark" aria-hidden="true"></span>Mini Canvas</a>
     <nav>
       <a href="#results">Hasil</a>
+      <a href="#video">Video</a>
       <a href="#how">Cara kerja</a>
       <a href="#features">Fitur</a>
       <a href="#start">Mulai</a>
@@ -36,7 +37,7 @@
   <div class="hero wrap">
     <span class="eyebrow">Open source · jalan di komputermu</span>
     <h1>Ketik permintaan.<br>Agent AI yang mendesain.</h1>
-    <p class="lead">Mini Canvas adalah aplikasi web lokal dengan panel chat di kiri dan kanvas di kanan. Agent CLI yang sudah kamu pakai yang membuat desainnya, dan semua hasilnya tetap bisa diedit.</p>
+    <p class="lead">Mini Canvas adalah aplikasi web lokal dengan panel chat di kiri dan kanvas di kanan. Agent CLI yang sudah kamu pakai yang membuat desainnya, dari slide dan carousel sampai video Reels dan Shorts, dan semua hasilnya tetap bisa diedit.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/xfrends/mini-canvas">Ambil kodenya di GitHub</a>
       <a class="btn ghost" href="#start">Mulai cepat</a>
@@ -72,14 +73,36 @@
     </div>
   </section>
 
+  <section id="video">
+    <div class="wrap">
+      <h2>Sekarang juga untuk video</h2>
+      <p class="sub">Tiap slide menjadi satu adegan. Atur durasinya, beri gerak pada elemennya, lalu unduh sebagai MP4 untuk YouTube, Reels, atau Shorts.</p>
+      <div class="split">
+        <video controls playsinline preload="none" poster="videos/reel-fitur-video.jpg" width="1080" height="1920" aria-label="Reels 36 detik yang memperkenalkan fitur video Mini Canvas">
+          <source src="videos/reel-fitur-video.mp4" type="video/mp4">
+        </video>
+        <div>
+          <p class="note">Reels 36 detik di samping dibuat dan diekspor seluruhnya dengan Mini Canvas.</p>
+          <ul class="points">
+            <li><b>Animasi tiap elemen.</b> Fade, naik, turun, geser, pop, atau teks yang muncul kata per kata, masing-masing dengan waktu mulai dan selesai sendiri.</li>
+            <li><b>Timeline.</b> Tukar deretan slide dengan timeline: tarik bar untuk mengatur kapan elemen muncul dan hilang, tarik tepi adegan untuk mengubah durasinya.</li>
+            <li><b>Klip video dan musik.</b> Unggah klip, taruh teks dan bentuk di atasnya, tambahkan musik latar, dan beri transisi antar adegan.</li>
+            <li><b>Subtitle dan potong otomatis.</b> Ucapan di klip ditranskripsi (di komputermu dengan Whisper, atau lewat API), ditampilkan sebagai subtitle, dan jedanya bisa dibuang sekali klik.</li>
+            <li><b>Edit video mentah lewat chat.</b> <span class="tag">eksperimental</span> Agent membaca transkrip, memotong klip, lalu menambahkan subtitle, judul, teks penekanan, dan gambar pendukung yang kamu unggah.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="how">
     <div class="wrap">
       <h2>Cara kerja</h2>
       <p class="sub">Tanpa akun AI baru dan tanpa layanan cloud: Mini Canvas meneruskan chat-mu ke agent CLI yang sudah terpasang dan sudah login di komputermu.</p>
       <ol class="steps">
-        <li><h3>Kamu chat</h3><p>Jelaskan slide, poster, atau carousel yang kamu mau di panel chat, dengan bahasamu sendiri.</p></li>
+        <li><h3>Kamu chat</h3><p>Jelaskan slide, poster, carousel, atau video yang kamu mau di panel chat, dengan bahasamu sendiri.</p></li>
         <li><h3>Agent mendesain</h3><p>Claude Code, Codex, atau Antigravity mengedit kanvas lewat server MCP kecil di repo ini, dan memeriksa tiap slide sebelum lanjut.</p></li>
-        <li><h3>Kamu rapikan dan ekspor</h3><p>Ubah apa pun secara manual, lalu unduh PNG atau bagikan hasilnya lewat link.</p></li>
+        <li><h3>Kamu rapikan dan ekspor</h3><p>Ubah apa pun secara manual, lalu unduh PNG, PowerPoint, atau MP4, atau bagikan hasilnya lewat link.</p></li>
       </ol>
     </div>
   </section>
@@ -89,11 +112,11 @@
       <h2>Yang kamu dapat</h2>
       <p class="sub">Editor kecil dengan alat yang cukup untuk menuntaskan sendiri saat hasil agent sudah hampir pas.</p>
       <div class="grid">
-        <div><h3>Tiga ukuran kanvas</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, dan IG Reels 1080 × 1920. Satu slide jadi satu gambar; beberapa slide jadi carousel.</p></div>
+        <div><h3>Empat ukuran kanvas</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, dan YouTube 1920 × 1080. Satu slide jadi satu gambar; beberapa slide jadi carousel, atau adegan-adegan sebuah video.</p></div>
         <div><h3>Elemen sungguhan, bukan gambar mati</h3><p>Teks, bentuk, garis dan panah, tabel, grafik, flowchart, diagram jaringan, ikon, dan gambar. Semuanya bisa dipilih satu per satu.</p></div>
         <div><h3>Bisa diedit manual</h3><p>Pilih elemen mana pun, lalu ubah lewat toolbar atau panel Properties dan Layers.</p></div>
         <div><h3>Design system per desain</h3><p>Warna, font, dan catatan gaya yang diikuti agent. Bisa diambil otomatis dari sebuah website.</p></div>
-        <div><h3>Ekspor dan bagikan</h3><p>Unduh satu slide sebagai PNG, semua slide sebagai ZIP, atau bagikan desainnya lewat link.</p></div>
+        <div><h3>Ekspor dan bagikan</h3><p>Unduh satu slide sebagai PNG, semua slide sebagai ZIP, PowerPoint yang tetap bisa diedit, atau video MP4. Bisa juga dibagikan lewat link.</p></div>
         <div><h3>API untuk aplikasi lain</h3><p><code>/api/v1</code> memungkinkan alat seperti n8n membuat desain, mengirim chat, dan mengunduh hasilnya.</p></div>
       </div>
     </div>
@@ -102,8 +125,9 @@
   <section id="tour">
     <div class="wrap">
       <h2>Melihat isi editornya</h2>
-      <p class="sub">Menu kiri berpindah antara Chat, Elements, Text, dan Designs. Kanvas ada di tengah, dengan deretan slide di bawahnya.</p>
+      <p class="sub">Menu kiri berpindah antara Chat, Elements, Text, Video, dan Designs. Kanvas ada di tengah, dengan deretan slide atau timeline di bawahnya.</p>
       <div class="tour">
+        <figure class="wide"><img src="screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Tab Video dengan pengaturan animasi di kiri, kanvas Reels di tengah, dan timeline berisi bar tiap elemen di bawahnya"><figcaption><b>Video.</b> Durasi adegan, animasi, subtitle, dan musik di panel kiri; timeline di bawah kanvas untuk mengatur waktunya dengan menarik bar.</figcaption></figure>
         <figure><img src="screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Panel Elements berisi upload dan bentuk, dengan node flowchart terpilih di kanvas"><figcaption><b>Elements.</b> Upload, bentuk, garis, serta item flowchart dan jaringan untuk ditambahkan manual.</figcaption></figure>
         <figure><img src="screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Panel Text berisi preset heading, dengan judul slide terpilih di kanvas"><figcaption><b>Text.</b> Preset heading dan body, dengan pengaturan font, ukuran, dan gaya di toolbar.</figcaption></figure>
         <figure><img src="screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Panel Designs yang menampilkan dua desain tersimpan"><figcaption><b>Designs.</b> Tiap desain menyimpan kanvas, slide, dan design system-nya sendiri.</figcaption></figure>
@@ -123,7 +147,7 @@ cd mini-canvas
 <span class="c"># pasang dan jalankan</span>
 npm install
 npm run dev        <span class="c"># buka http://127.0.0.1:4321</span></pre>
-      <p class="need">Butuh Node.js 22 atau lebih baru, serta Claude Code CLI yang sudah terpasang dan login. Codex dan Antigravity juga bisa dipakai sebagai agent. <a href="https://github.com/xfrends/mini-canvas#readme">README</a> (berbahasa Inggris) menjelaskan mode produksi, login, dan API.</p>
+      <p class="need">Butuh Node.js 22 atau lebih baru, serta Claude Code CLI yang sudah terpasang dan login. Codex dan Antigravity juga bisa dipakai sebagai agent. Untuk video perlu <code>ffmpeg</code>; subtitle dan potong otomatis memakai Whisper lokal (<code>scripts/install-whisper.sh</code>) atau API transkripsi. <a href="https://github.com/xfrends/mini-canvas#readme">README</a> (berbahasa Inggris) menjelaskan mode produksi, login, dan API.</p>
     </div>
   </section>
 </main>

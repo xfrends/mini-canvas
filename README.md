@@ -2,7 +2,9 @@
 
 A local web app: a chat panel on the left, a canvas on the right. Chat is forwarded to the
 **Claude Code CLI** (`claude`) that is already installed and signed in on this laptop, and
-the agent edits the canvas through a small MCP server in this repo.
+the agent edits the canvas through a small MCP server in this repo. A design can be a single
+image, a carousel, a slide deck, or a short video for YouTube, Reels and Shorts with animated
+elements, clips, subtitles and music.
 
 ## Results
 
@@ -15,6 +17,9 @@ A 7-slide deck (1200 × 675):
 A 6-slide Instagram feed carousel (1080 × 1440):
 
 ![6-slide feed carousel made by the agent](docs/screenshots/result-feed.png)
+
+A 36-second reel for Reels / Shorts (1080 × 1920), built and exported with the Video tab:
+[docs/videos/reel-fitur-video.mp4](docs/videos/reel-fitur-video.mp4).
 
 ## Screenshots
 
@@ -35,10 +40,21 @@ element can be edited in the toolbar and in the Properties + Layers panel.
 
 ![Designs panel listing saved designs](docs/screenshots/ui-designs.png)
 
+**Video.** Every slide is a scene: its length, the motion of its elements, subtitles and music
+on the left; a timeline under the canvas to set the timing by dragging bars.
+
+![Video tab with animation settings and the timeline under a Reels canvas](docs/screenshots/ui-video.png)
+
 ## Prerequisites
 
 - Node.js 22 or newer
 - Claude Code CLI installed, on `PATH`, and signed in (`claude` runs in the terminal)
+- Optional, for video: `ffmpeg` and `ffprobe` on `PATH` (uploading clips and exporting MP4)
+- Optional, for subtitles and automatic cuts: speech-to-text. Either run
+  `scripts/install-whisper.sh` once (builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+  and downloads a ~570 MB model into `~/.local/share/mini-canvas/whisper/`; free, nothing leaves
+  the computer, but on a laptop without a GPU it takes longer than the clip itself), or set
+  `TRANSCRIBE_API_KEY` in `.env` to use an OpenAI-compatible transcription service
 
 ## Install & run
 
@@ -148,7 +164,7 @@ the **Share link**.
   background is stretched to fill the new size and the content is scaled and then centered;
   without it element positions are left alone. Applies to all slides.
 - **Single image or carousel.** The canvas holds one or more slides of the same size:
-  1 slide = a single image, several slides = a carousel (maximum 20). Just ask in chat,
+  1 slide = a single image, several slides = a carousel (maximum 60). Just ask in chat,
   e.g. *"Make a 5-slide carousel about tips for writing headlines"*, or add slides yourself with
   the **+** button in the strip below the canvas. Click a thumbnail to switch slides, **×** to delete it.
   The slide on screen is the "active slide": that is where the agent works when you say "this slide".
@@ -173,7 +189,57 @@ the **Share link**.
 | ----------- | ----------- | ----------------- |
 | `thumbnail` | 1200 × 675  | Slide (default) |
 | `ig-feed`   | 1080 × 1440 | IG Feed           |
-| `ig-reels`  | 1080 × 1920 | IG Reels          |
+| `ig-reels`  | 1080 × 1920 | Reels / Shorts (vertical video) |
+| `youtube`   | 1920 × 1080 | YouTube (video)   |
+
+### Video
+
+The **Video** tab turns a design into a video: every slide is one scene.
+
+- **This scene**: how many seconds the active slide stays on screen (4 by default) and how it
+  comes in from the previous one: **Cut**, **Fade** or **Slide** (half a second). When a design is
+  used as a video, the seconds are shown under each thumbnail in the slide strip.
+- **Video clips**: **Upload video clip** takes MP4, MOV, WebM and most other formats, up to 500 MB
+  and 60 minutes. Clips a browser cannot play (HEVC from a phone, for example) are converted to
+  MP4 once, at upload. The clip is added to the active slide as an element: move, resize and
+  restack it like an image (it is cropped to its box the same way), and put text, shapes or
+  pictures over or under it. The first clip on a slide sets the scene to the clip's length. Per
+  clip you can set the second where it starts and turn its sound off. A clip shorter than its
+  scene holds its last frame. Wherever the slide is a still picture (canvas, PNG, PowerPoint,
+  share link) the clip shows as its poster frame with a play badge.
+- **Animation**: select an element on the canvas and choose how it **comes in** (fade, rise,
+  drop, slide, pop, or, for text, word by word), at which second of the scene it starts and how
+  long it takes; optionally the second at which it **leaves** and how. Stack two elements in the
+  same place, one leaving when the other comes in, to swap content in place. Video clips cannot
+  be animated. The canvas keeps showing every element in its final state; the motion is seen in
+  the preview and the exported file.
+- **Timeline**: in a video design, **Slides / Timeline** above the slide strip switches the
+  bottom panel to a timeline. The scenes are blocks as wide as their time on screen (click to
+  open one, drag its right edge to change its length). Under them, each element of the open
+  scene has a bar for the time it is on screen: drag the bar to move it, its ends to set when
+  the element appears and leaves, and the white handle to set how long its entrance takes; the
+  menu beside the name picks the entrance. Subtitles are shown as a row of their own. Click the
+  ruler to preview from that moment.
+- **Subtitles and automatic cuts** need speech-to-text (see below). Under a clip in **This
+  scene**, **Transcribe** turns what is said into words with their times. After that,
+  **Edit transcript** lets you fix misheard words, and **Cut at pauses** replaces the scene by
+  one scene per stretch of speech, dropping the silences between them. Turn on **Subtitles** to
+  show the words a few at a time while they are said, on every scene, with size, words at once,
+  height on screen and an optional dark plate.
+- **Music**: **Upload music** (MP3, WAV, M4A, OGG and most other sound files, up to 100 MB) puts
+  one track under the whole video, with a volume slider. It starts with the video, is mixed with
+  the sound of the clips, and fades out over the last second.
+- **Preview** plays the scenes in the browser, with clips, sound and transitions, starting from
+  the slide being edited (Space = play/pause, drag the bar to seek).
+- **Download MP4** (also in **Share**) renders the file on the server with ffmpeg: H.264 + AAC,
+  30 fps, at the canvas size (1920 × 1080 for YouTube, 1080 × 1920 for Reels and Shorts), up to
+  15 minutes. Rendering takes about as long as the video itself; the button shows the progress.
+- **Editing a raw video with the agent** (experimental): upload the raw clip (and attach any screenshots or
+  photos in the chat), then ask, for example, "edit this into a short with subtitles and a
+  title". The agent reads the transcript, cuts out pauses and bad takes, adds subtitles, a title
+  card, emphasis text on the key statements, and shows your pictures while they are talked about.
+- The agent can set the timing too ("make this a 20 second reel with fades"); it cannot upload
+  clips or render the file.
 
 ### Attachments in chat
 
@@ -190,7 +256,7 @@ the clipboard** (Ctrl+V in the message field), or drag files onto the Chat panel
 
 ### Side panels
 
-The left panel (Chat, Elements, Text, Designs) and the right panel (Properties & Layers) can be
+The left panel (Chat, Elements, Text, Video, Designs) and the right panel (Properties & Layers) can be
 closed with the × button in the panel header; the left panel is reopened from the menu, the right
 panel from the button in the top bar. Both widths are set by dragging the panel edge that faces
 the canvas (double-click to return to the default width; left/right arrows while the handle is
@@ -272,6 +338,7 @@ another origin are allowed (CORS) as long as they carry the key.
 | `GET /api/v1/designs/:id/slides/:n.png` | Download one slide as PNG (`:n.svg` for SVG) |
 | `GET /api/v1/designs/:id/download` | Download all slides as a ZIP of PNGs |
 | `GET /api/v1/designs/:id/pptx` | Download all slides as one editable PowerPoint file (`.pptx`) |
+| `GET /api/v1/designs/:id/video` | Render the design as an MP4 video (each slide a scene); waits until done, so use a long timeout |
 
 A complete example flow:
 
@@ -449,6 +516,7 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
 2. **The MCP server** (`mcp-server/index.ts`, registered in `mcp.json`, stdio transport)
    provides `get_canvas`, `add_element`, `update_element`, `delete_element`,
    `clear_canvas`, `add_slide`, `delete_slide`, `select_slide`, `set_canvas_size`, `check_slide`,
+   the video tools `set_scene`, `get_transcript`, `fix_transcript`, `cut_clip`, `set_captions`,
    and the image tools `search_images`, `import_image`, `draw_svg` (`src/lib/images.ts`): stock
    photo search, download from a public URL (private and local network addresses are refused),
    and SVG drawn by the agent, sanitized and rendered to PNG. All three save into `data/uploads/`.
@@ -489,6 +557,8 @@ is stored in the browser (localStorage) per design; what the agent remembers is 
   "slides": [
     {
       "id": "sl_x1y2z3",
+      "duration": 4,
+      "transition": "none",
       "elements": [
         { "id": "el_ab12cd", "type": "rect", "x": 0, "y": 0, "width": 1080, "height": 1440, "fill": "#1e2a44", "text": "" }
       ]
@@ -497,18 +567,21 @@ is stored in the browser (localStorage) per design; what the agent remembers is 
 }
 ```
 
-`activeSlide` is 1-based. Files in the old format (`elements` directly at the root) are automatically read
+`activeSlide` is 1-based. `duration` (seconds) and `transition` (`none`, `fade`, `slide`) are the
+slide's timing in the exported video. `music` at the root is the video's background track
+(`{ src, volume, name }`, `src` pointing to `/api/audio/...` in `data/audio/`), or `null`. Files in the old format (`elements` directly at the root) are automatically read
 as a single slide.
 
-`type` can be `rect`, `circle`, `triangle`, `text`, `line`, `arrow`, `image`, `table`, `chart`,
+`type` can be `rect`, `circle`, `triangle`, `text`, `line`, `arrow`, `image`, `video`, `table`, `chart`,
 `polygon` (other shapes through `shape`), `node` (flowchart/network/icon items), or `connector`
 (connector lines).
-Type-specific data: `src` (image), `strokeWidth` + `direction` (line/arrow), `cells` (table),
+Type-specific data: `src` (image; for a video, its poster frame), `video` + `trimStart` + `muted` (video), `animIn` + `animStart` + `animDuration` + `animOut` + `animEnd` (animation in the video), `strokeWidth` + `direction` (line/arrow), `cells` (table),
 `chartType` + `data` (chart), `kind` (node), `from` + `to` + `arrow` (connector). Each element also stores styles: `opacity`, `radius`, `fontFamily`, `bold`, `italic`, `underline`,
 `strike`, `uppercase`, `align` (older elements without these fields automatically use the default values).
 
 Images may only point to uploaded files (`/api/uploads/...`); the file type is detected from
-its contents, not from its name.
+its contents, not from its name. Video clips may only point to `/api/videos/...` (stored in
+`data/videos/`, each with a small `.json` holding its length and size).
 
 `x`,`y` is the top-left corner of the bounding box for all types. `circle` is drawn as an
 ellipse that fits the box; `text` uses the box height as the font size (divided by the number of lines)
@@ -524,12 +597,20 @@ mcp-server/index.ts     MCP server "canvas"
 src/lib/canvas.ts       canvas model, validation, operations (used by API + MCP)
 src/lib/designs.ts     designs (canvas + conversation), switch/create/delete
 src/lib/design-*.ts     design system schema + extraction from a website
+src/lib/videos.ts       video clips: upload, ffprobe check, conversion, poster, range serving
+src/lib/audio.ts        background music: upload, conversion to AAC, range serving
+src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), stored per clip
+src/lib/auto-edit.ts    cutting a clip into scenes at the speaker's pauses
+src/scripts/captions.ts subtitles as timed elements (shared by preview and export)
+src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music)
+src/scripts/animation.ts element animation as a pure function of time (shared by preview and export)
+src/lib/video-jobs.ts   video export as a background job with progress
 src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
 src/pages/api/          chat.ts, canvas.ts, designs.ts, upload.ts, uploads/[name].ts
 src/pages/index.astro   the page
 src/scripts/            browser scripts (left menu, chat, canvas + slide strip, editor, toolbar, Layers panel, download)
-data/                   canvas.json, designs.json, canvases/, uploads/ (created automatically)
+data/                   canvas.json, designs.json, canvases/, uploads/, videos/, audio/ (created automatically)
 ```
 
 ## Security
