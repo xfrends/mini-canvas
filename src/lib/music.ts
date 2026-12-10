@@ -39,6 +39,8 @@ const settingsSchema = z.object({
   mood: z.enum(MOOD_IDS).default('upbeat'),
   /** Volume (0..1) newly made music gets when the video has no music yet. */
   volume: z.number().min(0).max(1).default(0.6),
+  /** Which of the two makes the music: this computer (free) or the paid service. */
+  engine: z.enum(['local', 'api']).default('local'),
   /** The paid service. */
   provider: z.enum(['elevenlabs', 'stability']).default('elevenlabs'),
   apiKey: z.string().trim().max(400).default(''),

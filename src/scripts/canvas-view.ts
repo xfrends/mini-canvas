@@ -80,7 +80,7 @@ function fitToStage(): void {
   // Brief status in the top bar: slide position (for carousels) and zoom level.
   const total = current.slides.length;
   const zoom = `${Math.round(scale * 100)}%`;
-  info.textContent = total > 1 ? `Slide ${current.activeSlide}/${total} · ${zoom}` : zoom;
+  info.textContent = total > 1 ? `${isVideoDesign(current) ? 'Scene' : 'Slide'} ${current.activeSlide}/${total} · ${zoom}` : zoom;
 }
 
 // ---------- Slide strip ----------

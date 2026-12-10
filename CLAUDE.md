@@ -280,8 +280,9 @@ The user can download the design as a video (MP4): every slide is one scene, sho
   time with its changes of scene, and puts it on the music track. Use it when the user asks for
   music and has no sound file for it, as the LAST step, after every scene has its final length
   (make it again if the length changes later), and tell the user it is simple generated music.
-  `engine: "api"` asks the paid music service of the user's settings instead (real-sounding, but
-  it costs them money and ignores the changes of scene): only when the user asks for the paid one. When there is a voice-over, time the
+  It is made the way the user chose in Settings: on this computer, or by their paid music
+  service (real-sounding, costs them money, ignores the changes of scene; the answer says which
+  in `engine`). Pass `engine` ("local" or "api") only when the user asks for one of the two by name. When there is a voice-over, time the
   scenes and the text to what is said and make the video at least as long as it. To know what
   is said when, call `get_transcript` with `voiceOver: true`: it gives the words and phrases with
   their second OF THE VIDEO, and the second each slide starts at (a word's second minus its
@@ -289,8 +290,9 @@ The user can download the design as a video (MP4): every slide is one scene, sho
   voice-over is subtitled like a clip once it has that transcript and `set_captions` is on;
   `fix_transcript` with `voiceOver: true` corrects its words. You cannot
   make a voice-over recording yourself: when the user wants one, tell them to open the Sound tab, press
-  "Write the script from this video" under Voice-over (or paste a script you wrote in your
-  reply), and then press one of the two voice buttons there.
+  "Write the script from this video" under Voice-over, tab Generate (or paste a script you wrote
+  in your reply), and then press "Make the voice-over" there. A recording they already have goes
+  in through the tab "From uploads" (Use, or Upload a recording).
 
 
 ### Uploaded files

@@ -4,7 +4,9 @@ A local web app: a chat panel on the left, a canvas on the right. Chat is forwar
 **Claude Code CLI** (`claude`) that is already installed and signed in on this laptop, and
 the agent edits the canvas through a small MCP server in this repo. A design can be a single
 image, a carousel, a slide deck, or a short video for YouTube, Reels and Shorts with animated
-elements, clips, subtitles and music. Designs are grouped in projects, and the pictures, clips and
+elements, a camera, clips, subtitles, a voice-over read from a script and background music made
+for the video. Slides and videos each get their own editor: a slide strip for slides, a
+timeline for videos. Designs are grouped in projects, and the pictures, clips and
 music you upload sit in folders that tell the agent what to follow and what to use.
 
 ## Results
@@ -19,7 +21,7 @@ A 6-slide Instagram feed carousel (1080 × 1440):
 
 ![6-slide feed carousel made by the agent](docs/screenshots/result-feed.png)
 
-A 36-second reel for Reels / Shorts (1080 × 1920), built and exported with the Video tab:
+A 36-second reel for Reels / Shorts (1080 × 1920), built and exported in the video editor:
 [docs/videos/reel-fitur-video.mp4](docs/videos/reel-fitur-video.mp4).
 
 ## Screenshots
@@ -50,10 +52,11 @@ element can be edited in the toolbar and in the Properties + Layers panel.
 
 ![Designs panel listing saved designs](docs/screenshots/ui-designs.png)
 
-**Video.** Every slide is a scene: its length, the motion of its elements, subtitles and music
-on the left; a timeline under the canvas to set the timing by dragging bars.
+**Video editor.** Every scene with its elements as rows in the timeline under the canvas, with
+Subtitles, Voice-over and Music as the last rows; the Sound tab on the left makes or chooses
+the voice-over and the music.
 
-![Video tab with animation settings and the timeline under a Reels canvas](docs/screenshots/ui-video.png)
+![Video editor: the Sound tab, a Reels canvas and the timeline under it](docs/screenshots/ui-video.png)
 
 ## Prerequisites
 
@@ -65,6 +68,9 @@ on the left; a timeline under the canvas to set the timing by dragging bars.
   and downloads a ~570 MB model into `~/.local/share/mini-canvas/whisper/`; free, nothing leaves
   the computer, but on a laptop without a GPU it takes longer than the clip itself), or set
   `TRANSCRIBE_API_KEY` in `.env` to use an OpenAI-compatible transcription service
+- Optional, for a voice-over made on this computer: run `scripts/install-piper.sh` once
+  ([Piper](https://github.com/rhasspy/piper)); or use a paid voice service, set up in Settings.
+  Background music needs nothing installed
 
 ## Install & run
 
@@ -106,7 +112,8 @@ In the editor, the project's name in the top bar leads back to the start page. T
 menu lists only the designs of that project; when there is more than one project, each design has
 a folder button to move it to another one. Uploads are shared by all projects.
 
-The editor's layout: a **top bar**, a **left menu** with tabs (Chat, Elements, Uploads, Text, Video, Designs),
+The editor's layout: a **top bar**, a **left menu** with tabs (Chat, Elements, Uploads, Text, Video, Designs; in a video design
+Scene and Sound take the place of Video),
 the canvas in the middle, and the **Properties + Layers** panel on the right. Click the active
 tab to close its left panel and give the canvas more room.
 
@@ -125,7 +132,8 @@ the **Share link**.
   files at once: images (PNG, JPEG, GIF, WebP, max. 10 MB), video and music (see Video below).
   Uploading only stores the file; click a picture or a clip to add it to the active slide. A sound
   file has two buttons, **Music** and **Voice**, that put it on the video's music track or its
-  voice-over track (press again to take it off; the play button lets you listen first).
+  voice-over track (press again to take it off; the play button lets you listen first). The
+  Sound tab offers the same files under **From uploads**.
   - Three top folders are fixed: **References** (material for the agent to work from; files
     attached in the chat land here), **Assets** (pictures and clips to place in designs) and
     **Raw video** (clips to be edited; video only, shown for the YouTube and Reels sizes).
@@ -160,7 +168,9 @@ the **Share link**.
     connected, including plain shapes, text, and images.
 - **Text**: Heading 1 through Heading 6 and Body text, each shown in its own size.
 - **Designs**: one design = one canvas + one conversation with the agent.
-  **New design** always starts by filling in the **design system** (see below), then
+  **New design** first asks what you are making: slides or an image (Slide, IG Feed) or a
+  video (Reels / Shorts, YouTube). That sets the size and the editor: slides get the slide
+  strip, a video gets the timeline. Then comes the **design system** (see below), then
   creates a new canvas with that design system's background color. Each design is listed with a
   picture of its first slide and the day it last changed; click another design to load
   its canvas and conversation. Pointing at a design shows its buttons: the pencil renames it (the initial title is taken from the first
@@ -254,11 +264,12 @@ the **Share link**.
 
 ### Video
 
-The **Video** tab turns a design into a video: every slide is one scene.
+A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouTube** under
+**New design** and it opens in the video editor.
 
 - **This scene**: how many seconds the active slide stays on screen (4 by default) and how it
-  comes in from the previous one: **Cut**, **Fade** or **Slide** (half a second). When a design is
-  used as a video, the seconds are shown under each thumbnail in the slide strip.
+  comes in from the previous one: **Cut**, **Fade** or **Slide** (half a second). The scenes and
+  their seconds are in the timeline under the canvas.
 - **Video clips**: upload them in the **Uploads** menu, which takes MP4, MOV, WebM and most other formats, up to 500 MB
   and 60 minutes. Clips a browser cannot play (HEVC from a phone, for example) are converted to
   MP4 once, at upload. Click a clip there to add it to the active slide as an element: move, resize and
@@ -295,7 +306,9 @@ The **Video** tab turns a design into a video: every slide is one scene.
 - **Timeline zoom**: the − / + buttons at the right of the timeline, or `Ctrl` + scroll over the
   rows, zoom in on the scene; zoomed in, the rows scroll sideways under their names. Click the
   percentage to see the whole scene again.
-- **Playhead and Split**: drag in the timeline's ruler to move the red playhead; Play (or
+- **Playhead and Split**: drag in the timeline's ruler to move the red playhead; the canvas
+  shows the video at that moment (entrances, motion, camera, subtitles) until you press the
+  canvas or change something, which returns it to editing. Play (or
   `Space`) plays the video on the canvas itself from there, with the playhead following into the
   next scenes. Play again, `Space`, `Esc` or a click on the picture stops at that moment. (With
   the timeline closed, Preview opens the player in a window instead.) The scissors button, or `S`, splits at the playhead:
@@ -314,8 +327,9 @@ The **Video** tab turns a design into a video: every slide is one scene.
   the camera's picture; subtitles never move. A scene without video clips stays sharp at any
   zoom; in a scene with clips the finished picture is enlarged, so text over a clip softens
   when zoomed far in (pin it to keep it sharp).
-- **Timeline**: in a video design, **Slides / Timeline** above the slide strip switches the
-  bottom panel to a timeline. The scenes are blocks as wide as their time on screen (click to
+- **Timeline**: a video design has a timeline under the canvas in place of the slide strip
+  (the video editor has no slide strip; a slide design has no timeline). **+** at the end of
+  the scenes adds a scene, **×** on the open scene deletes it. The scenes are blocks as wide as their time on screen (click to
   open one, drag its right edge to change its length). Under them, each element of the open
   scene has a bar for the time it is on screen: drag the bar to move it, its ends to set when
   the element appears and leaves, and the white handle to set how long its entrance takes; the
@@ -331,7 +345,11 @@ The **Video** tab turns a design into a video: every slide is one scene.
 - **Subtitles for the voice-over**: under Voice-over, **Transcribe for subtitles** does the same
   for the voice-over track (recorded or made from a script), and **Edit transcript** fixes
   misheard words. With Subtitles on, its words are shown in every scene it is heard in.
-- **Settings** (in the menu of the start page, above Integrate) holds the settings of the two sound
+- **Settings** (in the menu of the start page, above Integrate) starts with **AI agents**: for
+  Claude Code, Codex and Antigravity it shows whether the CLI is installed, its version and where it
+  is, with the steps to install it and sign in (signing in stays in the CLI: Mini Canvas stores no
+  agent accounts or keys), and **Agent for new designs** sets the agent and model a new design
+  starts with (`data/agents.json`; existing designs keep theirs). Below that it holds the settings of the two sound
   generators. Settings and Integrate open in place on the start page, beside the menu
   (the address gets `#settings` / `#integrations`); `/settings` and `/integrations` still work as pages. *Voice-over generator*: the dialect, the voice on this computer and the paid API
   service (key, voice, model). These are the general settings; a project follows them until it
@@ -339,8 +357,10 @@ The **Video** tab turns a design into a video: every slide is one scene.
   the projects that have their own, with a button to put them back on the general ones.
   *Music generator*: the mood to start from, the volume of newly made music, and an optional paid
   service (ElevenLabs Music, up to 10 minutes, or Stability AI Stable Audio, up to 3:10): its API
-  key, model and extra style words. With a key stored, the Sound tab offers **With API (paid)**
-  next to **On this computer**: a description of the mood and length is sent to the service, the
+  key, model and extra style words. **Make the voice-over** and **Make the music**
+  on this page choose, for each, between *On this computer* and *With the API service*; the Sound
+  tab then has one button for each that uses that choice (a project with its own voice settings
+  chooses in its dialog). With the paid music service a description of the mood and length is sent to the service, the
   result is cut to the video's length with a fade-out, and it does not follow the scene changes. Stored in
   `data/tts.json` (key `*`) and `data/music.json`.
 - **Make music for this video** (Sound tab, under Music) composes background music on this
@@ -358,7 +378,12 @@ The **Video** tab turns a design into a video: every slide is one scene.
     timeline) and plays once. With **Turn the music down while it plays** the music drops to 30%
     under the voice and comes back after it.
   - In the timeline both tracks are drawn at the bottom, under the element rows, against the whole video.
-- **Voice-over from a script**: write the script under Voice-over and press one of two buttons.
+- **Voice-over and music, two tabs each** (Sound tab): **Generate** makes it (from a script, or
+  music composed for the video), **From uploads** lists every sound file of the Uploads (listen,
+  then **Use**) and has an upload button that stores the file in Assets and uses it right away.
+  From uploads opens first when the Uploads already hold a sound file (uploaded or made
+  earlier); otherwise Generate.
+- **Voice-over from a script** (Generate): write the script and press **Make the voice-over**.
   The result is stored in Uploads (Assets) and put on the voice-over track.
   - **Write the script from this video** asks the design's agent (Claude Code, Codex or
     Antigravity) to write it: it gets what every scene shows (texts, tables, charts, what is said
@@ -411,7 +436,7 @@ the clipboard** (Ctrl+V in the message field), or drag files onto the Chat panel
 
 ### Side panels
 
-The left panel (Chat, Elements, Uploads, Text, Video, Designs) and the right panel (Properties & Layers) can be
+The left panel (Chat, Elements, Uploads, Text, Video or Scene and Sound, Designs) and the right panel (Properties & Layers) can be
 closed with the × button in the panel header; the left panel is reopened from the menu, the right
 panel from the button in the top bar. Both widths are set by dragging the panel edge that faces
 the canvas (double-click to return to the default width; left/right arrows while the handle is
@@ -451,7 +476,7 @@ which CLIs it can use, with a **Check again** button, and does not send messages
 
 ### On a phone
 
-On screens 760 px wide or narrower the arrangement changes: the menu (Chat, Elements, Uploads, Text, Video, Designs)
+On screens 760 px wide or narrower the arrangement changes: the menu (Chat, Elements, Uploads, Text, Video or Scene and Sound, Designs)
 becomes a tab bar at the bottom of the screen, and the opened panel appears as a bottom sheet while
 the canvas shrinks to fill the remaining space above it. The Properties & Layers panel (the button
 in the top bar) uses the same place, so only one panel is open at a time. The top bar is reduced to
@@ -770,6 +795,8 @@ src/lib/videos.ts       video clips: upload, ffprobe check, conversion, poster, 
 src/lib/audio.ts        background music: upload, conversion to AAC, range serving
 src/lib/voice-script.ts the script for a voice-over, written by the agent CLI from the scenes
 src/lib/tts.ts          voice-over from a script: local engine (Piper) or a paid API, settings per project
+src/lib/music.ts        background music for a video: composed here (synth) or by a paid API
+src/lib/agent-settings.ts  the agent and model new designs start with
 src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), stored per clip
 src/lib/auto-edit.ts    cutting a clip into scenes at the speaker's pauses
 src/scripts/captions.ts subtitles as timed elements (shared by preview and export)
@@ -780,8 +807,9 @@ src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
 src/pages/api/          chat.ts, canvas.ts, designs.ts, projects.ts, upload.ts, library.ts, uploads/[name].ts
 src/pages/index.astro   the start page: projects and designs
+src/pages/settings.astro  Settings: AI agents, voice-over generator, music generator
 src/pages/project/[id].astro  the editor, for the designs of one project
-src/scripts/            browser scripts (left menu, chat, canvas + slide strip, editor, toolbar, Layers panel, download)
+src/scripts/            browser scripts (left menu, chat, canvas + slide strip, timeline, editor, toolbar, Layers panel, download)
 data/                   canvas.json, designs.json, canvases/, uploads/, videos/, audio/ (created automatically)
 ```
 

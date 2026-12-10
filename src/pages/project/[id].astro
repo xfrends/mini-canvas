@@ -31,6 +31,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{project.name} · Mini Canvas</title>
   </head>
   <body>
@@ -514,7 +515,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
 
 
 
-            <button id="scene-open" type="button" class="btn sound-choose">Length and transition of this scene</button>
+            <button id="scene-open" type="button" class="btn sound-open">Length and transition of this scene</button>
             <p class="muted video-intro video-only">Click a scene, the Camera row, Subtitles or a sound in the timeline: its settings open in Properties, on the right.</p>
 
             <h3>Whole video</h3>
@@ -533,50 +534,93 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           </section>
 
           <!-- Sound of the video: voice-over and music (video.ts, tts.ts). Only offered for a video design. -->
-          <section class="pane" data-pane="sound" aria-label="Sound" hidden>
-            <!-- Two sound tracks over the whole video, each with its own file and volume. -->
-            <h3>Voice-over</h3>
-            <p id="voice-none" class="muted video-intro">No voice-over yet. Upload the recording in Uploads, then press Voice on it.</p>
-            <button id="voice-open" type="button" class="btn sound-choose" hidden>Voice-over settings</button>
+          <section class="pane sound-pane" data-pane="sound" aria-label="Sound" hidden>
+            <!-- Two sound tracks over the whole video, each in its own section (as Properties and Layers). -->
+            <section class="sound-section" aria-label="Voice-over">
+              <header class="layers-head">
+                <button type="button" class="tool small fold" data-sound-fold="voice" aria-expanded="true" title="Minimize Voice-over" aria-label="Minimize Voice-over">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <strong>Voice-over</strong>
+              </header>
+              <div class="sound-body">
+                <p id="voice-none" class="muted video-intro">No voice-over yet. Make one from a script, or choose a recording.</p>
+                <button id="voice-open" type="button" class="btn sound-open" hidden>Voice-over settings</button>
 
-            <!-- Voice-over from a written script (tts.ts); the engines are set up per project. -->
-            <div class="tts">
-              <label class="prop">
-                <span>Or write the script and let a voice read it</span>
-                <textarea id="tts-text" rows="4" maxlength="4000" placeholder="What the voice should say…"></textarea>
-              </label>
-              <button id="tts-write" type="button" class="btn tts-write" title="An AI agent reads what every scene shows and how long it lasts, and writes the words to speak. You can edit them afterwards.">Write the script from this video</button>
-              <div class="tts-actions">
-                <button id="tts-local" type="button" class="btn" disabled>On this computer</button>
-                <button id="tts-api" type="button" class="btn" disabled>With API (paid)</button>
+                <!-- Two ways to get a voice-over: made from a script (tts.ts) or a sound file of the Uploads (uploads.ts). -->
+                <div class="sound-tabs" role="tablist" aria-label="Where the voice-over comes from" data-track="voice">
+                  <button id="voice-tab-make" type="button" role="tab" aria-selected="true" aria-controls="voice-make">Generate</button>
+                  <button id="voice-tab-pick" type="button" role="tab" aria-selected="false" aria-controls="voice-pick" tabindex="-1">From uploads</button>
+                </div>
+
+                <div id="voice-make" class="tts" role="tabpanel" aria-labelledby="voice-tab-make">
+                  <label class="prop">
+                    <span>Write the script and let a voice read it</span>
+                    <textarea id="tts-text" rows="4" maxlength="4000" placeholder="What the voice should say…"></textarea>
+                  </label>
+                  <button id="tts-write" type="button" class="btn tts-write" title="An AI agent reads what every scene shows and how long it lasts, and writes the words to speak. You can edit them afterwards.">Write the script from this video</button>
+                  <button id="tts-make" type="button" class="btn" disabled>Make the voice-over</button>
+                  <p id="tts-note" class="muted tts-note" role="status"></p>
+                  <button id="tts-setup" type="button" class="btn-link">Voice settings for this project</button>
+                  <a class="btn-link" href="/#settings" target="_blank" rel="noopener">General settings for voice and music</a>
+                </div>
+
+                <div id="voice-pick" class="tts" role="tabpanel" aria-labelledby="voice-tab-pick" hidden>
+                  <p id="voice-pick-none" class="muted tts-note">No sound files in Uploads yet. Upload a recording to use it as the voice-over.</p>
+                  <div id="voice-pick-list" class="music-list sound-pick-list"></div>
+                  <label class="upload voice-upload" title="A recording of the voice (MP3, WAV, M4A, OGG, up to 100 MB). It is kept in Uploads and used as the voice-over right away.">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"></path></svg>
+                    <span id="voice-upload-label">Upload a recording</span>
+                    <input id="voice-upload" type="file" accept="audio/*,.m4a,.ogg" />
+                  </label>
+                  <p id="voice-pick-error" class="tts-error" role="alert" hidden></p>
+                </div>
               </div>
-              <p id="tts-note" class="muted tts-note" role="status"></p>
-              <button id="tts-setup" type="button" class="btn-link">Voice settings for this project</button>
-              <a class="btn-link" href="/settings" target="_blank" rel="noopener">General settings for voice and music</a>
-            </div>
+            </section>
+            <section class="sound-section" aria-label="Music">
+              <header class="layers-head">
+                <button type="button" class="tool small fold" data-sound-fold="music" aria-expanded="true" title="Minimize Music" aria-label="Minimize Music">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <strong>Music</strong>
+              </header>
+              <div class="sound-body">
+                <p id="music-none" class="muted video-intro">No music yet. Make some for this video, or choose a sound file.</p>
+                <button id="music-open" type="button" class="btn sound-open" hidden>Music settings</button>
 
-            <h3>Music</h3>
-            <p id="music-none" class="muted video-intro">No music yet. Make some below, or upload a sound file in Uploads and press Music on it.</p>
-            <button id="music-open" type="button" class="btn sound-choose" hidden>Music settings</button>
+                <!-- As for the voice-over: made for this video (music.ts) or a sound file of the Uploads (uploads.ts). -->
+                <div class="sound-tabs" role="tablist" aria-label="Where the music comes from" data-track="music">
+                  <button id="music-tab-make" type="button" role="tab" aria-selected="true" aria-controls="music-make-panel">Generate</button>
+                  <button id="music-tab-pick" type="button" role="tab" aria-selected="false" aria-controls="music-pick" tabindex="-1">From uploads</button>
+                </div>
 
-            <!-- Music composed on this computer for this video (music.ts). -->
-            <div class="tts music-make">
-              <label class="prop">
-                <span>Or let Mini Canvas make it, as long as the video</span>
-                <select id="music-mood">
-                  <option value="calm">Calm: soft and slow</option>
-                  <option value="upbeat" selected>Upbeat: a beat that moves</option>
-                  <option value="corporate">Corporate: light and steady</option>
-                  <option value="cinematic">Cinematic: slow and deep</option>
-                </select>
-              </label>
-              <div class="tts-actions">
-                <button id="music-make" type="button" class="btn" title="Composed on this computer from simple synthesized instruments, in time with the scenes: free, and nothing is sent anywhere">On this computer</button>
-                <button id="music-api" type="button" class="btn" disabled>With API (paid)</button>
+                <div id="music-make-panel" class="tts music-make" role="tabpanel" aria-labelledby="music-tab-make">
+                  <label class="prop">
+                    <span>Let Mini Canvas make it, as long as the video</span>
+                    <select id="music-mood">
+                      <option value="calm">Calm: soft and slow</option>
+                      <option value="upbeat" selected>Upbeat: a beat that moves</option>
+                      <option value="corporate">Corporate: light and steady</option>
+                      <option value="cinematic">Cinematic: slow and deep</option>
+                    </select>
+                  </label>
+                  <button id="music-make" type="button" class="btn">Make music for this video</button>
+                  <p id="music-note" class="muted tts-note" role="status"></p>
+                  <a class="btn-link" href="/#settings" target="_blank" rel="noopener">Music settings: on this computer or a paid service</a>
+                </div>
+
+                <div id="music-pick" class="tts" role="tabpanel" aria-labelledby="music-tab-pick" hidden>
+                  <p id="music-pick-none" class="muted tts-note">No sound files in Uploads yet. Upload one to use it as the music.</p>
+                  <div id="music-pick-list" class="music-list sound-pick-list"></div>
+                  <label class="upload voice-upload" title="A music file (MP3, WAV, M4A, OGG, up to 100 MB). It is kept in Uploads and used as the music right away.">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"></path></svg>
+                    <span id="music-upload-label">Upload music</span>
+                    <input id="music-upload" type="file" accept="audio/*,.m4a,.ogg" />
+                  </label>
+                  <p id="music-pick-error" class="tts-error" role="alert" hidden></p>
+                </div>
               </div>
-              <p id="music-note" class="muted tts-note" role="status"></p>
-            </div>
-            <button type="button" class="btn sound-choose">Choose sound in Uploads</button>
+            </section>
           </section>
 
           <section class="pane" data-pane="designs" aria-label="Designs" hidden>
@@ -779,17 +823,12 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                 </div>
               </div>
 
-              <!-- Bottom panel: the slide strip or the timeline. Its height can be dragged (resize.ts). -->
+              <!-- Bottom panel: the slide strip (slide editor) or the timeline (video editor). Its height can be dragged (resize.ts). -->
               <div id="bottom-panel" class="bottom-panel" data-view="slides">
                 <div class="resizer horizontal" data-resize="bottom" role="separator" aria-orientation="horizontal" aria-label="Drag to adjust the height of the slides or timeline" title="Drag to resize · double-click to reset" tabindex="0"></div>
-                <!-- Slides / Timeline switch, offered when the design is used as a video. -->
-                <div id="strip-switch" class="strip-switch" role="group" aria-label="Bottom panel" hidden>
-                  <button type="button" data-view="slides" aria-pressed="true">Slides</button>
-                  <button type="button" data-view="timeline" aria-pressed="false">Timeline</button>
-                </div>
                 <!-- Slide strip: 1 slide = a single image, more than 1 = a carousel. Filled by canvas-view.ts. -->
                 <nav id="slides" class="slides" aria-label="Slide list"></nav>
-                <!-- Timeline: the same slides as scenes over time, with the active scene's elements. Shown instead of the strip (timeline.ts). -->
+                <!-- Timeline: the scenes of a video over time, with the active scene's elements. A video design has this instead of the strip (timeline.ts). -->
                 <section id="timeline" class="timeline" aria-label="Timeline" hidden>
                   <div class="tl-head">
                     <button id="tl-play" type="button" class="btn icon" title="Play from the playhead (Space)" aria-label="Play from the playhead">
@@ -1103,14 +1142,22 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         </label>
         <p id="tts-dialect-note" class="muted tts-dialect-note"></p>
 
-        <fieldset class="tts-engine">
+        <label class="prop">
+          <span>Make the voice-over</span>
+          <select id="tts-engine">
+            <option value="local">On this computer (free)</option>
+            <option value="api">With the API service (paid)</option>
+          </select>
+        </label>
+
+        <fieldset class="tts-engine" data-engine="local">
           <legend>On this computer (free)</legend>
           <p id="tts-local-state" class="tts-state"></p>
           <p class="muted">Needs at least: <span id="tts-requirements"></span>.<br />This computer: <span id="tts-device"></span>.</p>
           <label class="prop"><span>Voice</span><select id="tts-local-voice"></select></label>
         </fieldset>
 
-        <fieldset class="tts-engine">
+        <fieldset class="tts-engine" data-engine="api">
           <legend>API (paid)</legend>
           <p id="tts-api-state" class="tts-state"></p>
           <p class="muted">The script is sent to this service and billed to your account there.</p>
@@ -1183,6 +1230,28 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <div class="dialog-actions">
           <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
           <button id="convert-submit" type="submit" value="ok" class="btn primary">Convert</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- New design, first question: slides or a video. The answer sets the size, and with it the editor. -->
+    <dialog id="kind-dialog" class="dialog">
+      <form method="dialog">
+        <h2>New design</h2>
+        <p class="muted">What are you making? A video opens in the video editor, with a timeline instead of slides.</p>
+        <fieldset class="choices">
+          <legend>Slides or image</legend>
+          <label class="choice"><input type="radio" name="kind" value="thumbnail" checked /><span>Slide <small class="muted">Landscape, 1200 × 675: a slide, thumbnail or carousel</small></span></label>
+          <label class="choice"><input type="radio" name="kind" value="ig-feed" /><span>IG Feed <small class="muted">Portrait, 1080 × 1440: a post or carousel</small></span></label>
+        </fieldset>
+        <fieldset class="choices">
+          <legend>Video</legend>
+          <label class="choice"><input type="radio" name="kind" value="ig-reels" /><span>Reels / Shorts <small class="muted">Vertical video, 1080 × 1920</small></span></label>
+          <label class="choice"><input type="radio" name="kind" value="youtube" /><span>YouTube <small class="muted">Landscape video, 1920 × 1080</small></span></label>
+        </fieldset>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button type="submit" value="ok" class="btn primary">Next</button>
         </div>
       </form>
     </dialog>

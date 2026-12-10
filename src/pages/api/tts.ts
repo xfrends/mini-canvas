@@ -2,17 +2,19 @@
  * Text to speech for the voice-over (lib/tts.ts). Everything here is about the project of the
  * active design: the settings belong to the project, not to one design.
  *
- * GET  /api/tts -> { project, maxChars, local, api, dialect, own }
+ * GET  /api/tts -> { project, maxChars, engine, local, api, dialect, own }
+ *   `engine`: "local" or "api", the one the settings say makes the voice-over.
  *   `own`: the project has saved voice settings of its own; otherwise it follows the general
  *   settings (the Settings page). GET /api/tts?scope=general reads the general settings.
  *   local: { available, reason, blocked, voices, voice, requirements, device }
  *   api:   { ready, reason, provider, hasKey, keyHint, apiUrl, model, voice, defaults }
  * POST /api/tts -> actions:
- *   { action: "speak", engine: "local" | "api", text }  make the voice-over; the sound file goes
+ *   { action: "speak", text, engine? }  make the voice-over with the engine of the settings
+ *       (`engine` "local" | "api" overrides it); the sound file goes
  *       into the Assets folder of the uploads -> { src, duration, name, folder }
  *   { action: "script", hint? }  write the script from what the video shows, with the design's
  *       agent CLI (lib/voice-script.ts) -> { script, agent }
- *   { action: "settings", localVoice?, provider?, apiKey?, apiUrl?, model?, voice?, dialect? }
+ *   { action: "settings", engine?, localVoice?, provider?, apiKey?, apiUrl?, model?, voice?, dialect? }
  *       change the project's settings (apiKey left out = keep it, "" = forget it) -> as GET.
  *       With `scope: "general"` the general settings are changed instead.
  *   { action: "forget", projectId }  drop that project's own settings: it follows the general ones
@@ -32,7 +34,7 @@ import { writeVoiceScript } from '../../lib/voice-script.ts';
 export const prerender = false;
 
 const bodySchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('speak'), engine: z.enum(['local', 'api']), text: z.string().max(MAX_TTS_CHARS * 2) }),
+  z.object({ action: z.literal('speak'), engine: z.enum(['local', 'api']).optional(), text: z.string().max(MAX_TTS_CHARS * 2) }),
   z.object({ action: z.literal('script'), hint: z.string().max(300).default('') }),
   settingsChangeSchema.extend({ action: z.literal('settings'), scope: z.enum(['project', 'general']).default('project') }),
   z.object({ action: z.literal('forget'), projectId: z.string().regex(PROJECT_ID_RE) }),
@@ -44,6 +46,7 @@ async function status(general = false) {
   return {
     project: { id: project.id, name: project.name },
     own: own.includes(project.id),
+    engine: settings.engine,
     maxChars: MAX_TTS_CHARS,
     local: { ...local, voice: local.voices.includes(settings.localVoice) ? settings.localVoice : (local.voices[0] ?? '') },
     api: apiStatus(settings),
@@ -88,7 +91,7 @@ export const POST: APIRoute = async ({ request }) => {
     if (busy) return json({ error: 'Another voice-over is still being made. Wait for it to finish.' }, 409);
     busy = true;
     try {
-      const audio = await speak(project.id, body.engine, body.text);
+      const audio = await speak(project.id, body.engine ?? (await readSettings(project.id)).engine, body.text);
       const folder = await placeUpload(audio.src, 'asset');
       return json({ ...audio, folder }, 201);
     } finally {

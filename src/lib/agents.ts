@@ -391,8 +391,8 @@ export const AGENTS: Record<AgentId, AgentDef> = { claude, codex, antigravity };
 
 // ---------- Availability detection ----------
 
-/** True if `bin` is an executable file (directly, or found on PATH). */
-async function isInstalled(bin: string): Promise<boolean> {
+/** The executable file `bin` stands for (itself, or the first one found on PATH), or null. */
+async function findBin(bin: string): Promise<string | null> {
   const candidates = bin.includes(path.sep)
     ? [bin]
     : (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, bin));
@@ -401,12 +401,33 @@ async function isInstalled(bin: string): Promise<boolean> {
       // Must be a file (folders also pass the X_OK test) and executable.
       if (!(await stat(candidate)).isFile()) continue;
       await access(candidate, constants.X_OK);
-      return true;
+      return candidate;
     } catch {
       /* try the next candidate */
     }
   }
-  return false;
+  return null;
+}
+
+const isInstalled = async (bin: string) => (await findBin(bin)) !== null;
+
+/** Version numbers are cached: asking means running the CLI. */
+const versionCache = new Map<string, { at: number; version: string }>();
+
+/**
+ * Where an agent's CLI is on this computer and which version it is, for the Settings page.
+ * `path` is null when it is not installed; `version` is '' when the CLI does not say.
+ */
+export async function agentInstall(id: AgentId): Promise<{ path: string | null; version: string; envVar: string }> {
+  const envVar = { claude: 'CLAUDE_BIN', codex: 'CODEX_BIN', antigravity: 'AGY_BIN' }[id];
+  const found = await findBin(AGENTS[id].bin);
+  if (!found) return { path: null, version: '', envVar };
+  const cached = versionCache.get(found);
+  if (cached && Date.now() - cached.at < MODELS_TTL_MS) return { path: found, version: cached.version, envVar };
+  // "2.1.3 (Claude Code)", "codex-cli 0.16.0", "1.5.27": keep the number.
+  const version = (await run(found, ['--version'])).split('\n')[0]?.match(/\d+(\.\d+)+[\w.-]*/)?.[0] ?? '';
+  if (version) versionCache.set(found, { at: Date.now(), version });
+  return { path: found, version, envVar };
 }
 
 export const isAgentAvailable = (id: AgentId) => isInstalled(AGENTS[id].bin);

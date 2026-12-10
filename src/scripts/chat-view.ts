@@ -353,11 +353,23 @@ async function switchDesign(id: string): Promise<void> {
  * New design = new canvas + new conversation. The design system must be filled in first;
  * if the dialog is canceled, no design is created.
  */
+/** Slides or a video, and its size: asked first, because it decides which editor the design opens in. */
+function askKind(): Promise<string | null> {
+  const dialog = document.querySelector<HTMLDialogElement>('#kind-dialog')!;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? (dialog.querySelector<HTMLInputElement>('[name=kind]:checked')?.value ?? null) : null), { once: true });
+  });
+}
+
 async function newDesign(): Promise<void> {
   if (abort) return;
+  const preset = await askKind();
+  if (!preset) return;
   const designSystem = await askDesignSystem({ title: 'New design: design system', submit: 'Create design' });
   if (!designSystem) return;
-  if (await postDesign({ action: 'new', designSystem })) {
+  if (await postDesign({ action: 'new', designSystem, preset })) {
     showTab('chat');
     input.focus();
   }

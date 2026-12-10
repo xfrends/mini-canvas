@@ -477,18 +477,19 @@ server.registerTool(
       engine: z
         .enum(['local', 'api'])
         .optional()
-        .describe('"local" (default): composed on this computer, free. "api": the paid music service of the user\'s settings; it sounds like real music but costs the user money and does not follow the changes of scene, so use it ONLY when the user asks for the paid service'),
+        .describe('Leave it out to use what the user chose in Settings. "local": composed on this computer, free, in time with the scenes. "api": the paid music service of the user\'s settings (real-sounding, costs the user money, does not follow the changes of scene). Give it only when the user asks for one of the two by name'),
       volume: z.number().min(0).max(1).optional().describe("Default: the volume of the music now, or the one in the user's settings"),
     },
   },
   handle(async ({ mood, volume, engine }: { mood?: (typeof MOOD_IDS)[number]; volume?: number; engine?: 'local' | 'api' }) => {
     const c = await readCanvas();
     const settings = await readMusicSettings();
-    const made = engine === 'api' ? { ...(await generateMusicApi(c, mood ?? settings.mood)), bpm: undefined } : await generateMusic(c, mood ?? settings.mood);
+    const using = engine ?? settings.engine;
+    const made = using === 'api' ? { ...(await generateMusicApi(c, mood ?? settings.mood)), bpm: undefined } : await generateMusic(c, mood ?? settings.mood);
     await placeUpload(made.src, 'asset');
     const music = { src: made.src, name: made.name, duration: made.duration, volume: volume ?? c.music?.volume ?? settings.volume };
     await setMusic(music);
-    return { music, mood: mood ?? settings.mood, engine: engine ?? 'local', ...(made.bpm ? { beatsPerMinute: made.bpm } : {}) };
+    return { music, mood: mood ?? settings.mood, engine: using, ...(made.bpm ? { beatsPerMinute: made.bpm } : {}) };
   }),
 );
 

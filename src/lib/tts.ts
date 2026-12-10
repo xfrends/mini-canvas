@@ -107,6 +107,8 @@ export type Provider = keyof typeof PROVIDERS;
 
 const text = (max: number) => z.string().trim().max(max).default('');
 const settingsSchema = z.object({
+  /** Which of the two makes the voice-over: this computer (free) or the paid service. */
+  engine: z.enum(['local', 'api']).default('local'),
   /** Piper voice for the local engine ('' = the first one installed). */
   localVoice: text(80),
   provider: z.enum(['openai', 'elevenlabs', 'google']).default('openai'),
@@ -169,6 +171,7 @@ export function forgetSettings(projectId: string): Promise<void> {
 }
 
 export const settingsChangeSchema = z.object({
+  engine: z.enum(['local', 'api']).optional(),
   localVoice: z.string().max(80).optional(),
   provider: z.enum(['openai', 'elevenlabs', 'google']).optional(),
   /** Left out = keep the stored key; '' = forget it. */

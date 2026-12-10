@@ -153,12 +153,17 @@ async function loadSpeech(): Promise<void> {
   const state = getRenderedCanvas()?.state;
   const clips = state?.slides[state.activeSlide - 1]?.elements.filter(isClip) ?? [];
   const videos = [...new Set([...clips.map((c) => c.video), ...(state?.voice ? [state.voice.src] : [])])];
+  let finished = false;
   await Promise.all(
     videos.map(async (video) => {
+      const before = speech.get(video)?.status;
       const status = await fetchSpeech(video);
       if (status) speech.set(video, status);
+      if (status?.status === 'done' && before !== undefined && before !== 'done') finished = true;
     }),
   );
+  // A transcription that just finished: the timeline reads the words now.
+  if (finished) document.dispatchEvent(new CustomEvent('mini-canvas:transcript-changed'));
   const now = getRenderedCanvas()?.state;
   if (now) syncPanel(now);
   if (videos.some((video) => speech.get(video)?.status === 'running')) speechTimer = window.setTimeout(() => void loadSpeech(), 2000);
@@ -871,11 +876,20 @@ const editorStage = $('#stage');
 const editorCanvas = document.querySelector<SVGSVGElement>('#canvas')!;
 const timelinePanel = $('#timeline');
 
-export const isPlaying = () => preview !== null && inline;
+/**
+ * True while the canvas shows the moment at the playhead, paused: the playhead was moved by hand
+ * (`scrubTo`). The picture is only looked at; a press on the canvas ends it and edits as usual.
+ */
+let scrubbing = false;
+/** The newest moment asked for while the player was still being set up. */
+let scrubWanted = 0;
+let scrubOpening = false;
+
+export const isPlaying = () => preview !== null && inline && !scrubbing;
 
 /** Tell the timeline where the video is (or that it stopped there). */
 function reportPlayback(playing: boolean): void {
-  if (!preview || !inline) return;
+  if (!preview || !inline || scrubbing) return;
   const seconds = Math.min(position(), preview.total - 0.001);
   const scene = sceneAt(seconds);
   document.dispatchEvent(new CustomEvent('mini-canvas:playback', { detail: { playing, scene: scene + 1, second: Math.max(0, seconds - preview.starts[scene]!) } }));
@@ -1055,8 +1069,16 @@ function seekPreview(seconds: number): void {
 }
 
 /** Open the preview; it starts at `at` seconds into the video (default: the scene being edited). */
-export async function openPreview(at?: number): Promise<void> {
+export async function openPreview(at?: number, paused = false): Promise<void> {
   const state = getRenderedCanvas()?.state;
+  if (preview && scrubbing && !paused) {
+    // The canvas already shows the moment at the playhead: play on from there.
+    scrubbing = false;
+    stage.classList.remove('vp-scrub');
+    if (at !== undefined) seekPreview(at);
+    playPreview();
+    return;
+  }
   if (!state || preview) return;
   // Subtitles need the transcripts of every clip in the design.
   const words = new Map<string, Word[]>();
@@ -1103,7 +1125,33 @@ export async function openPreview(at?: number): Promise<void> {
   }
   // Start from the scene being edited.
   seekPreview(at ?? starts[state.activeSlide - 1] ?? 0);
-  playPreview();
+  scrubbing = paused && inline;
+  stage.classList.toggle('vp-scrub', scrubbing);
+  if (!paused) playPreview();
+}
+
+/**
+ * The playhead was moved by hand to `seconds` of the video: show that moment on the canvas,
+ * paused, as the video looks there. It stays until the canvas is pressed or the design changes.
+ */
+export async function scrubTo(seconds: number): Promise<void> {
+  if (timelinePanel.hidden || (preview && !scrubbing)) return; // playing: the playhead follows the video
+  scrubWanted = seconds;
+  if (!preview) {
+    if (scrubOpening) return; // the newest moment is shown when the player is ready
+    scrubOpening = true;
+    await openPreview(seconds, true);
+    scrubOpening = false;
+  }
+  if (!preview || !scrubbing) return;
+  const at = Math.max(0, Math.min(scrubWanted, preview.total - 0.001));
+  if (preview.current && sceneAt(at) === preview.current.index) {
+    // Same scene: only the moment changes.
+    preview.position = at;
+    const into = at - preview.starts[preview.current.index]!;
+    for (const { video, start } of preview.current.videos) video.currentTime = start + into;
+    animate(preview.current, at);
+  } else seekPreview(at);
 }
 
 export function closePreview(): void {
@@ -1112,7 +1160,8 @@ export function closePreview(): void {
   if (inline) {
     reportPlayback(false);
     inline = false;
-    stage.classList.remove('vp-inline');
+    scrubbing = false;
+    stage.classList.remove('vp-inline', 'vp-scrub');
     stage.removeAttribute('style');
     stage.removeAttribute('title');
     dialog.prepend(stage);
@@ -1222,9 +1271,6 @@ export function initVideo(): void {
   });
   voiceDuck.addEventListener('change', () => saveVoice({ duck: voiceDuck.checked }));
   voiceRemove.addEventListener('click', () => void removeSound('voice'));
-  for (const button of document.querySelectorAll('.sound-choose')) {
-    button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('mini-canvas:show-tab', { detail: 'uploads' })));
-  }
 
   capOn.addEventListener('change', () => saveCaptions(capOn.checked));
   for (const input of [capSize, capWords, capPosition, capPlate, capHighlight, capHighlightColor]) input.addEventListener('change', () => saveCaptions());
@@ -1280,6 +1326,12 @@ export function initVideo(): void {
   });
   document.addEventListener('keydown', (event) => {
     if (inline && event.key === 'Escape') closePreview();
+  });
+  // Looking at the moment at the playhead: pressing the canvas goes back to editing (the press
+  // itself still selects what is under it), and so does any change to the design.
+  editorStage.addEventListener('pointerdown', () => scrubbing && closePreview(), true);
+  onCanvasChange((state) => {
+    if (scrubbing && preview && state !== preview.state) closePreview();
   });
   dialog.addEventListener('close', closePreview); // Esc
   dialog.addEventListener('keydown', (event) => {

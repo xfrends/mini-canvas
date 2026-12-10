@@ -12,6 +12,7 @@ type Provider = 'openai' | 'elevenlabs' | 'google';
 interface Status {
   project: { id: string; name: string };
   own: boolean;
+  engine: 'local' | 'api';
   maxChars: number;
   local: { available: boolean; reason: string; blocked: '' | 'device' | 'install'; voices: string[]; voice: string; requirements: string; device: string };
   dialect: string;
@@ -33,8 +34,14 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 
 const script = $<HTMLTextAreaElement>('#tts-text');
 const writeButton = $<HTMLButtonElement>('#tts-write');
-const localButton = $<HTMLButtonElement>('#tts-local');
-const apiButton = $<HTMLButtonElement>('#tts-api');
+const makeButton = $<HTMLButtonElement>('#tts-make');
+const engineSelect = $<HTMLSelectElement>('#tts-engine');
+
+/** Only the settings of the chosen way of making it are in the dialog. */
+function showEngine(): void {
+  for (const part of document.querySelectorAll<HTMLElement>('.tts-engine[data-engine]')) part.hidden = part.dataset.engine !== engineSelect.value;
+}
+engineSelect.addEventListener('change', showEngine);
 const note = $('#tts-note');
 const setup = $<HTMLButtonElement>('#tts-setup');
 
@@ -89,23 +96,30 @@ function render(): void {
   const empty = script.value.trim() === '';
   const local = status?.local;
   const api = status?.api;
-  localButton.disabled = !local?.available || working !== null || empty;
-  apiButton.disabled = !api?.ready || working !== null || empty;
+  // One button: the settings say whether this computer or the paid service makes the voice.
+  const engine = status?.engine ?? 'local';
+  const ready = engine === 'api' ? !!api?.ready : !!local?.available;
+  makeButton.disabled = !ready || working !== null || empty;
   writeButton.disabled = working !== null;
   writeButton.textContent = working === 'script' ? 'Writing the script…' : 'Write the script from this video';
   script.readOnly = working === 'script';
-  localButton.textContent = working === 'local' ? 'Making the voice…' : 'On this computer';
-  apiButton.textContent = working === 'api' ? 'Making the voice…' : 'With API (paid)';
-  localButton.title = local?.available ? `Free, made on this computer with the voice ${voiceName(local.voice)}` : (local?.reason ?? '');
-  apiButton.title = api?.ready ? `Sent to ${api.providerLabel} and billed to your account there` : (api?.reason ?? '');
+  makeButton.textContent = working === 'local' || working === 'api' ? 'Making the voice…' : 'Make the voice-over';
+  const how =
+    engine === 'api'
+      ? api?.ready
+        ? `With ${api.providerLabel} (paid): the script is sent there and billed to your account.`
+        : `With the API service (paid), but it is off: ${api?.reason ?? ''}`
+      : local?.available
+        ? `On this computer (free), with the voice ${voiceName(local.voice)}.`
+        : `On this computer, but it is off: ${local?.reason ?? ''}`;
+  makeButton.title = how;
 
   const lines: string[] = [];
   if (failure) lines.push(failure);
   else if (status) {
     if (info) lines.push(info);
-    if (!local!.available) lines.push(`On this computer: off. ${local!.reason}`);
-    if (!api!.ready) lines.push(`API: off. ${api!.reason} Add it in the voice settings below.`);
-    if (lines.length === 0 && !empty) lines.push(`${script.value.trim().length} of ${status.maxChars} characters.`);
+    lines.push(ready ? how : `${how} Change it in the voice settings below.`);
+    if (ready && !empty) lines.push(`${script.value.trim().length} of ${status.maxChars} characters.`);
   }
   note.replaceChildren(
     ...lines.map((line) => {
@@ -114,7 +128,7 @@ function render(): void {
       return row;
     }),
   );
-  note.classList.toggle('failed', failure !== '');
+  note.classList.toggle('failed', failure !== '' || (!!status && !ready));
 }
 
 async function load(): Promise<void> {
@@ -123,12 +137,13 @@ async function load(): Promise<void> {
   render();
 }
 
-async function speak(engine: 'local' | 'api'): Promise<void> {
+async function speak(): Promise<void> {
   if (working) return;
+  const engine = status?.engine ?? 'local';
   working = engine;
   failure = '';
   render();
-  const { ok, data } = await call({ action: 'speak', engine, text: script.value });
+  const { ok, data } = await call({ action: 'speak', text: script.value });
   working = null;
   if (!ok) {
     failure = typeof data.error === 'string' ? data.error : 'The voice-over could not be made.';
@@ -210,6 +225,8 @@ function openSettings(): void {
   apiState.textContent = api.ready ? `Ready: ${api.providerLabel}, key ${api.keyHint}.` : `Off: ${api.reason}`;
   apiState.classList.toggle('off', !api.ready);
   provider.value = api.provider;
+  engineSelect.value = status.engine;
+  showEngine();
   dialect.value = status.dialect;
   key.value = '';
   key.placeholder = api.hasKey ? `Stored (${api.keyHint}). Type a new one to replace it.` : 'Paste the key of your account';
@@ -223,6 +240,7 @@ async function saveSettings(extra: Record<string, unknown> = {}): Promise<void> 
   save.disabled = true;
   const body: Record<string, unknown> = {
     action: 'settings',
+    engine: engineSelect.value,
     provider: provider.value,
     voice: voice.value.trim(),
     dialect: dialect.value.trim(),
@@ -261,8 +279,7 @@ export function initTts(): void {
     info = '';
     render();
   });
-  localButton.addEventListener('click', () => void speak('local'));
-  apiButton.addEventListener('click', () => void speak('api'));
+  makeButton.addEventListener('click', () => void speak());
   setup.addEventListener('click', openSettings);
   provider.addEventListener('change', fillProvider);
   save.addEventListener('click', () => void saveSettings());

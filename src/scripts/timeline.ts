@@ -1,5 +1,5 @@
 /**
- * Timeline: the bottom panel of a video design, as an alternative to the slide strip.
+ * Timeline: the bottom panel of a video design, in place of the slide strip of a slide design.
  *
  * - Scenes: every slide as a block as wide as its time on screen. Click to open the scene, drag
  *   its right edge to change how long it lasts.
@@ -22,14 +22,13 @@ import { scenePhrases, type Word } from './captions.ts';
 import { getRenderedCanvas, holdUpdates, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
 import { getSelectedId, onSelectionChange, selectElement } from './editor.ts';
 import { layerName } from './layers.ts';
-import { closePreview, fetchSpeech, isPlaying, openPreview } from './video.ts';
+import { closePreview, fetchSpeech, isPlaying, openPreview, scrubTo } from './video.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
 const strip = $('#slides');
 const panel = $('#timeline');
 const bottom = $('#bottom-panel');
-const switcher = $('#strip-switch');
 const scenesRow = $('#tl-scenes');
 const tracks = $('#tl-tracks');
 const info = $('#tl-info');
@@ -37,7 +36,6 @@ const playButton = $<HTMLButtonElement>('#tl-play');
 const splitButton = $<HTMLButtonElement>('#tl-split');
 const timeLabel = $('#tl-time');
 
-const VIEW_KEY = 'mini-canvas:bottom-panel';
 /** Times snap to this many seconds while dragging. */
 const SNAP = 0.05;
 const MIN_SCENE = 0.5;
@@ -55,7 +53,6 @@ const ENTRANCES: [AnimIn, string][] = [
   ['words', 'Word by word'],
 ];
 
-let view: 'slides' | 'timeline' = localStorage.getItem(VIEW_KEY) === 'timeline' ? 'timeline' : 'slides';
 /** True while a bar or edge is being dragged: the panel is not rebuilt under the pointer. */
 let dragging = false;
 /** Transcripts of clips, for the subtitle row (fetched once per clip). */
@@ -170,7 +167,34 @@ function sceneBlock(state: CanvasState, slide: Slide, index: number, total: numb
     );
   });
   edge.addEventListener('click', (event) => event.stopPropagation());
+
+  // The scene being edited can be deleted here (there is no slide strip in the video editor).
+  if (number === state.activeSlide && state.slides.length > 1) {
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'tl-scene-delete';
+    del.textContent = '×';
+    del.title = `Delete scene ${number}`;
+    del.setAttribute('aria-label', del.title);
+    del.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (window.confirm(`Delete scene ${number} and everything in it?`)) void postAction({ action: 'delete_slide', slide: number });
+    });
+    block.append(del);
+  }
   return block;
+}
+
+/** "+" at the end of the scenes: a new, empty scene after the last one. */
+function addSceneButton(): HTMLElement {
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'tl-scene-add';
+  add.textContent = '+';
+  add.title = 'Add a scene';
+  add.setAttribute('aria-label', add.title);
+  add.addEventListener('click', () => void postAction({ action: 'add_slide' }).then(() => inspect('scene')));
+  return add;
 }
 
 // ---------- Sound: voice-over and music ----------
@@ -316,6 +340,9 @@ function placePlayhead(): void {
   if (headLine.parentElement !== tracks) tracks.append(headLine);
   const row = lane.parentElement!;
   headLine.style.left = `${row.offsetLeft + lane.offsetLeft + (lane.offsetWidth * playhead) / slide.duration}px`;
+  // As tall as the rows, measured without the line itself: its own height counts as content, so
+  // it would never get shorter again and leave empty room to scroll under the last row.
+  headLine.style.height = '0';
   headLine.style.height = `${tracks.scrollHeight}px`;
   timeLabel.textContent = label(playhead);
   splitButton.disabled = playhead < 0.05 || playhead > slide.duration - 0.05;
@@ -351,6 +378,8 @@ function ruler(duration: number, sceneStart: number): HTMLElement {
     const box = lane.getBoundingClientRect();
     playhead = Math.round(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * duration * 20) / 20;
     placePlayhead();
+    // The canvas shows the video at that moment.
+    void scrubTo(sceneStart + Math.min(playhead, duration - 0.001));
   };
   lane.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
@@ -685,11 +714,13 @@ async function loadWords(state: CanvasState, slide: Slide): Promise<void> {
   await Promise.all(
     missing.map(async (video) => {
       const found = await fetchSpeech(video, true);
+      // Not transcribed yet: it stays empty (asking again on every draw never ends, and the
+      // timeline would be redrawn under the pointer). A new transcript announces itself
+      // with 'mini-canvas:transcript-changed'.
       if (found?.transcript) words.set(video, found.transcript.words);
-      else words.delete(video); // not transcribed yet: ask again later
     }),
   );
-  render();
+  if (missing.some((video) => (words.get(video)?.length ?? 0) > 0)) render();
 }
 
 // ---------- Panel ----------
@@ -697,16 +728,12 @@ async function loadWords(state: CanvasState, slide: Slide): Promise<void> {
 function render(): void {
   const state = getRenderedCanvas()?.state;
   if (!state) return;
-  const offered = isVideoDesign(state);
-  switcher.hidden = !offered;
-  const shown = offered && view === 'timeline';
+  // A video design is edited on the timeline, a slide design on the slide strip: never both.
+  const shown = isVideoDesign(state);
   panel.hidden = !shown;
   strip.hidden = shown;
   // The strip and the timeline each keep their own height (resize.ts).
   bottom.dataset.view = shown ? 'timeline' : 'slides';
-  for (const button of switcher.querySelectorAll<HTMLButtonElement>('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset.view === (shown ? 'timeline' : 'slides')));
-  }
   if (!shown || dragging || panel.contains(document.activeElement instanceof HTMLSelectElement ? document.activeElement : null)) return;
 
   const total = state.slides.reduce((sum, slide) => sum + slide.duration, 0);
@@ -714,12 +741,10 @@ function render(): void {
   const sceneStart = state.slides.slice(0, state.activeSlide - 1).reduce((sum, s) => sum + s.duration, 0);
   info.textContent = `Scene ${state.activeSlide} of ${state.slides.length} · ${label(slide.duration)} · starts at ${clock(sceneStart)} of ${clock(total)}`;
 
-  scenesRow.replaceChildren(...state.slides.map((s, i) => sceneBlock(state, s, i, total)));
+  scenesRow.replaceChildren(...state.slides.map((s, i) => sceneBlock(state, s, i, total)), addSceneButton());
   scenesRow.querySelector('.tl-scene.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   const rows: HTMLElement[] = [ruler(slide.duration, sceneStart)];
-  const captions = captionRow(state, slide, sceneStart);
-  if (captions) rows.push(captions);
   rows.push(cameraRow(state, slide));
   // Top layer first, like the Layers panel.
   for (const el of [...slide.elements].reverse()) {
@@ -728,6 +753,9 @@ function render(): void {
     rows.push(row);
   }
   // Sound comes last: under the pictures, as in other editors.
+  // The subtitles sit right above the voice-over they are made from.
+  const captions = captionRow(state, slide, sceneStart);
+  if (captions) rows.push(captions);
   rows.push(...soundRows(state, total, sceneStart, slide.duration));
   const scroll = tracks.scrollTop;
   const across = tracks.scrollLeft;
@@ -747,13 +775,6 @@ export function initTimeline(): void {
   onCanvasChange(render);
   onSelectionChange(render);
   document.addEventListener('mini-canvas:inspect-changed', render);
-  switcher.addEventListener('click', (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-view]');
-    if (!button) return;
-    view = button.dataset.view === 'timeline' ? 'timeline' : 'slides';
-    localStorage.setItem(VIEW_KEY, view);
-    render();
-  });
   const PLAY = playButton.innerHTML;
   const PAUSE = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"></path></svg>';
   /** Play on the canvas from the playhead, or stop there if it is playing. */

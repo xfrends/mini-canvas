@@ -1,6 +1,7 @@
 ---
 /**
- * Settings of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
+ * Settings of the chat agents (which CLIs are installed, how to install and sign in to each, and
+ * the agent a new design starts with) and of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
  * music made on this computer (lib/music.ts). Opened from "Settings" in the menu of the start page.
  *
  * The voice settings here are the general ones: every project follows them until it saves voice
@@ -10,6 +11,8 @@
  * Saving goes through POST /api/tts { action: "settings", scope: "general" } and
  * POST /api/music { action: "settings" }. The API key is never sent to this page.
  */
+import { readAgentDefault } from '../lib/agent-settings.ts';
+import { agentInstall, listAgents } from '../lib/agents.ts';
 import { getProjects } from '../lib/designs.ts';
 import { MOODS, MOOD_IDS, MUSIC_PROVIDERS, publicMusicSettings, readMusicSettings } from '../lib/music.ts';
 import { GENERAL, PROVIDERS, apiStatus, localStatus, projectsWithOwnSettings, readSettings } from '../lib/tts.ts';
@@ -80,6 +83,31 @@ const musicGuides: Record<string, Guide> = {
     ],
   },
 };
+
+// The chat agents: what is installed here, and how to get each one working. Signing in is done
+// in the CLI itself; Mini Canvas never sees or stores those credentials.
+const agentDefault = readAgentDefault();
+const agentGuides: Record<string, { docs: string; install: string[]; signIn: string; note: string }> = {
+  claude: {
+    docs: 'https://code.claude.com/docs/en/overview',
+    install: ['curl -fsSL https://claude.ai/install.sh | bash', 'npm install -g @anthropic-ai/claude-code'],
+    signIn: 'Run "claude" in a terminal and follow the sign-in it opens (or type /login inside it).',
+    note: 'Needs a Claude subscription or an Anthropic API account.',
+  },
+  codex: {
+    docs: 'https://learn.chatgpt.com/docs/codex/cli#getting-started',
+    install: ['curl -fsSL https://chatgpt.com/codex/install.sh | sh', 'npm install -g @openai/codex'],
+    signIn: 'Run "codex" in a terminal and choose "Sign in with ChatGPT" (or another sign-in it offers).',
+    note: 'Needs a ChatGPT plan that includes Codex, or an OpenAI API account.',
+  },
+  antigravity: {
+    docs: 'https://antigravity.google/docs/getting-started/?tab=cli',
+    install: ['curl -fsSL https://antigravity.google/cli/install.sh | bash'],
+    signIn: 'Run "agy" once in a terminal, answer its first questions and sign in with your Google account. Check it with "agy --version".',
+    note: 'It is installed as ~/.local/bin/agy: that folder must be on PATH.',
+  },
+};
+const agents = await Promise.all((await listAgents()).map(async (agent) => ({ ...agent, ...(await agentInstall(agent.id)), guide: agentGuides[agent.id]! })));
 const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa', 'Logat Sunda', 'Logat Batak', 'Logat Minang', 'Logat Bali', 'Logat Betawi', 'Melayu', 'American English', 'British English'];
 ---
 
@@ -88,6 +116,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="robots" content="noindex" />
     <title>Settings · Mini Canvas</title>
   </head>
@@ -108,13 +137,68 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
 
     <div class="layout">
       <nav class="toc" aria-label="On this page">
+        <a href="#agents">AI agents</a>
         <a href="#voice">Voice-over generator</a>
         <a href="#music">Music generator</a>
       </nav>
 
       <main>
         <h1>Settings</h1>
-        <p class="lead">How Mini Canvas makes the sound of a video: the voice that reads a script, and the background music it composes. You use both in the editor, in the Sound tab of a video design.</p>
+        <p class="lead">The AI agents behind the Chat panel, and how Mini Canvas makes the sound of a video: the voice that reads a script, and the background music.</p>
+
+        <section id="agents">
+          <h2>AI agents</h2>
+          <p class="muted">The Chat panel hands your message to an agent program (CLI) installed on this computer. Each one signs in by itself, in a terminal: Mini Canvas does not ask for, see or store their accounts or keys.</p>
+
+          <ul class="agents">
+            {
+              agents.map((agent) => (
+                <li class="card agent">
+                  <div class="agent-head">
+                    <strong>{agent.label}</strong>
+                    <span class={agent.available ? 'state ok' : 'state off'}>{agent.available ? `Installed${agent.version ? ` · version ${agent.version}` : ''}` : 'Not installed'}</span>
+                  </div>
+                  {agent.path ? (
+                    <p class="muted small">Program: <code>{agent.path}</code>{agent.models.length > 0 ? ` · ${agent.models.length} models to choose from` : ''}</p>
+                  ) : (
+                    <p class="muted small">Looked for <code>{agent.command}</code> on PATH. If it is somewhere else, set <code>{agent.envVar}</code> in the <code>.env</code> file and restart Mini Canvas.</p>
+                  )}
+                  <details class="guide" open={!agent.available}>
+                    <summary>{agent.available ? 'Signing in, and reinstalling' : `How to install ${agent.label}`}</summary>
+                    <ol>
+                      <li>
+                        Install it, in a terminal on this computer (macOS or Linux):
+                        {agent.guide.install.map((command, i) => <>{i > 0 && <span class="or">or</span>}<pre><code>{command}</code></pre></>)}
+                      </li>
+                      <li>{agent.guide.signIn} {agent.guide.note}</li>
+                      <li>Reload this page: it should say "Installed". In the editor, choose the agent with the pill at the bottom of the Chat panel.</li>
+                    </ol>
+                    <a class="keylink" href={agent.guide.docs} target="_blank" rel="noopener noreferrer">Official guide for {agent.label}</a>
+                  </details>
+                </li>
+              ))
+            }
+          </ul>
+
+          <h3>Agent for new designs</h3>
+          <form id="agent-form" class="card" data-agents={JSON.stringify(agents.map((a) => ({ id: a.id, available: a.available, models: a.models })))} data-model={agentDefault.model ?? ''}>
+            <label class="field">
+              <span>Agent</span>
+              <select name="agent">
+                {agents.map((a) => <option value={a.id} selected={a.id === agentDefault.agent}>{a.label}{a.available ? '' : ' (not installed)'}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span>Model</span>
+              <select name="model"></select>
+              <small>A new design starts with these. Every design keeps its own choice afterwards: change it with the pill in the Chat panel. Designs you already have are not changed.</small>
+            </label>
+            <div class="actions">
+              <button type="submit" class="primary">Save agent settings</button>
+              <span class="note" role="status"></span>
+            </div>
+          </form>
+        </section>
 
         <section id="voice">
           <h2>Voice-over generator</h2>
@@ -128,7 +212,14 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
               <small>The script writer follows it in its wording; a service that takes speaking instructions gets it too.</small>
             </label>
 
-            <fieldset>
+            <fieldset class="choice">
+              <legend>Make the voice-over</legend>
+              <label><input type="radio" name="engine" value="local" checked={voice.engine === 'local'} /> <span><strong>On this computer</strong> (free)</span></label>
+              <label><input type="radio" name="engine" value="api" checked={voice.engine === 'api'} /> <span><strong>With the API service</strong> (paid)</span></label>
+              <small>The Sound tab has one button, "Make the voice-over": it uses the one chosen here.</small>
+            </fieldset>
+
+            <fieldset data-engine="local" hidden={voice.engine !== 'local'}>
               <legend>On this computer (free)</legend>
               <p class={local.available ? 'state ok' : 'state off'}>{local.available ? 'Ready.' : `Off: ${local.reason}`}</p>
               <p class="muted small">Needs at least: {local.requirements}.<br />This computer: {local.device}.</p>
@@ -141,7 +232,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
               </label>
             </fieldset>
 
-            <fieldset>
+            <fieldset data-engine="api" hidden={voice.engine !== 'api'}>
               <legend>API (paid)</legend>
               <p class={api.ready ? 'state ok' : 'state off'}>{api.ready ? `Ready: ${api.providerLabel}, key ${api.keyHint}.` : `Off: ${api.reason}`}</p>
               <p class="muted small">The script is sent to this service and billed to your account there.</p>
@@ -217,13 +308,20 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
               <input name="volume" type="range" min="0" max="100" step="5" value={Math.round(music.volume * 100)} />
               <small>Used when the video has no music yet; after that the video keeps its own volume. Under a voice-over the music is turned down further by itself.</small>
             </label>
-            <fieldset>
+            <fieldset class="choice">
+              <legend>Make the music</legend>
+              <label><input type="radio" name="engine" value="local" checked={music.engine === 'local'} /> <span><strong>On this computer</strong> (free, in time with the scenes)</span></label>
+              <label><input type="radio" name="engine" value="api" checked={music.engine === 'api'} /> <span><strong>With the API service</strong> (paid, real-sounding)</span></label>
+              <small>The Sound tab has one button, "Make music for this video": it uses the one chosen here. So does the chat agent.</small>
+            </fieldset>
+
+            <fieldset data-engine="local" hidden={music.engine !== 'local'}>
               <legend>On this computer (free)</legend>
               <p class="state ok">Ready.</p>
               <p class="muted small">Nothing to set up. The tempo is fitted to the changes of scene, and every change gets a small accent.</p>
             </fieldset>
 
-            <fieldset>
+            <fieldset data-engine="api" hidden={music.engine !== 'api'}>
               <legend>API (paid)</legend>
               <p class={music.api.ready ? 'state ok' : 'state off'}>{music.api.ready ? `Ready: ${music.api.providerLabel}, key ${music.api.keyHint}.` : `Off: ${music.api.reason}`}</p>
               <p class="muted small">A description of the mood and the length of the video is sent to this service and billed to your account there. The result is cut to the length of the video; it does not follow the changes of scene.</p>
@@ -298,6 +396,24 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
         });
       }
 
+      // ---------- Agents ----------
+      const agentForm = document.querySelector<HTMLFormElement>('#agent-form')!;
+      const agentSelect = agentForm.querySelector<HTMLSelectElement>('[name=agent]')!;
+      const modelSelect = agentForm.querySelector<HTMLSelectElement>('[name=model]')!;
+      const agentList = JSON.parse(agentForm.dataset.agents ?? '[]') as { id: string; models: { id: string; label: string }[] }[];
+
+      /** The models of the chosen agent; `keep` = the model to select if it is one of them. */
+      function fillModels(keep: string): void {
+        const models = agentList.find((a) => a.id === agentSelect.value)?.models ?? [];
+        // A stored model that the CLI no longer lists is still shown, so saving does not silently drop it.
+        const listed = keep && !models.some((m) => m.id === keep) ? [{ id: keep, label: keep }, ...models] : models;
+        modelSelect.replaceChildren(new Option("The agent's own default", ''), ...listed.map((m) => new Option(m.label, m.id)));
+        modelSelect.value = keep;
+      }
+      agentSelect.addEventListener('change', () => fillModels(''));
+      fillModels(agentForm.dataset.model ?? '');
+      wire(agentForm, () => post('/api/agents', { agent: agentSelect.value, model: modelSelect.value || null }), false);
+
       // ---------- Voice ----------
       const voiceForm = document.querySelector<HTMLFormElement>('#voice-form')!;
       const field = <T extends HTMLElement>(name: string) => voiceForm.querySelector<T>(`[name=${name}]`)!;
@@ -320,6 +436,17 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
       function showGuide(kind: string, chosen: string): void {
         for (const guide of document.querySelectorAll<HTMLElement>(`[data-guides=${kind}] .guide`)) guide.hidden = guide.dataset.guide !== chosen;
       }
+      /** Only the settings of the chosen way of making it are on the page. */
+      function showEngine(form: HTMLFormElement): void {
+        const show = (): void => {
+          const chosen = form.querySelector<HTMLInputElement>('[name=engine]:checked')?.value ?? 'local';
+          for (const part of form.querySelectorAll<HTMLElement>('fieldset[data-engine]')) part.hidden = part.dataset.engine !== chosen;
+        };
+        for (const radio of form.querySelectorAll('[name=engine]')) radio.addEventListener('change', show);
+        show();
+      }
+      showEngine(voiceForm);
+      showEngine(document.querySelector<HTMLFormElement>('#music-form')!);
       provider.addEventListener('change', () => showGuide('voice', provider.value));
       showGuide('voice', provider.value);
       provider.addEventListener('change', () => showProvider(true));
@@ -331,6 +458,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
         return {
           action: 'settings',
           scope: 'general',
+          engine: voiceForm.querySelector<HTMLInputElement>('[name=engine]:checked')?.value ?? 'local',
           dialect: value('dialect'),
           ...(field<HTMLSelectElement>('localVoice').disabled ? {} : { localVoice: value('localVoice') }),
           provider: provider.value,
@@ -375,6 +503,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
           const key = musicField<HTMLInputElement>('apiKey').value.trim();
           return post('/api/music', {
             action: 'settings',
+            engine: musicForm.querySelector<HTMLInputElement>('[name=engine]:checked')?.value ?? 'local',
             mood: musicField<HTMLSelectElement>('mood').value,
             volume: Number(volume.value) / 100,
             provider: musicProvider.value,
@@ -592,12 +721,28 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
     font-weight: 600;
   }
 
+  .choice {
+    gap: 8px;
+  }
+
+  .choice label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .choice input {
+    accent-color: var(--accent);
+  }
+
   .field {
     display: grid;
     gap: 4px;
     min-width: 0;
   }
 
+  fieldset[hidden],
   .field[hidden] {
     display: none;
   }
@@ -679,6 +824,62 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
     font-size: 14px;
     text-decoration: underline;
     cursor: pointer;
+  }
+
+  .agents {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .agent {
+    gap: 8px;
+  }
+
+  .agent p {
+    margin: 0;
+  }
+
+  .agent-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 16px;
+  }
+
+  .agent-head .state {
+    font-size: 14px;
+  }
+
+  code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--bg);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  pre {
+    margin: 6px 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    overflow-x: auto;
+  }
+
+  pre code {
+    padding: 0;
+    background: none;
+    overflow-wrap: normal;
+  }
+
+  .or {
+    color: var(--muted);
+    font-size: 13px;
   }
 
   .guide {

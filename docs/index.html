@@ -42,7 +42,7 @@
       <a class="btn" href="https://github.com/xfrends/mini-canvas">Ambil kodenya di GitHub</a>
       <a class="btn ghost" href="#start">Mulai cepat</a>
     </div>
-    <div class="demo" role="img" aria-label="Tampilan asli Mini Canvas, bergantian: halaman awal berisi project dan desain, editor dengan chat agent di samping kanvas, menu Uploads dengan folder References, Assets dan Raw video, lalu tab Video dengan timeline">
+    <div class="demo" role="img" aria-label="Tampilan asli Mini Canvas, bergantian: halaman awal berisi project dan desain, editor dengan chat agent di samping kanvas, menu Uploads dengan folder References, Assets dan Raw video, lalu editor video dengan tab Sound dan timeline">
       <div class="demo-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:4321</span></div>
       <div class="demo-screen" aria-hidden="true">
         <img src="screenshots/hero-1.webp" width="1600" height="1000" alt="">
@@ -90,8 +90,8 @@
 
   <section id="video">
     <div class="wrap">
-      <h2>Sekarang juga untuk video</h2>
-      <p class="sub">Tiap slide menjadi satu adegan. Atur durasinya, beri gerak pada elemennya, lalu unduh sebagai MP4 untuk YouTube, Reels, atau Shorts.</p>
+      <h2>Editor video sendiri</h2>
+      <p class="sub">Pilih Reels / Shorts atau YouTube saat membuat desain, dan ia terbuka di editor video: adegan demi adegan di timeline, lengkap dengan gerak, suara, dan subtitle, lalu unduh sebagai MP4.</p>
       <div class="split">
         <video controls playsinline preload="none" poster="videos/reel-fitur-video.jpg" width="1080" height="1920" aria-label="Reels 36 detik yang memperkenalkan fitur video Mini Canvas">
           <source src="videos/reel-fitur-video.mp4" type="video/mp4">
@@ -100,9 +100,12 @@
           <p class="note">Reels 36 detik di samping dibuat dan diekspor seluruhnya dengan Mini Canvas.</p>
           <ul class="points">
             <li><b>Animasi tiap elemen.</b> Fade, naik, turun, geser, pop, atau teks yang muncul kata per kata, masing-masing dengan waktu mulai dan selesai sendiri.</li>
-            <li><b>Timeline.</b> Tukar deretan slide dengan timeline: tarik bar untuk mengatur kapan elemen muncul dan hilang, tarik tepi adegan untuk mengubah durasinya.</li>
-            <li><b>Klip video dan musik.</b> Unggah klip dan musik di menu Uploads, taruh teks dan bentuk di atas klip, pilih musik latar, dan beri transisi antar adegan.</li>
-            <li><b>Subtitle dan potong otomatis.</b> Ucapan di klip ditranskripsi (di komputermu dengan Whisper, atau lewat API), ditampilkan sebagai subtitle, dan jedanya bisa dibuang sekali klik.</li>
+            <li><b>Timeline.</b> Tiap elemen punya bar sendiri: tarik bar untuk mengatur kapan ia muncul dan hilang, tarik tepi adegan untuk mengubah durasinya. Geser playhead dan kanvas menampilkan video pada detik itu.</li>
+            <li><b>Keyframe dan kamera.</b> Elemen bisa bergerak, membesar, atau berputar di tengah adegan, dan kamera bisa zoom ke satu bagian lalu kembali.</li>
+            <li><b>Klip video.</b> Unggah klip di menu Uploads, taruh teks dan bentuk di atasnya, dan beri transisi antar adegan.</li>
+            <li><b>Voice-over dari naskah.</b> Agent menulis naskahnya dari isi video, lalu suaranya dibuat di komputermu (Piper, gratis) atau lewat API berbayar. Rekaman sendiri juga bisa dipilih dari Uploads.</li>
+            <li><b>Musik latar buatan sendiri.</b> Musik disusun sepanjang video dan mengikuti pergantian adegannya, langsung di komputermu, atau dibuat layanan musik berbayar. Volumenya turun sendiri saat voice-over berbunyi.</li>
+            <li><b>Subtitle dan potong otomatis.</b> Ucapan di klip dan voice-over ditranskripsi (di komputermu dengan Whisper, atau lewat API), ditampilkan sebagai subtitle yang bisa menyorot kata yang sedang diucapkan, dan jeda di klip bisa dibuang sekali klik.</li>
             <li><b>Edit video mentah lewat chat.</b> <span class="tag">eksperimental</span> Taruh klipnya di folder Raw video, contoh gayanya di References, dan gambar pendukung di Assets. Agent membaca transkrip, memotong klip, lalu menambahkan subtitle, judul, teks penekanan, dan gambar pendukungnya.</li>
           </ul>
         </div>
@@ -127,13 +130,14 @@
       <h2>Yang kamu dapat</h2>
       <p class="sub">Editor kecil dengan alat yang cukup untuk menuntaskan sendiri saat hasil agent sudah hampir pas.</p>
       <div class="grid">
-        <div><h3>Empat ukuran kanvas</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, dan YouTube 1920 × 1080. Satu slide jadi satu gambar; beberapa slide jadi carousel, atau adegan-adegan sebuah video.</p></div>
+        <div><h3>Empat ukuran kanvas</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, dan YouTube 1920 × 1080. Slide dan video dipilih saat membuat desain dan punya editor masing-masing: deretan slide untuk gambar dan carousel, timeline untuk video.</p></div>
         <div><h3>Elemen sungguhan, bukan gambar mati</h3><p>Teks, bentuk, garis dan panah, tabel, grafik, flowchart, diagram jaringan, ikon, dan gambar. Semuanya bisa dipilih satu per satu.</p></div>
         <div><h3>Bisa diedit manual</h3><p>Pilih elemen mana pun, lalu ubah lewat toolbar atau panel Properties dan Layers.</p></div>
         <div><h3>Design system per desain</h3><p>Warna, font, dan catatan gaya yang diikuti agent. Bisa diambil otomatis dari sebuah website.</p></div>
         <div><h3>Ekspor dan bagikan</h3><p>Unduh satu slide sebagai PNG, semua slide sebagai ZIP, PowerPoint yang tetap bisa diedit, atau video MP4. Bisa juga dibagikan lewat link.</p></div>
         <div><h3>Project dan halaman awal</h3><p>Desain dikelompokkan per project, misalnya per klien atau kampanye. Halaman awal menampilkan semuanya sebagai kartu bergambar, lengkap dengan pencarian dan daftar terbaru.</p></div>
         <div><h3>Pustaka upload berfolder</h3><p>Gambar, video, dan musik disimpan di tiga folder: <b>References</b> untuk contoh yang diikuti agent, <b>Assets</b> untuk bahan yang dipakai, dan <b>Raw video</b> untuk klip mentah. Kamu bisa membuat folder sendiri di dalamnya.</p></div>
+        <div><h3>Settings di satu tempat</h3><p>Status agent AI yang terpasang beserta panduan pasang dan login, agent bawaan untuk desain baru, serta pilihan lokal atau API berbayar untuk voice-over dan musik, lengkap dengan panduan mendapatkan API key.</p></div>
         <div><h3>Login opsional</h3><p>Isi username dan password di <code>.env</code> bila aplikasinya ingin dibuka lewat domain sendiri; tanpa itu ia hanya bisa dibuka dari komputermu.</p></div>
         <div><h3>API untuk aplikasi lain</h3><p><code>/api/v1</code> memungkinkan alat seperti n8n membuat desain, mengirim chat, dan mengunduh hasilnya.</p></div>
       </div>
@@ -143,12 +147,12 @@
   <section id="tour">
     <div class="wrap">
       <h2>Melihat isi aplikasinya</h2>
-      <p class="sub">Mulai dari halaman awal, pilih project, lalu masuk ke editor. Menu kirinya berpindah antara Chat, Elements, Uploads, Text, Video, dan Designs; kanvas ada di tengah, dengan deretan slide atau timeline di bawahnya.</p>
+      <p class="sub">Mulai dari halaman awal, pilih project, lalu masuk ke editor. Menu kirinya berpindah antara Chat, Elements, Uploads, Text, dan Designs, ditambah Scene dan Sound di editor video; kanvas ada di tengah, dengan deretan slide (desain slide) atau timeline (video) di bawahnya.</p>
       <div class="tour">
         <figure class="wide"><img src="screenshots/ui-home.png" width="2160" height="1350" loading="lazy" alt="Halaman awal: pencarian dan daftar project di kiri, desain terbaru sebagai kartu bergambar di kanan"><figcaption><b>Halaman awal.</b> Project di kiri, desain sebagai kartu di kanan. Klik kartu untuk langsung membuka desainnya; tampilan bisa diganti jadi daftar.</figcaption></figure>
         <figure><img src="screenshots/ui-uploads.png" width="2160" height="1350" loading="lazy" alt="Menu Uploads dengan folder References, Assets dan Raw video berisi gambar, musik dan klip, di samping kanvas Reels"><figcaption><b>Uploads.</b> Gambar, video, dan musik dalam folder References, Assets, dan Raw video. Agent tahu isi tiap folder dan cara memakainya.</figcaption></figure>
         <figure><img src="screenshots/ui-chat.png" width="2160" height="1350" loading="lazy" alt="Panel Chat berisi percakapan di samping kanvas"><figcaption><b>Chat.</b> Minta perubahan, dan agent membalas dengan apa yang ia kerjakan.</figcaption></figure>
-        <figure class="wide"><img src="screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Tab Video dengan pengaturan animasi di kiri, kanvas Reels di tengah, dan timeline berisi bar tiap elemen di bawahnya"><figcaption><b>Video.</b> Durasi adegan, animasi, subtitle, dan musik di panel kiri; timeline di bawah kanvas untuk mengatur waktunya dengan menarik bar.</figcaption></figure>
+        <figure class="wide"><img src="screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Editor video: tab Sound dengan bagian Voice-over dan Music di kiri, kanvas Reels di tengah, dan timeline dengan baris Subtitles, Voice-over dan Music di bawahnya"><figcaption><b>Editor video.</b> Tab Sound membuat atau memilih voice-over dan musik; timeline di bawah kanvas memuat tiap elemen sebagai bar, dengan Subtitles, Voice-over, dan Music di baris terakhir.</figcaption></figure>
         <figure><img src="screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Panel Elements berisi bentuk dan garis, dengan node flowchart terpilih di kanvas"><figcaption><b>Elements.</b> Bentuk, garis, serta item flowchart dan jaringan untuk ditambahkan manual.</figcaption></figure>
         <figure><img src="screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Panel Text berisi preset heading, dengan judul slide terpilih di kanvas"><figcaption><b>Text.</b> Preset heading dan body, dengan pengaturan font, ukuran, dan gaya di toolbar.</figcaption></figure>
         <figure><img src="screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Panel Designs yang menampilkan desain dalam project, masing-masing dengan gambar slide pertamanya"><figcaption><b>Designs.</b> Desain dalam project yang sedang dibuka, masing-masing dengan kanvas, slide, dan design system-nya sendiri.</figcaption></figure>
@@ -167,7 +171,7 @@ cd mini-canvas
 <span class="c"># pasang dan jalankan</span>
 npm install
 npm run dev        <span class="c"># buka http://127.0.0.1:4321</span></pre>
-      <p class="need">Butuh Node.js 22 atau lebih baru, serta Claude Code CLI yang sudah terpasang dan login. Codex dan Antigravity juga bisa dipakai sebagai agent. Untuk video perlu <code>ffmpeg</code>; subtitle dan potong otomatis memakai Whisper lokal (<code>scripts/install-whisper.sh</code>) atau API transkripsi. <a href="https://github.com/xfrends/mini-canvas#readme">README</a> (berbahasa Inggris) menjelaskan mode produksi, login, dan API.</p>
+      <p class="need">Butuh Node.js 22 atau lebih baru, serta Claude Code CLI yang sudah terpasang dan login. Codex dan Antigravity juga bisa dipakai sebagai agent. Untuk video perlu <code>ffmpeg</code>; subtitle dan potong otomatis memakai Whisper lokal (<code>scripts/install-whisper.sh</code>) atau API transkripsi; voice-over lokal memakai Piper (<code>scripts/install-piper.sh</code>). Musik latar tidak perlu dipasang apa-apa. <a href="https://github.com/xfrends/mini-canvas#readme">README</a> (berbahasa Inggris) menjelaskan mode produksi, login, dan API.</p>
     </div>
   </section>
 </main>

@@ -1,14 +1,15 @@
 /**
  * Music made on this computer for the video of the active design (lib/music.ts).
  *
- * GET  /api/music -> { moods: [{ id, name }], settings: { mood, volume, provider, model, style, api } }
+ * GET  /api/music -> { moods: [{ id, name }], settings: { mood, volume, engine, provider, model, style, api } }
  *   api: { ready, reason, providerLabel, hasKey, keyHint } (the paid service; its key is never sent back)
  * POST /api/music -> actions:
- *   { mood?, seed?, engine? }  `engine` "local" (default: composed on this computer) or "api" (the
- *       paid service of the settings; `prompt` in the answer is what it was asked for). Make music as long as the video, in time with its scenes (mood left out =
+ *   { mood?, seed?, engine? }  `engine` "local" (composed on this computer) or "api" (the
+ *       paid service of the settings; `prompt` in the answer is what it was asked for); left out = the
+ *       engine chosen in the settings. Makes music as long as the video, in time with its scenes (mood left out =
  *       the one in the settings); the sound file goes into the Assets folder of the uploads
  *       -> { src, duration, name, folder, bpm, volume } (`volume` = the one in the settings)
- *   { action: "settings", mood?, volume?, provider?, apiKey?, model?, style? }  change the settings (the Settings page) -> as GET
+ *   { action: "settings", mood?, volume?, engine?, provider?, apiKey?, model?, style? }  change the settings (the Settings page) -> as GET
  *
  * The file is not put on the video here: the caller does that with POST /api/canvas
  * { action: "set_music" }.
@@ -25,7 +26,7 @@ export const prerender = false;
 
 const bodySchema = z.union([
   musicSettingsChangeSchema.extend({ action: z.literal('settings') }),
-  z.object({ engine: z.enum(['local', 'api']).default('local'), mood: z.enum(MOOD_IDS).optional(), seed: z.number().int().min(0).max(2 ** 31).optional() }),
+  z.object({ engine: z.enum(['local', 'api']).optional(), mood: z.enum(MOOD_IDS).optional(), seed: z.number().int().min(0).max(2 ** 31).optional() }),
 ]);
 
 const status = async () => ({ moods: MOOD_IDS.map((id) => ({ id, name: MOODS[id] })), settings: publicMusicSettings(await readMusicSettings()) });
@@ -49,9 +50,10 @@ export const POST: APIRoute = async ({ request }) => {
   try {
     const settings = await readMusicSettings();
     const mood = body.mood ?? settings.mood;
-    const audio = body.engine === 'api' ? await generateMusicApi(await readCanvas(), mood) : await generateMusic(await readCanvas(), mood, body.seed);
+    const engine = body.engine ?? settings.engine;
+    const audio = engine === 'api' ? await generateMusicApi(await readCanvas(), mood) : await generateMusic(await readCanvas(), mood, body.seed);
     const folder = await placeUpload(audio.src, 'asset');
-    return json({ ...audio, folder, volume: settings.volume }, 201);
+    return json({ ...audio, folder, volume: settings.volume, engine }, 201);
   } catch (err) {
     if (err instanceof VideoError) return json({ error: err.message }, err.status);
     throw err;

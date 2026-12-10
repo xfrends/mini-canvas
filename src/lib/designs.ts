@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { z } from 'zod';
 import { AGENT_IDS, MODEL_RE, type AgentId } from './agents.ts';
+import { readAgentDefault } from './agent-settings.ts';
 import { canvasSchema, emptyCanvas, loadCanvas, readCanvas, type CanvasState, type PresetId } from './canvas.ts';
 import type { DesignSystem } from './design-system.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
@@ -88,8 +89,8 @@ function blankDesign(projectId: string): Design {
     id: newId(),
     projectId,
     title: UNTITLED,
-    agent: 'claude',
-    model: null,
+    // What the user chose in Settings; the design keeps its own choice from here on.
+    ...readAgentDefault(),
     claudeSessionId: null,
     shareToken: null,
     createdAt: now(),

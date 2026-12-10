@@ -49,47 +49,54 @@ Astro.response.headers.set('cache-control', 'no-store');
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Sign in · Mini Canvas</title>
   </head>
   <body>
     <div class="page">
       <!--
-        Illustration (desktop only): a request in the chat -> the agent lays out elements on the canvas ->
-        the user selects and drags one element. Purely decorative, so it is hidden from screen readers.
+        Illustration (desktop only): one loop of making a video. A request in the chat -> the agent lays
+        out the scene on the canvas -> its rows fill the timeline, with the voice-over and the music
+        below -> the playhead runs, an element moves and the subtitle marks word after word.
+        Purely decorative, so it is hidden from screen readers.
       -->
       <aside class="showcase">
         <div class="scene" aria-hidden="true">
+          <div class="bubble user el" style="--d: 0.2s">Make a reel with a voice-over and music</div>
+          <div class="bubble bot"><i></i><i></i><i></i></div>
+
           <div class="slide">
             <span class="el badge" style="--d: 1.4s"></span>
             <span class="el title" style="--d: 1.65s"></span>
             <span class="el title short" style="--d: 1.85s"></span>
-            <span class="bars">
-              <i style="--d: 2.25s; --h: 42%"></i>
-              <i style="--d: 2.35s; --h: 68%"></i>
-              <i style="--d: 2.45s; --h: 54%"></i>
-              <i style="--d: 2.55s; --h: 92%"></i>
-            </span>
-            <span class="drag">
-              <span class="el dot" style="--d: 2.9s"></span>
-              <span class="select"><i></i><i></i><i></i><i></i></span>
-            </span>
-            <span class="el line" style="--d: 3.2s"></span>
-            <span class="el line short" style="--d: 3.35s"></span>
-            <svg class="cursor" viewBox="0 0 24 24" width="22" height="22">
-              <path d="M5 3l14 8-6.2 1.6L9.6 19 5 3z" fill="#fff" stroke="#15171c" stroke-width="1.5" stroke-linejoin="round"></path>
-            </svg>
+            <span class="mover"><span class="el dot" style="--d: 2.2s"></span></span>
+            <span class="el card" style="--d: 2.5s"></span>
+            <span class="cap"><b>word</b><b>by</b><b>word</b><i></i></span>
           </div>
-          <div class="thumbs">
-            <span class="active"></span>
-            <span></span>
-            <span></span>
+
+          <div class="timeline">
+            <div class="scenes"><span class="active"></span><span></span><span></span></div>
+            <div class="rows">
+              <span class="row"><i class="bar" style="--d: 2.7s; --l: 4%; --w: 58%"></i><i class="key" style="--d: 3.6s; --l: 30%"></i><i class="key" style="--d: 3.7s; --l: 56%"></i></span>
+              <span class="row"><i class="bar" style="--d: 2.9s; --l: 22%; --w: 74%"></i></span>
+              <span class="row"><i class="bar" style="--d: 3.1s; --l: 40%; --w: 44%"></i></span>
+              <span class="row"><i class="bar voice" style="--d: 3.4s; --l: 0%; --w: 92%"></i></span>
+              <span class="row"><i class="bar music" style="--d: 3.6s; --l: 0%; --w: 100%"></i></span>
+              <span class="playhead"></span>
+            </div>
           </div>
-          <div class="bubble user el" style="--d: 0.2s">Make a 3-slide promo carousel</div>
-          <div class="bubble bot"><i></i><i></i><i></i></div>
         </div>
         <div class="pitch">
-          <h2>Design by chatting.</h2>
-          <p>Type what you want and the agent builds the canvas: thumbnails, feed posts, even carousels.</p>
+          <h2>Design it, animate it, give it a voice.</h2>
+          <p>Posts, carousels and decks, then video: a timeline with keyframes and camera moves, a voice-over, music and word-by-word subtitles. Ask the AI agent, or edit by hand.</p>
+          <ul class="tags">
+            <li>Slides</li>
+            <li>Video timeline</li>
+            <li>Voice-over</li>
+            <li>Music</li>
+            <li>Subtitles</li>
+            <li>AI agents</li>
+          </ul>
         </div>
       </aside>
 
@@ -105,7 +112,7 @@ Astro.response.headers.set('cache-control', 'no-store');
           </div>
           <div class="heading">
             <h1>Welcome back</h1>
-            <p>Sign in to open your canvas.</p>
+            <p>Sign in to open your designs and videos.</p>
           </div>
           {error && <p class="error" role="alert">{error}</p>}
           <label>
@@ -356,201 +363,245 @@ Astro.response.headers.set('cache-control', 'no-store');
 
   .scene {
     position: relative;
-    width: 430px;
-    height: 400px;
+    width: 460px;
+    height: 430px;
     flex: none;
   }
 
+  /* The canvas: a portrait video scene. */
   .slide {
     position: absolute;
-    left: 180px;
+    left: 268px;
     top: 0;
-    width: 250px;
-    height: 312px;
+    width: 160px;
+    height: 272px;
     border-radius: 10px;
-    background: #fff;
+    background: #0f1630;
+    overflow: hidden;
     box-shadow:
       0 30px 60px -20px rgb(0 0 0 / 0.6),
-      0 0 0 1px rgb(255 255 255 / 0.08);
+      0 0 0 1px rgb(255 255 255 / 0.12);
   }
 
   .slide > *,
-  .drag > * {
+  .mover > * {
     position: absolute;
   }
 
   /* Elements appear in sequence; the delay (--d) also shifts when they vanish, so they leave in sequence too. */
   .el {
-    animation: pop 10s var(--d, 0s) cubic-bezier(0.2, 0.8, 0.2, 1) infinite backwards;
+    animation: pop 12s var(--d, 0s) cubic-bezier(0.2, 0.8, 0.2, 1) infinite backwards;
   }
 
   .badge {
-    left: 22px;
-    top: 24px;
-    width: 56px;
-    height: 14px;
-    border-radius: 7px;
-    background: #dbe5ff;
+    left: 16px;
+    top: 22px;
+    width: 46px;
+    height: 10px;
+    border-radius: 5px;
+    background: #fde047;
   }
 
   .title {
-    left: 22px;
-    top: 50px;
-    width: 150px;
-    height: 16px;
+    left: 16px;
+    top: 42px;
+    width: 112px;
+    height: 13px;
     border-radius: 4px;
-    background: #1f1f1c;
+    background: #fff;
   }
 
   .title.short {
-    top: 74px;
-    width: 104px;
+    top: 61px;
+    width: 76px;
   }
 
-  .bars {
-    left: 22px;
-    top: 132px;
-    width: 96px;
-    height: 84px;
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-  }
-
-  .bars i {
-    flex: 1;
-    height: var(--h);
-    border-radius: 4px 4px 0 0;
-    background: #2f5fd0;
-    transform-origin: bottom;
-    animation: grow 10s var(--d) cubic-bezier(0.2, 0.8, 0.2, 1) infinite backwards;
-  }
-
-  .bars i:nth-child(even) {
-    background: #9db6f3;
-  }
-
-  .drag {
-    left: 150px;
-    top: 112px;
-    width: 72px;
-    height: 72px;
-    animation: drag 10s cubic-bezier(0.3, 0, 0.2, 1) infinite;
+  /* An element with motion keyframes: it travels while the playhead runs. */
+  .mover {
+    left: 18px;
+    top: 100px;
+    width: 44px;
+    height: 44px;
+    animation: travel 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
   .dot {
     inset: 0;
-    border-radius: 50%;
-    background: #f5b84b;
+    border-radius: 12px;
+    background: #fde047;
   }
 
-  .select {
-    inset: -6px;
-    border: 1.5px solid #2f5fd0;
-    opacity: 0;
-    animation: select 10s linear infinite;
+  .card {
+    left: 16px;
+    top: 166px;
+    width: 128px;
+    height: 34px;
+    border-radius: 8px;
+    background: #2f5fd0;
   }
 
-  .select i {
+  /* The subtitle: three words, the one being said marked. */
+  .cap {
+    left: 14px;
+    bottom: 16px;
+    width: 132px;
+    height: 24px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: center;
+    padding: 0 3px;
+    border-radius: 7px;
+    background: #fff;
+    color: #0f1630;
+    font-size: 10.5px;
+    text-align: center;
+    animation: caption 12s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  }
+
+  .cap b {
+    position: relative;
+    z-index: 1;
+  }
+
+  .cap i {
     position: absolute;
+    left: 3px;
+    top: 3px;
+    width: 42px;
+    height: 18px;
+    border-radius: 5px;
+    background: #fde047;
+    animation: karaoke 12s steps(1) infinite;
+  }
+
+  /* The timeline under the canvas. */
+  .timeline {
+    position: absolute;
+    left: 40px;
+    top: 292px;
+    width: 420px;
+    padding: 10px;
+    border-radius: 12px;
+    background: #1f2023;
+    box-shadow:
+      0 24px 50px -22px rgb(0 0 0 / 0.7),
+      0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+
+  .scenes {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1.1fr;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+
+  .scenes span {
+    height: 10px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.1);
+  }
+
+  .scenes .active {
+    background: rgb(255 255 255 / 0.22);
+    box-shadow: 0 0 0 1.5px #6b93f5;
+  }
+
+  .rows {
+    position: relative;
+    display: grid;
+    gap: 4px;
+  }
+
+  .row {
+    position: relative;
+    height: 12px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.05);
+  }
+
+  .bar {
+    position: absolute;
+    left: var(--l);
+    top: 0;
+    bottom: 0;
+    width: var(--w);
+    border-radius: 3px;
+    background: #5b7fe0;
+    transform-origin: left;
+    animation: grow 12s var(--d) cubic-bezier(0.2, 0.8, 0.2, 1) infinite backwards;
+  }
+
+  .bar.voice {
+    background: #d9903a;
+  }
+
+  .bar.music {
+    background: #2a9d8f;
+  }
+
+  /* A keyframe mark on the first row. */
+  .key {
+    position: absolute;
+    left: var(--l);
+    top: 2px;
     width: 8px;
     height: 8px;
-    border: 1.5px solid #2f5fd0;
-    border-radius: 2px;
-    background: #fff;
+    border-radius: 1.5px;
+    background: #fde047;
+    rotate: 45deg;
+    animation: pop 12s var(--d) cubic-bezier(0.2, 0.8, 0.2, 1) infinite backwards;
   }
 
-  .select i:nth-child(1) {
-    left: -5px;
-    top: -5px;
-  }
-
-  .select i:nth-child(2) {
-    right: -5px;
-    top: -5px;
-  }
-
-  .select i:nth-child(3) {
-    left: -5px;
-    bottom: -5px;
-  }
-
-  .select i:nth-child(4) {
-    right: -5px;
-    bottom: -5px;
-  }
-
-  .line {
-    left: 22px;
-    top: 246px;
-    width: 206px;
-    height: 8px;
-    border-radius: 4px;
-    background: #e2e1dc;
-  }
-
-  .line.short {
-    top: 264px;
-    width: 148px;
-  }
-
-  .cursor {
-    left: 0;
-    top: 0;
-    opacity: 0;
-    filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
-    animation: cursor 10s cubic-bezier(0.3, 0, 0.2, 1) infinite;
-  }
-
-  /* Slide strip below the canvas: a hint that the result can be a carousel. */
-  .thumbs {
+  .playhead {
     position: absolute;
-    left: 180px;
-    top: 336px;
-    width: 250px;
-    display: flex;
-    justify-content: center;
-    gap: 10px;
+    left: 0;
+    top: -6px;
+    bottom: -4px;
+    width: 2px;
+    border-radius: 1px;
+    background: #ef4444;
+    opacity: 0;
+    animation: play 12s linear infinite;
   }
 
-  .thumbs span {
-    width: 40px;
-    height: 50px;
-    border-radius: 5px;
-    background: rgb(255 255 255 / 0.16);
-  }
-
-  .thumbs .active {
-    background: rgb(255 255 255 / 0.9);
-    box-shadow: 0 0 0 2px #6b93f5;
+  .playhead::before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    top: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ef4444;
   }
 
   .bubble {
     position: absolute;
     left: 0;
+    max-width: 236px;
     padding: 10px 14px;
     border-radius: 16px;
     font-size: 13px;
     font-weight: 500;
-    white-space: nowrap;
+    line-height: 1.35;
     box-shadow: 0 12px 28px -10px rgb(0 0 0 / 0.6);
   }
 
   .bubble.user {
-    top: 232px;
+    top: 96px;
     border-bottom-left-radius: 5px;
     background: #2f5fd0;
     color: #fff;
   }
 
   .bubble.bot {
-    top: 282px;
+    top: 166px;
     display: flex;
     gap: 5px;
     padding: 13px 14px;
     border-top-left-radius: 5px;
     background: #2a2b2f;
-    animation: typing 10s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+    animation: typing 12s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
   }
 
   .bubble.bot i {
@@ -570,7 +621,7 @@ Astro.response.headers.set('cache-control', 'no-store');
   }
 
   .pitch {
-    max-width: 380px;
+    max-width: 540px;
     text-align: center;
   }
 
@@ -583,9 +634,29 @@ Astro.response.headers.set('cache-control', 'no-store');
   .pitch p {
     margin: 0;
     color: #a1a1aa;
+    max-width: 440px;
+    margin: 0 auto;
     font-size: 15px;
     line-height: 1.5;
     text-wrap: balance;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tags li {
+    padding: 4px 10px;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: 999px;
+    color: #d4d4d8;
+    font-size: 12px;
   }
 
   @keyframes rise {
@@ -595,17 +666,37 @@ Astro.response.headers.set('cache-control', 'no-store');
     }
   }
 
+  /* One loop is 12 s: build (0-4 s), play (4.4-9.4 s), clear (10 s). */
   @keyframes pop {
     0% {
       opacity: 0;
       transform: translateY(8px) scale(0.96);
     }
-    5%,
-    62% {
+    4%,
+    66% {
       opacity: 1;
       transform: none;
     }
-    67%,
+    70%,
+    100% {
+      opacity: 0;
+      transform: none;
+    }
+  }
+
+  /* The subtitle is on screen only while the video plays. */
+  @keyframes caption {
+    0%,
+    36% {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    38%,
+    78% {
+      opacity: 1;
+      transform: none;
+    }
+    81%,
     100% {
       opacity: 0;
       transform: none;
@@ -615,14 +706,14 @@ Astro.response.headers.set('cache-control', 'no-store');
   @keyframes grow {
     0% {
       opacity: 1;
-      transform: scaleY(0);
+      transform: scaleX(0);
     }
-    6%,
-    62% {
+    5%,
+    66% {
       opacity: 1;
       transform: none;
     }
-    67%,
+    70%,
     100% {
       opacity: 0;
       transform: none;
@@ -631,16 +722,16 @@ Astro.response.headers.set('cache-control', 'no-store');
 
   @keyframes typing {
     0%,
-    9% {
+    8% {
       opacity: 0;
       transform: translateY(6px) scale(0.96);
     }
-    13%,
-    33% {
+    11%,
+    30% {
       opacity: 1;
       transform: none;
     }
-    37%,
+    33%,
     100% {
       opacity: 0;
       transform: none;
@@ -660,70 +751,64 @@ Astro.response.headers.set('cache-control', 'no-store');
     }
   }
 
-  /* The cursor arrives, presses the circle, drags it, then leaves. .drag and .select follow the same timing. */
-  @keyframes cursor {
+  /* The playhead crosses the rows once (4.4 s - 9.4 s of the loop). */
+  @keyframes play {
     0%,
-    40% {
+    35% {
       opacity: 0;
-      transform: translate(236px, 286px);
+      transform: none;
     }
-    43% {
+    36.6% {
       opacity: 1;
-      transform: translate(236px, 286px);
+      transform: none;
     }
-    50%,
-    53% {
+    78.3% {
       opacity: 1;
-      transform: translate(190px, 150px);
+      transform: translateX(398px);
     }
-    63%,
-    67% {
-      opacity: 1;
-      transform: translate(186px, 170px);
-    }
-    74%,
+    81%,
     100% {
       opacity: 0;
-      transform: translate(214px, 214px);
+      transform: translateX(398px);
     }
   }
 
-  @keyframes drag {
+  /* The element moves between its two keyframes (the marks on the first row) as the playhead passes them. */
+  @keyframes travel {
     0%,
-    53% {
+    47% {
       transform: none;
     }
-    63%,
+    58%,
     99.9% {
-      transform: translate(-4px, 20px);
+      transform: translate(80px, 6px) rotate(90deg);
     }
     100% {
       transform: none;
     }
   }
 
-  @keyframes select {
-    0%,
-    51% {
-      opacity: 0;
+  @keyframes karaoke {
+    0% {
+      transform: none;
     }
-    52%,
-    70% {
-      opacity: 1;
+    52% {
+      transform: translateX(42px);
     }
-    74%,
-    100% {
-      opacity: 0;
+    63% {
+      transform: translateX(84px);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .form,
     .el,
-    .bars i,
-    .drag,
-    .select,
-    .cursor,
+    .bar,
+    .key,
+    .mover,
+    .cap,
+    .cap i,
+    .playhead,
     .bubble.bot,
     .bubble.bot i {
       animation: none;
@@ -731,6 +816,12 @@ Astro.response.headers.set('cache-control', 'no-store');
 
     .bubble.bot {
       display: none;
+    }
+
+    /* Still picture: the playhead parked a third of the way in. */
+    .playhead {
+      opacity: 1;
+      transform: translateX(140px);
     }
   }
 </style>

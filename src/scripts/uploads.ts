@@ -226,7 +226,7 @@ function dragSource(node: HTMLElement, item: Item): void {
 }
 
 /** A sound file: listen to it, then use it as the video's music or as its voice-over. */
-function musicRow(item: Item): HTMLElement {
+function musicRow(item: Item, only?: 'music' | 'voice'): HTMLElement {
   const row = document.createElement('div');
   row.className = 'music-item';
   const asMusic = item.src === musicInUse;
@@ -253,7 +253,7 @@ function musicRow(item: Item): HTMLElement {
   const meta = document.createElement('small');
   meta.textContent = duration ? clock(duration) : '';
   title.append(label, meta);
-  dragSource(title, item);
+  if (!only) dragSource(title, item);
 
   // One button per sound track of the video; pressing the one in use takes the sound off again.
   const track = (text: string, which: 'music' | 'voice', used: boolean) => {
@@ -272,7 +272,12 @@ function musicRow(item: Item): HTMLElement {
     return pick;
   };
 
-  row.append(listen, title, track('Music', 'music', asMusic), track('Voice', 'voice', asVoice), moveMenu(item));
+  if (only) {
+    const used = only === 'music' ? asMusic : asVoice;
+    row.classList.toggle('used', used);
+    title.classList.add('plain');
+    row.append(listen, title, track(used ? 'In use' : 'Use', only, used));
+  } else row.append(listen, title, track('Music', 'music', asMusic), track('Voice', 'voice', asVoice), moveMenu(item));
   return row;
 }
 
@@ -291,7 +296,7 @@ function filesOf(place: string): HTMLElement[] {
   if (music.length > 0) {
     const list = document.createElement('div');
     list.className = 'music-list';
-    list.append(...music.map(musicRow));
+    list.append(...music.map((item) => musicRow(item)));
     nodes.push(list);
   }
   return nodes;
@@ -455,6 +460,117 @@ function render(): void {
   if (!exists || !root || !rootShown(root)) target = 'asset';
   targetLabel.textContent = placeName(target);
   tree.replaceChildren(...library.roots.filter(rootShown).map(rootSection));
+  renderSoundPick();
+}
+
+// ---------- Sound tab: the voice-over and the music from a file of the Uploads ----------
+
+type Track = 'voice' | 'music';
+const TRACKS: Track[] = ['voice', 'music'];
+const trackTabs = (track: Track) => [...document.querySelectorAll<HTMLButtonElement>(`.sound-tabs[data-track=${track}] [role=tab]`)];
+/** Tracks whose tab the user (or the first look at the Uploads) has already chosen. */
+const tabChosen = new Set<Track>();
+
+/** Every sound file of the Uploads, the one in use first, to choose the voice-over or the music from. */
+function renderSoundPick(): void {
+  const sounds = (library?.items ?? []).filter((item) => item.kind === 'audio');
+  for (const track of TRACKS) {
+    const inUse = track === 'music' ? musicInUse : voiceInUse;
+    const sorted = [...sounds].sort((a, b) => Number(b.src === inUse) - Number(a.src === inUse));
+    document.querySelector<HTMLElement>(`#${track}-pick-none`)!.hidden = sounds.length > 0;
+    document.querySelector<HTMLElement>(`#${track}-pick-list`)!.replaceChildren(...sorted.map((item) => musicRow(item, track)));
+    // Sound files already there (uploaded or made earlier): choosing one comes first; otherwise making one.
+    if (library && !tabChosen.has(track)) showSoundTab(track, sounds.length > 0 ? 'pick' : 'make');
+  }
+}
+
+/** Show Generate or From uploads of a track. */
+function showSoundTab(track: Track, which: 'make' | 'pick'): void {
+  tabChosen.add(track);
+  for (const tab of trackTabs(track)) {
+    const on = tab.id === `${track}-tab-${which}`;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = !on;
+  }
+}
+
+function initSoundPick(): void {
+  // Each section folds to its header, remembered like Properties and Layers.
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sound-fold]')) {
+    const section = button.closest<HTMLElement>('.sound-section')!;
+    const key = `mini-canvas:folded:sound-${button.dataset.soundFold}`;
+    const what = section.getAttribute('aria-label') ?? '';
+    const setFolded = (folded: boolean) => {
+      section.classList.toggle('folded', folded);
+      button.setAttribute('aria-expanded', String(!folded));
+      button.title = `${folded ? 'Show' : 'Minimize'} ${what}`;
+      button.setAttribute('aria-label', button.title);
+    };
+    try {
+      setFolded(localStorage.getItem(key) === '1');
+    } catch {
+      /* starts open */
+    }
+    button.addEventListener('click', () => {
+      const folded = !section.classList.contains('folded');
+      setFolded(folded);
+      try {
+        localStorage.setItem(key, folded ? '1' : '0');
+      } catch {
+        /* not remembered */
+      }
+    });
+  }
+  document.querySelector('.rail-btn[data-tab="sound"]')?.addEventListener('click', () => void load());
+  for (const track of TRACKS) {
+    const tabs = trackTabs(track);
+    const which = (tab: HTMLElement) => (tab.id.endsWith('-pick') ? 'pick' : 'make');
+    for (const [index, tab] of tabs.entries()) {
+      tab.addEventListener('click', () => {
+        showSoundTab(track, which(tab));
+        if (which(tab) === 'pick') void load();
+      });
+      tab.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+        showSoundTab(track, which(next));
+        next.focus();
+      });
+    }
+
+    // A file uploaded here goes into Assets and is used on this track right away.
+    const upload = document.querySelector<HTMLInputElement>(`#${track}-upload`)!;
+    const label = document.querySelector<HTMLElement>(`#${track}-upload-label`)!;
+    const error = document.querySelector<HTMLElement>(`#${track}-pick-error`)!;
+    upload.addEventListener('change', async () => {
+      const file = upload.files?.[0];
+      if (!file) return;
+      const idle = label.textContent;
+      const box = upload.closest<HTMLElement>('.upload')!;
+      box.classList.add('busy');
+      label.textContent = 'Uploading…';
+      error.hidden = true;
+      try {
+        const res = await fetch(`/api/audio?folder=asset&name=${encodeURIComponent(file.name.slice(0, 120))}`, {
+          method: 'POST',
+          headers: { 'content-type': file.type || 'application/octet-stream' },
+          body: file,
+        });
+        const body = (await res.json().catch(() => ({}))) as { src?: string; name?: string; duration?: number; error?: string };
+        if (!res.ok || !body.src) throw new Error(body.error ?? `Failed to upload ${file.name}.`);
+        if (track === 'music') await useMusic(body.src, body.name || file.name, body.duration ?? 0);
+        else await useVoice(body.src, body.name || file.name, body.duration ?? 0);
+      } catch (err) {
+        error.textContent = err instanceof Error ? err.message : String(err);
+        error.hidden = false;
+      }
+      box.classList.remove('busy');
+      label.textContent = idle;
+      upload.value = '';
+      await load();
+    });
+  }
 }
 
 async function uploadFile(file: File): Promise<void> {
@@ -498,7 +614,11 @@ export function initUploads(): void {
     musicInUse = music;
     voiceInUse = voice;
     render();
+    // A sound just made (voice-over from a script, generated music) is a new file of the Uploads.
+    const known = new Set((library?.items ?? []).map((item) => item.src));
+    if ((music && !known.has(music)) || (voice && !known.has(voice))) void load();
   });
+  initSoundPick();
   void load();
   // The agent and the chat add files too: refresh whenever the menu is opened.
   document.querySelector('.rail-btn[data-tab="uploads"]')?.addEventListener('click', () => void load());

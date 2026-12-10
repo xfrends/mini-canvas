@@ -5,7 +5,8 @@
  *
  * GET    /api/designs          -> { activeId, designs, project, projects } (newest first)
  * POST   /api/designs          -> actions:
- *   { action: "new", designSystem }   new design (a design system is required), active right away
+ *   { action: "new", designSystem, preset? }   new design (a design system is required), active right away;
+ *                                     `preset` = its size, which makes it a slide design or a video
  *   { action: "switch", id }          switch designs; its canvas is loaded too
  *   { action: "rename", id, title }   rename
  *   { action: "duplicate", id }       copy the design (canvas + design system); the copy becomes active
@@ -16,6 +17,7 @@
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
+import { presetSchema } from '../../lib/canvas.ts';
 import { designSystemSchema } from '../../lib/design-system.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 import {
@@ -35,7 +37,7 @@ export const prerender = false;
 
 const designId = z.string().regex(DESIGN_ID_RE);
 const bodySchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('new'), designSystem: designSystemSchema }),
+  z.object({ action: z.literal('new'), designSystem: designSystemSchema, preset: presetSchema.optional() }),
   z.object({ action: z.literal('switch'), id: designId }),
   z.object({ action: z.literal('rename'), id: designId, title: z.string().max(200) }),
   z.object({ action: z.literal('duplicate'), id: designId }),
@@ -64,7 +66,7 @@ export const POST: APIRoute = async ({ request }) => {
   }
   if (isChatRunning()) return busy();
   if (body.action === 'new') {
-    await createDesign(body.designSystem);
+    await createDesign(body.designSystem, { preset: body.preset });
     return listing();
   }
   const store =

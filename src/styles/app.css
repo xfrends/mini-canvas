@@ -2840,35 +2840,40 @@ body.resizing-rows {
   align-content: start;
 }
 
-/* ---------- Slides / Timeline switch and the timeline (video designs) ---------- */
+/* ---------- The timeline (video designs) ---------- */
 
-.strip-switch {
-  display: flex;
-  gap: 2px;
-  padding: 4px 14px 0;
-  border-top: 1px solid var(--line);
-  background: var(--panel);
-}
-
-.strip-switch button {
-  padding: 3px 10px;
-  border: 0;
-  border-radius: 6px 6px 0 0;
+/* Add a scene (after the last) and delete the one being edited. */
+.tl-scene-add {
+  flex: none;
+  width: 28px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
   cursor: pointer;
 }
 
-.strip-switch button[aria-pressed='true'] {
-  background: var(--bg);
-  color: var(--text);
-  font-weight: 600;
+.tl-scene-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
-.strip-switch:not([hidden]) ~ :is(.slides, .timeline) {
-  border-top: 0;
+.tl-scene-delete {
+  margin-left: auto;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tl-scene-delete:hover {
+  background: var(--line);
+  color: var(--text);
 }
 
 .timeline {
@@ -3765,7 +3770,7 @@ body.resizing-rows {
   margin-top: 14px;
 }
 
-.sound-choose {
+.sound-open {
   display: block;
   width: 100%;
   min-width: 0;
@@ -4571,6 +4576,99 @@ body.home {
 
 /* ---------- Voice-over from a script (tts.ts) ---------- */
 
+/* Sound tab: Voice-over and Music are two sections with a header each, as Properties and Layers. */
+.sound-pane {
+  gap: 0;
+  padding: 0;
+}
+
+.sound-section + .sound-section {
+  border-top: 1px solid var(--line);
+}
+
+.sound-section.folded .layers-head {
+  border-bottom: 0;
+}
+
+.sound-section:last-child.folded {
+  border-bottom: 1px solid var(--line);
+}
+
+.sound-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.sound-body > p {
+  margin: 0;
+}
+
+.sound-section.folded > .sound-body {
+  display: none;
+}
+
+.sound-body .sound-tabs,
+.sound-body .tts {
+  margin-top: 0;
+}
+
+/* From uploads: five files show, the rest scroll. */
+.sound-pick-list {
+  max-height: 148px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.sound-pick-list:empty {
+  display: none;
+}
+
+/* Generate / From uploads: the two ways to get a voice-over or music. */
+.sound-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.sound-tabs button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sound-tabs button:hover {
+  color: var(--text);
+}
+
+.sound-tabs button[aria-selected='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tts[hidden] {
+  display: none;
+}
+
+.voice-upload {
+  padding: 8px;
+  font-size: 13px;
+}
+
+.music-use.plain {
+  cursor: default;
+}
+
 .tts {
   display: grid;
   gap: 8px;
@@ -4581,13 +4679,7 @@ body.home {
   min-height: 76px;
 }
 
-.tts-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-
-.tts-actions .btn:disabled {
+.tts .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -4628,6 +4720,10 @@ body.home {
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
+}
+
+.tts-engine[hidden] {
+  display: none;
 }
 
 .tts-engine legend {
@@ -5006,6 +5102,11 @@ body:has(#bottom-panel[data-view='timeline']) .props {
   margin: 0;
   border-radius: 0;
   cursor: pointer;
+}
+
+/* Paused at the playhead: only looked at, so presses reach the canvas under it. */
+.vp-stage.vp-scrub {
+  pointer-events: none;
 }
 
 /* Where the subtitles sit, to drag on the canvas (subtitle-gizmo.ts). */
