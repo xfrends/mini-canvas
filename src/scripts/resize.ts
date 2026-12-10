@@ -7,6 +7,9 @@
  * The bottom panel (slide strip or timeline) has the same kind of handle on its top edge, for
  * its height: dragging it up gives the panel more room and the canvas less. The strip and the
  * timeline each remember their own height.
+ *
+ * Inside the right panel, the line between Properties and Layers can be dragged too: it sets
+ * the height of Properties, and Layers takes the rest.
  */
 interface PanelConfig {
   /** CSS variable read by app.css. */
@@ -172,7 +175,78 @@ function setupBottom(handle: HTMLElement): void {
   });
 }
 
+/** Least height of Properties and of Layers when the line between them is dragged. */
+const MIN_SPLIT = 90;
+
+/** The handle between Properties and Layers: the height of Properties. */
+function setupSplit(handle: HTMLElement): void {
+  const panel = handle.closest<HTMLElement>('.layers')!;
+  const props = panel.querySelector<HTMLElement>('.props')!;
+  const cssVar = '--props-h';
+  const key = 'mini-canvas:propsHeight';
+
+  const apply = (height: number) => {
+    // Properties and Layers share what the panel has: neither goes below its minimum.
+    const room = props.offsetHeight + handle.parentElement!.offsetHeight - MIN_SPLIT;
+    root.style.setProperty(cssVar, `${Math.round(Math.max(MIN_SPLIT, Math.min(height, room)))}px`);
+    panel.classList.add('sized-split');
+  };
+  const save = () => {
+    try {
+      localStorage.setItem(key, String(props.offsetHeight));
+    } catch {
+      /* not remembered */
+    }
+  };
+  try {
+    const stored = Number(localStorage.getItem(key));
+    if (stored > 0) {
+      root.style.setProperty(cssVar, `${Math.max(MIN_SPLIT, stored)}px`);
+      panel.classList.add('sized-split');
+    }
+  } catch {
+    /* ignore */
+  }
+
+  let start: { y: number; height: number } | null = null;
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    start = { y: event.clientY, height: props.offsetHeight };
+    handle.setPointerCapture(event.pointerId);
+    document.body.classList.add('resizing', 'resizing-rows');
+    event.preventDefault();
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (start) apply(start.height + (event.clientY - start.y));
+  });
+  const finish = () => {
+    if (!start) return;
+    start = null;
+    document.body.classList.remove('resizing', 'resizing-rows');
+    save();
+  };
+  handle.addEventListener('pointerup', finish);
+  handle.addEventListener('pointercancel', finish);
+  handle.addEventListener('dblclick', () => {
+    root.style.removeProperty(cssVar);
+    panel.classList.remove('sized-split');
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+  });
+  handle.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    apply(props.offsetHeight + (event.key === 'ArrowDown' ? KEY_STEP : -KEY_STEP));
+    save();
+  });
+}
+
 export function initResizers(): void {
+  const split = document.querySelector<HTMLElement>('[data-resize="split"]');
+  if (split) setupSplit(split);
   const bottom = document.querySelector<HTMLElement>('[data-resize="bottom"]');
   if (bottom) setupBottom(bottom);
   for (const handle of document.querySelectorAll<HTMLElement>('[data-resize]')) {

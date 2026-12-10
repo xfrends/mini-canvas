@@ -13,8 +13,14 @@
  * is drawn frame by frame by the same renderer and piped to ffmpeg as raw pictures (frames in
  * which nothing changes are drawn only once).
  *
- * Subtitles (the canvas's `captions`) are made from the clips' transcripts and laid over each
- * scene as such timed elements. Background music (`music`) is mixed under the finished video.
+ * A scene with a camera (`camera` keyframes on the slide) is seen through it: zoomed and moved as
+ * one picture. Without video clips the scene is drawn frame by frame through the camera, so it
+ * stays sharp at any zoom; with clips, the finished picture of the scene is enlarged by ffmpeg.
+ * Pinned elements and subtitles are laid over the camera's picture and do not move with it.
+ *
+ * Subtitles (the canvas's `captions`) are made from the transcripts of the clips and of the
+ * voice-over, and laid over each scene as such timed elements. Background music (`music`) and the voice-over (`voice`) are mixed
+ * into the finished video.
  *
  * Scene files carry uncompressed sound, which is encoded once at the very end: joining many
  * short scenes then leaves no gaps or clicks at the cuts.
@@ -29,11 +35,12 @@ import { mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import { isAnimated, isTimedStill, timeWindow } from '../scripts/animation.ts';
+import { cameraTrack, hasCamera, isAnimated, isTimedStill, timeWindow, type Ease, type Resolved } from '../scripts/animation.ts';
 import { captionElements, type Word } from '../scripts/captions.ts';
-import { audioFileOf } from './audio.ts';
+import { DUCK_LEVEL, DUCK_RAMP_SECONDS } from '../scripts/audio-mix.ts';
+import { audioFileOf, audioSeconds } from './audio.ts';
 import { TRANSITION_SECONDS, type CanvasState } from './canvas.ts';
-import { createMotionRenderer, renderLayerPng, slideBackgroundHex } from './render-png.ts';
+import { createMotionRenderer, createTextMeasure, renderLayerPng, slideBackgroundHex } from './render-png.ts';
 import { readTranscript } from './transcribe.ts';
 import { VideoError, ffmpegBin, runTool, videoFileOf, videoInfo } from './videos.ts';
 
@@ -60,8 +67,11 @@ type Layer =
   | { kind: 'still'; elements: Element[] }
   /** Drawn once, shown only from `from` until `until` (seconds of the scene). */
   | { kind: 'timed'; elements: Element[]; from: number; until: number }
-  | { kind: 'motion'; elements: Element[] }
-  | { kind: 'clip'; element: Element; file: string; hasAudio: boolean };
+  /** Drawn frame by frame; with `camera`, through the slide's camera. */
+  | { kind: 'motion'; elements: Element[]; camera?: boolean }
+  | { kind: 'clip'; element: Element; file: string; hasAudio: boolean }
+  /** Everything below this point is seen through the slide's camera. */
+  | { kind: 'camera' };
 
 /** More layers than this in one run of elements and the run is drawn the simple way. */
 const MAX_RUN_LAYERS = 24;
@@ -99,15 +109,15 @@ function splitRun(elements: Element[]): Layer[] {
   return simple;
 }
 
-/** A slide's elements as layers, bottom to top: each playable clip on its own, the rest in runs. */
-async function layersOf(slide: Slide, captions: Element[]): Promise<Layer[]> {
+/** Elements as layers, bottom to top: each playable clip on its own, the rest in runs. */
+async function stack(elements: Element[]): Promise<Layer[]> {
   const layers: Layer[] = [];
   let run: Element[] = [];
   const closeRun = () => {
     if (run.length > 0) layers.push(...splitRun(run));
     run = [];
   };
-  for (const element of slide.elements) {
+  for (const element of elements) {
     const file = element.type === 'video' && element.video ? await videoFileOf(element.video) : null;
     if (file) {
       closeRun();
@@ -119,9 +129,50 @@ async function layersOf(slide: Slide, captions: Element[]): Promise<Layer[]> {
     run.push(element);
   }
   closeRun();
-  // Subtitles lie over everything, clips included.
+  return layers;
+}
+
+/**
+ * A slide as layers, bottom to top. With a camera: what the camera moves first, then the pinned
+ * elements over its picture. Subtitles lie over everything, clips included.
+ */
+async function layersOf(slide: Slide, captions: Element[]): Promise<Layer[]> {
+  const camera = hasCamera(slide.camera);
+  const moved = camera ? slide.elements.filter((el) => !el.pinned) : slide.elements;
+  let layers = await stack(moved);
+  if (camera) {
+    // No clips: the whole picture is vector, so it is drawn through the camera and stays sharp.
+    if (!layers.some((layer) => layer.kind === 'clip')) layers = moved.length > 0 ? [{ kind: 'motion', elements: moved, camera: true }] : [];
+    else layers.push({ kind: 'camera' });
+    layers.push(...(await stack(slide.elements.filter((el) => el.pinned))));
+  }
   if (captions.length > 0) layers.push(...splitRun(captions));
   return layers;
+}
+
+const EASE_EXPR: Record<Ease, (p: string) => string> = {
+  linear: (p) => p,
+  in: (p) => `${p}*${p}*${p}`,
+  out: (p) => `(1-pow(1-${p},3))`,
+  'in-out': (p) => `if(lt(${p},0.5),4*${p}*${p}*${p},1-pow(2-2*${p},3)/2)`,
+};
+
+/**
+ * One value of a keyframe track over time, as an ffmpeg expression in `t` (the same curve as
+ * trackAt() in scripts/animation.ts). `times` multiplies the value.
+ */
+function trackExpr<F extends string>(track: Resolved<F>[], field: F, times = 1): string {
+  const n = (value: number) => `(${value.toFixed(5)})`;
+  const value = (i: number) => (track[i]![field] as number) * times;
+  let expr = n(value(track.length - 1));
+  for (let i = track.length - 1; i >= 1; i--) {
+    const [from, to] = [track[i - 1]!, track[i]!];
+    if (to.t - from.t < 1e-6) continue;
+    const p = `((t-${n(from.t)})/${n(to.t - from.t)})`;
+    const glide = value(i) === value(i - 1) ? n(value(i)) : `(${n(value(i - 1))}+${n(value(i) - value(i - 1))}*${EASE_EXPR[to.ease](p)})`;
+    expr = `if(lt(t,${n(to.t)}),${glide},${expr})`;
+  }
+  return expr;
 }
 
 /** Write to a pipe, waiting when it is full. */
@@ -202,6 +253,18 @@ async function renderScene(state: CanvasState, slide: Slide, captions: Element[]
   const drawn = captions.length > 0 ? { ...slide, elements: [...slide.elements, ...captions] } : slide;
   for (const [i, layer] of (await layersOf(slide, captions)).entries()) {
     const next = `base${i + 1}`;
+    if (layer.kind === 'camera') {
+      // The picture so far, enlarged and moved frame by frame over a plain background.
+      const track = cameraTrack(slide.camera);
+      const zoom = trackExpr(track, 'zoom');
+      filters.push(
+        `color=c=0x${slideBackgroundHex(state, slide)}:s=${width}x${height}:r=${FPS}:d=${seconds(length)}[cambg${i}]`,
+        `[${base}]scale=w='trunc(${width}*${zoom}/2)*2':h='trunc(${height}*${zoom}/2)*2':eval=frame:flags=bicubic[camz${i}]`,
+        `[cambg${i}][camz${i}]overlay=x='${width / 2}-${trackExpr(track, 'x', width)}*${zoom}':y='${height / 2}-${trackExpr(track, 'y', height)}*${zoom}':eval=frame:format=auto[${next}]`,
+      );
+      base = next;
+      continue;
+    }
     if (layer.kind === 'still' || layer.kind === 'timed') {
       if (layer.kind === 'timed' && layer.from >= length) continue; // never on screen
       const file = path.join(dir, `layer-${i}.png`);
@@ -214,7 +277,7 @@ async function renderScene(state: CanvasState, slide: Slide, captions: Element[]
           : '';
       filters.push(`[${base}][${input}:v]overlay=0:0:format=auto${shown}[${next}]`);
     } else if (layer.kind === 'motion') {
-      const renderer = await createMotionRenderer(state, drawn, layer.elements);
+      const renderer = await createMotionRenderer(state, drawn, layer.elements, layer.camera);
       inputs.push('-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${state.width}x${state.height}`, '-r', String(FPS), '-i', `pipe:${3 + feeds.length}`);
       feeds.push(async (pipe) => {
         for (let n = 0; n < frames; n++) {
@@ -271,22 +334,57 @@ async function renderScene(state: CanvasState, slide: Slide, captions: Element[]
 /** Seconds over which the music fades out at the end of the video. */
 const MUSIC_FADE_SECONDS = 1;
 
-/** The joined scenes as the final MP4: sound encoded once, with the background music mixed under it. */
+/**
+ * The joined scenes as the final MP4: sound encoded once, with the two extra tracks mixed in.
+ * The music runs under the whole video and fades out at the end; the voice-over starts at its
+ * second and plays once, and (if it ducks) the music is turned down while it plays.
+ */
 async function finish(state: CanvasState, total: number, joined: string, output: string) {
-  const music = state.music ? await audioFileOf(state.music.src) : null; // null: no music, or its file is gone
+  // null: no such track, or its file is gone.
+  const music = state.music ? await audioFileOf(state.music.src) : null;
+  const voice = state.voice && state.voice.start < total ? await audioFileOf(state.voice.src) : null;
   const fade = Math.min(MUSIC_FADE_SECONDS, total / 2);
+  const inputs: string[] = [];
+  const graph: string[] = [];
+  const mixed = ['[0:a]'];
+  const clean = 'aresample=48000,aformat=channel_layouts=stereo';
+
+  if (music) {
+    inputs.push('-i', music);
+    let duck = '';
+    if (voice && state.voice!.duck) {
+      // The same curve as duckAt() in scripts/audio-mix.ts, written for ffmpeg. Numbers go in
+      // brackets: the ramp may start before 0, and "t--0.4" is not an expression.
+      const from = state.voice!.start;
+      const until = Math.min(total, from + ((await audioSeconds(voice)) || total));
+      const n = (value: number) => `(${value.toFixed(3)})`;
+      const r = DUCK_RAMP_SECONDS;
+      const low = DUCK_LEVEL;
+      const down = `1-${n(1 - low)}*(t-${n(from - r)})/${n(r)}`;
+      const up = `${n(low)}+${n(1 - low)}*(t-${n(until)})/${n(r)}`;
+      duck = `,volume='if(lte(t,${n(from - r)})+gte(t,${n(until + r)}),1,if(lt(t,${n(from)}),${down},if(gt(t,${n(until)}),${up},${n(low)})))':eval=frame`;
+    }
+    graph.push(
+      `[${inputs.length / 2}:a]${clean},volume=${state.music!.volume.toFixed(3)}${duck},` +
+        `atrim=0:${seconds(total)},afade=t=out:st=${seconds(total - fade)}:d=${seconds(fade)},apad[music]`,
+    );
+    mixed.push('[music]');
+  }
+  if (voice) {
+    inputs.push('-i', voice);
+    const delay = Math.round(state.voice!.start * 1000);
+    graph.push(
+      `[${inputs.length / 2}:a]${clean},volume=${state.voice!.volume.toFixed(3)},adelay=${delay}:all=1,` +
+        `atrim=0:${seconds(total)},apad[voice]`,
+    );
+    mixed.push('[voice]');
+  }
+  if (mixed.length > 1) graph.push(`${mixed.join('')}amix=inputs=${mixed.length}:normalize=0:duration=first[a]`);
+
   await runTool(ffmpegBin(), [
     '-v', 'error', '-y', '-i', joined,
-    ...(music
-      ? [
-          '-i', music,
-          '-filter_complex',
-          `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=${state.music!.volume.toFixed(3)},` +
-            `atrim=0:${seconds(total)},afade=t=out:st=${seconds(total - fade)}:d=${seconds(fade)},apad[music];` +
-            `[0:a][music]amix=inputs=2:normalize=0:duration=first[a]`,
-          '-map', '0:v', '-map', '[a]',
-        ]
-      : []),
+    ...inputs,
+    ...(graph.length > 0 ? ['-filter_complex', graph.join(';'), '-map', '0:v', '-map', '[a]'] : []),
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
     '-movflags', '+faststart', output,
   ]);
@@ -321,7 +419,8 @@ async function joinScenes(state: CanvasState, files: string[], lengths: number[]
       );
       length = offset + lengths[i]!;
     } else {
-      filters.push(`${v}[${i}:v]concat=n=2:v=1:a=0[v${i}]`, `${a}[${i}:a]concat=n=2:v=0:a=1[a${i}]`);
+      // concat counts time in microseconds; a transition after it needs the scenes' own unit back.
+      filters.push(`${v}[${i}:v]concat=n=2:v=1:a=0,settb=1/1000[v${i}]`, `${a}[${i}:a]concat=n=2:v=0:a=1[a${i}]`);
       length += lengths[i]!;
     }
     v = `[v${i}]`;
@@ -339,10 +438,11 @@ async function joinScenes(state: CanvasState, files: string[], lengths: number[]
   ]);
 }
 
-/** The transcripts of every clip in the design, if subtitles are on. */
+/** The transcripts of every clip in the design and of its voice-over, if subtitles are on. */
 async function transcripts(state: CanvasState): Promise<(video: string) => Word[] | undefined> {
   const found = new Map<string, Word[]>();
   if (state.captions) {
+    if (state.voice) found.set(state.voice.src, (await readTranscript(state.voice.src))?.words ?? []);
     for (const slide of state.slides) {
       for (const el of slide.elements) {
         if (el.type !== 'video' || !el.video || found.has(el.video)) continue;
@@ -385,6 +485,8 @@ export async function renderVideo(
   try {
     const transitions = state.slides.some((_, i) => transitionInto(state, i));
     const wordsOf = await transcripts(state);
+    const measure = state.captions ? await createTextMeasure() : undefined;
+    let sceneStart = 0;
     const files: string[] = [];
     const lengths: number[] = [];
     for (const [i, slide] of state.slides.entries()) {
@@ -393,7 +495,8 @@ export async function renderVideo(
       const wanted = slide.duration + (transitionInto(state, i + 1 < state.slides.length ? i + 1 : 0) ? TRANSITION_SECONDS : 0);
       const length = Math.max(1, Math.round(wanted * FPS)) / FPS;
       const file = path.join(dir, `scene-${String(i + 1).padStart(2, '0')}.mkv`);
-      const captions = captionElements(state as unknown as Parameters<typeof captionElements>[0], slide as unknown as Parameters<typeof captionElements>[1], wordsOf) as unknown as Element[];
+      const captions = captionElements(state as unknown as Parameters<typeof captionElements>[0], slide as unknown as Parameters<typeof captionElements>[1], sceneStart, wordsOf, measure) as unknown as Element[];
+      sceneStart += slide.duration;
       // Scenes that will be encoded once more when joined are kept at a higher quality.
       await renderScene(state, slide, captions, length, transitions ? 14 : 20, dir, file);
       files.push(file);

@@ -8,8 +8,8 @@
 import { execFile } from 'node:child_process';
 import { Resvg, type ResvgRenderOptions } from '@resvg/resvg-js';
 import { parseHTML } from 'linkedom';
-import { animationAt, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
-import { applyAnimation, renderAnimated, renderElement, squeezeText } from '../scripts/render.ts';
+import { cameraAt, cameraTrack, animationAt, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
+import { applyAnimation, cameraTransform, renderAnimated, renderElement, squeezeText } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
 import { readUpload } from './uploads.ts';
 
@@ -288,11 +288,14 @@ const NEEDS_SYSTEM_FONTS = /[^\u0000-\u052F\u1E00-\u20CF\u2100-\u214F\u2190-\u21
  *
  * `frame(t)` returns the picture `t` seconds into the scene as raw RGBA pixels the size of the
  * canvas, alpha premultiplied (what resvg produces; ffmpeg is told so).
+ *
+ * With `camera`, the elements are seen through the slide's camera (zoomed and moved as one).
  */
 export async function createMotionRenderer(
   state: CanvasState,
   slide: Slide,
   elements: Slide['elements'],
+  camera = false,
 ): Promise<{ frame(t: number): Buffer }> {
   const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
   root.setAttribute('xmlns', SVG_NS);
@@ -301,9 +304,12 @@ export async function createMotionRenderer(
   root.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
   type RenderEl = Parameters<typeof renderElement>[0];
   const siblings = slide.elements as unknown as RenderEl[];
+  const view = serverDocument.createElementNS(SVG_NS, 'g') as unknown as Element;
+  root.append(view);
+  const track = camera ? cameraTrack(slide.camera ?? []) : null;
   const parts = elements.map((el) => {
     const wrapper = renderAnimated(el as unknown as RenderEl, siblings) as unknown as Element;
-    root.append(wrapper);
+    view.append(wrapper);
     return { el: el as unknown as RenderEl, wrapper, words: el.type === 'text' ? wordCount(el.text) : 0 };
   });
   await inlineImages(root);
@@ -311,7 +317,7 @@ export async function createMotionRenderer(
   // Text is fitted once, at rest: squeezing does not depend on the animation.
   fitTexts(root, available.measure);
   // Loading every system font costs ~0.1s per frame, so it is done only for scripts that need it.
-  const needsAll = elements.some((el) => NEEDS_SYSTEM_FONTS.test(el.text ?? ''));
+  const needsAll = elements.some((el) => NEEDS_SYSTEM_FONTS.test(el.text ?? '') || el.cells?.some((row) => row.some((cell) => NEEDS_SYSTEM_FONTS.test(cell))));
   const font = needsAll ? available.render : available.measure;
   const travel = travelFor(state);
 
@@ -320,12 +326,38 @@ export async function createMotionRenderer(
   return {
     frame(t: number): Buffer {
       const states = parts.map((part) => animationAt(part.el, t, travel, part.words));
-      const key = states.map(stateKey).join('|');
+      const seen = track ? cameraTransform(cameraAt(track, t), state.width, state.height) : '';
+      const key = states.map(stateKey).join('|') + '@' + seen;
       if (last && key === lastKey) return last;
       parts.forEach((part, i) => applyAnimation(part.wrapper, part.el, states[i]!));
+      if (seen) view.setAttribute('transform', seen);
+      else view.removeAttribute('transform');
       last = new Resvg(root.outerHTML, { font, fitTo: { mode: 'original' } }).render().pixels;
       lastKey = key;
       return last;
     },
+  };
+}
+
+/**
+ * Measures text for the subtitles (scripts/captions.ts): the width in px of `text` in the sans
+ * typeface at `size` px. Widths are measured once per text at one size and scaled.
+ */
+export async function createTextMeasure(): Promise<(text: string, size: number, bold: boolean) => number> {
+  const font = (await fonts()).measure;
+  const known = new Map<string, number>();
+  const REFERENCE = 100;
+  return (text, size, bold) => {
+    const key = `${bold ? 'b' : 'r'}${text}`;
+    let width = known.get(key);
+    if (width === undefined) {
+      const el = { type: 'text', x: 0, y: 0, width: 100000, height: REFERENCE / 0.8, text, bold, fontFamily: 'sans', fill: '#000', align: 'left', animIn: 'none' };
+      const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
+      root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0]) as unknown as Element);
+      const node = root.querySelector('text');
+      width = (node && naturalWidth(node, root, font)) || text.length * REFERENCE * 0.56;
+      known.set(key, width);
+    }
+    return (width * size) / REFERENCE;
   };
 }

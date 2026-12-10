@@ -72,6 +72,17 @@ export async function saveAudio(body: ReadableStream<Uint8Array>, name = ''): Pr
   }
 }
 
+/** Length of a sound file in seconds (0 if it cannot be read). */
+export async function audioSeconds(file: string): Promise<number> {
+  try {
+    const out = await runTool(ffprobeBin(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], 60_000);
+    const length = Number(out.toString('utf8'));
+    return length > 0 ? length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Uploaded music, newest first. Files saved before names were kept have an empty name. */
 export async function listAudio(): Promise<AudioInfo[]> {
   let names: string[];

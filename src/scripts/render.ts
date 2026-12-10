@@ -114,6 +114,12 @@ export interface CanvasElement {
   animDuration: number;
   animOut: AnimOut;
   animEnd: number;
+  /** Its own motion during the scene (animation.ts). */
+  keyframes?: Keyframe[];
+  /** true = the scene's camera does not move it. */
+  pinned?: boolean;
+  /** true = locked in place in the editor: it cannot be dragged, resized or deleted. */
+  locked?: boolean;
   opacity: number;
   radius: number;
   fontFamily: 'sans' | 'serif' | 'mono';
@@ -130,6 +136,8 @@ export interface Slide {
   /** Video export: seconds on screen, and the transition into this slide. */
   duration: number;
   transition: 'none' | 'fade' | 'slide';
+  /** Video export: the camera's keyframes during this slide. */
+  camera?: CameraKey[];
 }
 export interface DesignSystem {
   name: string;
@@ -146,18 +154,30 @@ export interface CanvasState {
   slides: Slide[];
   designSystem: DesignSystem | null;
   /** Background music of the video, or null. */
-  music: { src: string; volume: number; name: string } | null;
+  music: { src: string; volume: number; name: string; duration: number } | null;
+  /** Voice-over of the video (its own track, apart from the music), or null. */
+  voice: { src: string; volume: number; name: string; duration: number; start: number; duck: boolean } | null;
   /** Subtitles of the video (see captions.ts), or null. */
-  captions: { size: number; position: number; color: string; maxWords: number; plate: boolean } | null;
+  captions: {
+    size: number;
+    position: number;
+    color: string;
+    maxWords: number;
+    plate: boolean;
+    highlight?: 'none' | 'color' | 'box';
+    highlightColor?: string;
+    /** Center of the line sideways, as a share of the canvas width (0.5 = the middle). */
+    x?: number;
+  } | null;
 }
 
-import type { AnimIn, AnimOut, AnimationState } from './animation.ts';
+import { cameraMatrix, type AnimIn, type AnimOut, type AnimationState, type CameraKey, type CameraState, type Keyframe } from './animation.ts';
 import { renderDiagram } from './diagram.ts';
 import { renderConnector, renderNode } from './nodes.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const FONT_STACKS: Record<CanvasElement['fontFamily'], string> = {
+export const FONT_STACKS: Record<CanvasElement['fontFamily'], string> = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   serif: 'Georgia, "Times New Roman", serif',
   mono: 'ui-monospace, Menlo, Consolas, "Liberation Mono", monospace',
@@ -696,10 +716,12 @@ export function applyAnimation(wrapper: Element, el: CanvasElement, state: Anima
 
   const parts: string[] = [];
   if (state.dx !== 0 || state.dy !== 0) parts.push(`translate(${state.dx.toFixed(2)} ${state.dy.toFixed(2)})`);
-  if (state.scale !== 1) {
+  if (state.scale !== 1 || state.rotate !== 0) {
     const cx = el.x + el.width / 2;
     const cy = el.y + el.height / 2;
-    parts.push(`translate(${cx} ${cy}) scale(${state.scale.toFixed(4)}) translate(${-cx} ${-cy})`);
+    const turn = state.rotate !== 0 ? ` rotate(${state.rotate.toFixed(3)})` : '';
+    const size = state.scale !== 1 ? ` scale(${state.scale.toFixed(4)})` : '';
+    parts.push(`translate(${cx} ${cy})${turn}${size} translate(${-cx} ${-cy})`);
   }
   if (parts.length > 0) wrapper.setAttribute('transform', parts.join(' '));
   else wrapper.removeAttribute('transform');
@@ -709,4 +731,11 @@ export function applyAnimation(wrapper: Element, el: CanvasElement, state: Anima
     if (shown < 1) span.setAttribute('fill-opacity', String(Math.round(shown * 1000) / 1000));
     else span.removeAttribute('fill-opacity');
   }
+}
+
+/** The SVG `transform` that shows a canvas the way a camera sees it ('' = the whole canvas). */
+export function cameraTransform(camera: CameraState, width: number, height: number): string {
+  if (camera.zoom === 1 && camera.x === 0.5 && camera.y === 0.5) return '';
+  const m = cameraMatrix(camera, width, height);
+  return `translate(${m.dx.toFixed(3)} ${m.dy.toFixed(3)}) scale(${m.scale.toFixed(5)})`;
 }

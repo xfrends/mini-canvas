@@ -103,7 +103,11 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
       </nav>
 
       <div class="home-foot">
-        <a href="/integrations">
+        <a href="/settings" data-embed="settings" title="Voice-over and music generators">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg>
+          <span>Settings</span>
+        </a>
+        <a href="/integrations" data-embed="integrations">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5M15 7l5 5-5 5"></path></svg>
           <span>Integrate</span>
         </a>
@@ -119,6 +123,9 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
         }
       </div>
     </aside>
+
+    <!-- Settings and Integrate open here, beside the menu, instead of on a page of their own (the script below). -->
+    <iframe id="home-embed" class="home-embed" title="Settings" hidden></iframe>
 
     <main class="home-main" data-view={view}>
       <header class="home-head">
@@ -281,6 +288,40 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
         </div>
       </form>
     </dialog>
+
+    <script>
+      // Settings and Integrate: shown in place of the designs, without leaving the start page.
+      // The address keeps #settings / #integrations, so a reload or the back button works.
+      const frame = document.querySelector<HTMLIFrameElement>('#home-embed')!;
+      const main = document.querySelector<HTMLElement>('.home-main')!;
+      const links = [...document.querySelectorAll<HTMLAnchorElement>('a[data-embed]')];
+      const current = document.querySelector<HTMLElement>('.home-nav [aria-current]');
+
+      function showEmbed(): void {
+        const link = links.find((a) => `#${a.dataset.embed}` === location.hash);
+        frame.hidden = !link;
+        main.hidden = !!link;
+        for (const a of links) a.toggleAttribute('aria-current', a === link);
+        if (link) current?.removeAttribute('aria-current');
+        else current?.setAttribute('aria-current', 'page');
+        if (!link) return;
+        frame.title = link.textContent?.trim() ?? '';
+        const src = `${link.getAttribute('href')}?embed`;
+        if (frame.dataset.shown === src) return;
+        frame.dataset.shown = src;
+        // replace(): the page inside must not add a step of its own to the back button.
+        frame.contentWindow?.location.replace(src);
+      }
+      for (const link of links) {
+        link.addEventListener('click', (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; // a new tab still gets the page
+          event.preventDefault();
+          location.hash = link.dataset.embed!;
+        });
+      }
+      window.addEventListener('hashchange', showEmbed);
+      showEmbed();
+    </script>
 
     <script>
       import '../scripts/projects.ts';

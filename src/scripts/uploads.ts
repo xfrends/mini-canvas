@@ -10,7 +10,7 @@
  */
 import { onCanvasChange } from './canvas-view.ts';
 import { addImageElement } from './editor.ts';
-import { addClip, uploadClip, useMusic, type ClipInfo } from './video.ts';
+import { addClip, removeSound, uploadClip, useMusic, useVoice, type ClipInfo } from './video.ts';
 
 interface Root {
   id: string;
@@ -51,6 +51,7 @@ let closed = new Set<string>();
 let videoCanvas = false;
 /** The music the design uses now, to mark it in the list. */
 let musicInUse = '';
+let voiceInUse = '';
 /** One player for listening to music in the list. */
 const player = new Audio();
 player.addEventListener('ended', () => render());
@@ -142,6 +143,9 @@ async function change(body: Record<string, unknown>): Promise<boolean> {
   }
 }
 
+/** Read the library again (a file was added outside this menu, e.g. a generated voice-over). */
+export const reloadUploads = () => load();
+
 async function load(): Promise<void> {
   try {
     const res = await fetch('/api/library', { cache: 'no-store' });
@@ -221,12 +225,13 @@ function dragSource(node: HTMLElement, item: Item): void {
   });
 }
 
-/** A piece of music: listen to it, or click its name to make it the video's music. */
+/** A sound file: listen to it, then use it as the video's music or as its voice-over. */
 function musicRow(item: Item): HTMLElement {
   const row = document.createElement('div');
   row.className = 'music-item';
-  const used = item.src === musicInUse;
-  if (used) row.classList.add('used');
+  const asMusic = item.src === musicInUse;
+  const asVoice = item.src === voiceInUse;
+  if (asMusic || asVoice) row.classList.add('used');
   const playing = !player.paused && player.src.endsWith(item.src);
 
   const listen = toolButton(playing ? 'pause' : 'play', playing ? 'Stop' : 'Listen', () => {
@@ -238,22 +243,36 @@ function musicRow(item: Item): HTMLElement {
     render();
   });
 
-  const name = item.audio?.name || 'Music';
-  const use = document.createElement('button');
-  use.type = 'button';
-  use.className = 'music-use';
-  use.title = used ? "This is the video's music" : "Use as the video's music";
-  use.setAttribute('aria-pressed', String(used));
-  use.innerHTML = icon('music', 14);
+  const name = item.audio?.name || 'Sound';
+  const duration = item.audio?.duration ?? 0;
+  const title = document.createElement('div');
+  title.className = 'music-use';
+  title.title = name;
   const label = document.createElement('span');
   label.textContent = name;
   const meta = document.createElement('small');
-  meta.textContent = used ? 'In use' : item.audio?.duration ? clock(item.audio.duration) : '';
-  use.append(label, meta);
-  use.addEventListener('click', () => void useMusic(item.src, name));
-  dragSource(use, item);
+  meta.textContent = duration ? clock(duration) : '';
+  title.append(label, meta);
+  dragSource(title, item);
 
-  row.append(listen, use, moveMenu(item));
+  // One button per sound track of the video; pressing the one in use takes the sound off again.
+  const track = (text: string, which: 'music' | 'voice', used: boolean) => {
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'sound-pick';
+    pick.textContent = text;
+    pick.setAttribute('aria-pressed', String(used));
+    const what = which === 'music' ? "the video's music" : "the video's voice-over";
+    pick.title = used ? `This is ${what}. Press to take it off.` : `Use as ${what}`;
+    pick.addEventListener('click', () => {
+      if (used) void removeSound(which);
+      else if (which === 'music') void useMusic(item.src, name, duration);
+      else void useVoice(item.src, name, duration);
+    });
+    return pick;
+  };
+
+  row.append(listen, title, track('Music', 'music', asMusic), track('Voice', 'voice', asVoice), moveMenu(item));
   return row;
 }
 
@@ -473,9 +492,11 @@ export function initUploads(): void {
   onCanvasChange((state) => {
     const now = state.preset === 'youtube' || state.preset === 'ig-reels';
     const music = state.music?.src ?? '';
-    if (now === videoCanvas && music === musicInUse) return;
+    const voice = state.voice?.src ?? '';
+    if (now === videoCanvas && music === musicInUse && voice === voiceInUse) return;
     videoCanvas = now;
     musicInUse = music;
+    voiceInUse = voice;
     render();
   });
   void load();

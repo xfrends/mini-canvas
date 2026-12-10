@@ -1,5 +1,6 @@
 /**
- * Left menu rail + side panel (Chat, Elements, Uploads, Text, Video, Designs).
+ * Left menu rail + side panel (Chat, Elements, Uploads, Text, Video / Scene, Sound, Subtitles,
+ * Designs). Sound and Subtitles are offered only in a video design (video.ts hides them otherwise).
  * Clicking a tab opens its panel; clicking the active tab or the close button in the
  * panel header closes it to give the canvas more room. The last tab is remembered per browser.
  */

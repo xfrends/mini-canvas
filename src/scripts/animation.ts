@@ -7,10 +7,44 @@
  * In:  the element is absent before `animStart`, then appears over `animDuration` seconds
  *      (`appear`: at once).
  * Out: with `animEnd` > 0 the element is gone from that second; `animOut` plays just before it.
+ * In between, `keyframes` move, scale, turn and fade it. A scene's camera is a keyframe track of
+ * the same kind (`cameraTrack`), applied to everything in the scene that is not pinned.
  */
 
 export type AnimIn = 'none' | 'appear' | 'fade' | 'rise' | 'drop' | 'slide-left' | 'slide-right' | 'pop' | 'words';
 export type AnimOut = 'none' | 'fade' | 'rise' | 'drop' | 'pop';
+
+/** How a value travels to a keyframe: at an even pace, starting slowly, landing softly, or both. */
+export type Ease = 'linear' | 'in' | 'out' | 'in-out';
+
+/**
+ * One moment of an element's own motion during its scene: `t` seconds in, the element is moved
+ * by (`dx`, `dy`) canvas px from its box, scaled and turned around its center, at this opacity.
+ * A field that is left out keeps the value it had at the keyframe before (or its rest value:
+ * no offset, scale 1, no turn, opacity 1). Values glide from one keyframe to the next.
+ */
+export interface Keyframe {
+  t: number;
+  dx?: number;
+  dy?: number;
+  scale?: number;
+  rotate?: number;
+  opacity?: number;
+  /** How the values arrive at this keyframe (default in-out). */
+  ease?: Ease;
+}
+
+/**
+ * One moment of a scene's camera: `zoom` (1 = the whole canvas) with the canvas point (`x`, `y`),
+ * as shares of its width and height, in the middle of the picture.
+ */
+export interface CameraKey {
+  t: number;
+  zoom?: number;
+  x?: number;
+  y?: number;
+  ease?: Ease;
+}
 
 export interface Animated {
   animIn: AnimIn;
@@ -18,6 +52,7 @@ export interface Animated {
   animDuration: number;
   animOut: AnimOut;
   animEnd: number;
+  keyframes?: Keyframe[];
 }
 
 export interface AnimationState {
@@ -30,6 +65,8 @@ export interface AnimationState {
   dy: number;
   /** Scale around the element's center. */
   scale: number;
+  /** Turn around the element's center, in degrees (clockwise). */
+  rotate: number;
   /** For `words`: how many words are shown, fractional (2.5 = two words and the third half faded in). Infinity = all. */
   words: number;
 }
@@ -37,7 +74,7 @@ export interface AnimationState {
 /** Seconds an exit animation takes. */
 export const OUT_SECONDS = 0.3;
 
-const REST: AnimationState = { visible: true, opacity: 1, dx: 0, dy: 0, scale: 1, words: Infinity };
+const REST: AnimationState = { visible: true, opacity: 1, dx: 0, dy: 0, scale: 1, rotate: 0, words: Infinity };
 const HIDDEN: AnimationState = { ...REST, visible: false, opacity: 0 };
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
@@ -48,9 +85,140 @@ const easeIn = (p: number) => p ** 3;
 /** Like easeOut, but goes a little past the end and settles back: the "pop". */
 const overshoot = (p: number) => 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2;
 
+// ---------- Keyframe tracks (elements and the camera share them) ----------
+
+const EASES: Record<Ease, (p: number) => number> = {
+  linear: (p) => p,
+  in: (p) => p ** 3,
+  out: (p) => 1 - (1 - p) ** 3,
+  'in-out': (p) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2),
+};
+
+/** A keyframe with every value filled in. */
+export type Resolved<F extends string> = { t: number; ease: Ease } & Record<F, number>;
+
+/**
+ * Keyframes in time order with every field filled in: a missing value is carried over from the
+ * keyframe before. The track always starts at second 0, at rest, unless a keyframe says otherwise.
+ */
+export function resolveTrack<F extends string>(
+  keys: readonly ({ t: number; ease?: Ease } & Partial<Record<F, number>>)[],
+  rest: Record<F, number>,
+): Resolved<F>[] {
+  const sorted = [...keys].sort((a, b) => a.t - b.t);
+  const fields = Object.keys(rest) as F[];
+  const out: Resolved<F>[] = [];
+  let current: Record<F, number> = { ...rest };
+  if (sorted.length === 0 || sorted[0]!.t > 0) out.push({ t: 0, ease: 'linear' as Ease, ...current });
+  for (const key of sorted) {
+    const next = { ...current };
+    for (const field of fields) {
+      const value = key[field];
+      if (typeof value === 'number' && Number.isFinite(value)) next[field] = value;
+    }
+    current = next;
+    out.push({ t: Math.max(0, key.t), ease: key.ease ?? 'in-out', ...next });
+  }
+  return out;
+}
+
+/** The values of a resolved track at second `t`. */
+export function trackAt<F extends string>(track: Resolved<F>[], t: number): Record<F, number> {
+  const first = track[0]!;
+  if (t <= first.t) return first;
+  for (let i = 1; i < track.length; i++) {
+    const to = track[i]!;
+    if (t >= to.t) continue;
+    const from = track[i - 1]!;
+    const e = EASES[to.ease]((t - from.t) / Math.max(1e-6, to.t - from.t));
+    const out = {} as Record<F, number>;
+    for (const field of Object.keys(from) as (F | 't' | 'ease')[]) {
+      if (field === 't' || field === 'ease') continue;
+      out[field] = from[field] + (to[field] - from[field]) * e;
+    }
+    return out;
+  }
+  return track.at(-1)!;
+}
+
+type MotionField = 'dx' | 'dy' | 'scale' | 'rotate' | 'opacity';
+const MOTION_REST: Record<MotionField, number> = { dx: 0, dy: 0, scale: 1, rotate: 0, opacity: 1 };
+
+/** Resolved tracks are kept per keyframe list: the same list is asked about on every frame. */
+const motionTracks = new WeakMap<object, Resolved<MotionField>[]>();
+function motionTrack(keys: Keyframe[]): Resolved<MotionField>[] {
+  let track = motionTracks.get(keys);
+  if (!track) motionTracks.set(keys, (track = resolveTrack<MotionField>(keys, MOTION_REST)));
+  return track;
+}
+
+export interface CameraState {
+  zoom: number;
+  /** The canvas point in the middle of the picture, as shares of the canvas width and height. */
+  x: number;
+  y: number;
+}
+
+export const CAMERA_REST: CameraState = { zoom: 1, x: 0.5, y: 0.5 };
+
+/**
+ * Cut a list of keyframes in two at second `at`, for a scene or element that is split there:
+ * `before` ends on the values reached at the cut, `after` starts from them at its second 0 (its
+ * times count from the cut). Together they move as the whole list did.
+ */
+function splitTrack<F extends string, K extends { t: number; ease?: Ease } & Partial<Record<F, number>>>(keys: readonly K[], rest: Record<F, number>, at: number): { before: K[]; after: K[] } {
+  if (keys.length === 0) return { before: [], after: [] };
+  const sorted = [...keys].sort((a, b) => a.t - b.t);
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  const reached = trackAt(resolveTrack<F>(sorted, rest), at);
+  const here = Object.fromEntries((Object.keys(rest) as F[]).map((field) => [field, round(reached[field])])) as Record<F, number>;
+  const later = sorted.filter((key) => key.t > at + 1e-6);
+  const earlier = sorted.filter((key) => key.t < at - 1e-6);
+  const before = [...earlier];
+  // Still on its way to a later keyframe: stop on the values it has at the cut.
+  if (later.length > 0) before.push({ t: round(at), ...here, ease: later[0]!.ease } as unknown as K);
+  const after = later.map((key) => ({ ...key, t: round(key.t - at) }));
+  after.unshift({ t: 0, ...here } as unknown as K);
+  return { before, after };
+}
+
+export const splitMotion = (keys: readonly Keyframe[], at: number) => splitTrack<MotionField, Keyframe>(keys, MOTION_REST, at);
+export const splitCamera = (keys: readonly CameraKey[], at: number) => splitTrack<'zoom' | 'x' | 'y', CameraKey>(keys, CAMERA_REST, at);
+export const MAX_ZOOM = 8;
+
+/**
+ * A scene's camera keyframes, resolved. Every keyframe is kept inside the canvas (zoom >= 1, and
+ * the middle point no closer to an edge than half the picture), so nothing outside the slide is
+ * ever shown; gliding between two such keyframes stays inside too.
+ */
+export function cameraTrack(keys: readonly CameraKey[]): Resolved<'zoom' | 'x' | 'y'>[] {
+  return resolveTrack<'zoom' | 'x' | 'y'>(keys, CAMERA_REST).map((key) => {
+    const zoom = Math.min(MAX_ZOOM, Math.max(1, key.zoom));
+    const edge = 1 / (2 * zoom);
+    const inside = (n: number) => Math.min(1 - edge, Math.max(edge, n));
+    return { ...key, zoom, x: inside(key.x), y: inside(key.y) };
+  });
+}
+
+/** True if the scene's camera ever leaves its rest position. */
+export function hasCamera(keys: readonly CameraKey[] | undefined): keys is CameraKey[] {
+  return Boolean(keys?.length) && cameraTrack(keys!).some((k) => k.zoom !== 1 || k.x !== 0.5 || k.y !== 0.5);
+}
+
+/** The camera at second `t` of its scene. */
+export const cameraAt = (track: Resolved<'zoom' | 'x' | 'y'>[], t: number): CameraState => trackAt(track, t);
+
+/**
+ * Where a canvas point lands in the picture under a camera: the picture shows the canvas scaled
+ * by `scale` and then moved by (`dx`, `dy`), in canvas px.
+ */
+export function cameraMatrix(camera: CameraState, width: number, height: number): { scale: number; dx: number; dy: number } {
+  return { scale: camera.zoom, dx: width / 2 - camera.x * width * camera.zoom, dy: height / 2 - camera.y * height * camera.zoom };
+}
+
 /** True if the element changes during its scene (so it must be drawn frame by frame). */
 export function isAnimated(el: Partial<Animated>): boolean {
-  return (el.animIn ?? 'none') !== 'none' || (el.animEnd ?? 0) > 0;
+  return (el.animIn ?? 'none') !== 'none' || (el.animEnd ?? 0) > 0 || (el.keyframes?.length ?? 0) > 0;
 }
 
 /**
@@ -59,6 +227,7 @@ export function isAnimated(el: Partial<Animated>): boolean {
  */
 export function isTimedStill(el: Partial<Animated>): boolean {
   const animIn = el.animIn ?? 'none';
+  if ((el.keyframes?.length ?? 0) > 0) return false;
   return isAnimated(el) && (animIn === 'none' || animIn === 'appear') && ((el.animEnd ?? 0) <= 0 || (el.animOut ?? 'none') === 'none');
 }
 
@@ -134,6 +303,16 @@ export function animationAt(el: Partial<Animated>, t: number, travel: number, wo
     if (animOut === 'drop') state.dy += travel * e;
     if (animOut === 'pop') state.scale *= 1 - 0.4 * e;
   }
+
+  // The element's own motion, on top of how it comes in and leaves.
+  if (el.keyframes?.length) {
+    const k = trackAt(motionTrack(el.keyframes), t);
+    state.dx += k.dx;
+    state.dy += k.dy;
+    state.scale *= k.scale;
+    state.rotate = k.rotate;
+    state.opacity *= clamp01(k.opacity);
+  }
   return state;
 }
 
@@ -141,7 +320,7 @@ export function animationAt(el: Partial<Animated>, t: number, travel: number, wo
 export function stateKey(state: AnimationState): string {
   if (!state.visible) return '-';
   const r = (n: number) => Math.round(n * 1000) / 1000;
-  return `${r(state.opacity)},${r(state.dx)},${r(state.dy)},${r(state.scale)},${state.words === Infinity ? 'a' : r(state.words)}`;
+  return `${r(state.opacity)},${r(state.dx)},${r(state.dy)},${r(state.scale)},${r(state.rotate)},${state.words === Infinity ? 'a' : r(state.words)}`;
 }
 
 /** How far a rise/drop/slide travels on a canvas of this size. */

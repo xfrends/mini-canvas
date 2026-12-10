@@ -121,10 +121,11 @@ the **Share link**.
   dark blue background"*. The reply text appears gradually; tool use is shown as chips such as
   `🔧 add_element` (red when rejected, e.g. an element out of bounds). **Stop** cancels the reply
   in progress (the `claude` process is killed). Messages always go to the active design.
-- **Uploads**: everything you uploaded, in folders. **Upload images, video or music** takes several
+- **Uploads**: everything you uploaded, in folders. **Upload images, video or sound** takes several
   files at once: images (PNG, JPEG, GIF, WebP, max. 10 MB), video and music (see Video below).
-  Uploading only stores the file; click a picture or a clip to add it to the active slide, click
-  a piece of music to make it the video's background music (the play button lets you listen first).
+  Uploading only stores the file; click a picture or a clip to add it to the active slide. A sound
+  file has two buttons, **Music** and **Voice**, that put it on the video's music track or its
+  voice-over track (press again to take it off; the play button lets you listen first).
   - Three top folders are fixed: **References** (material for the agent to work from; files
     attached in the chat land here), **Assets** (pictures and clips to place in designs) and
     **Raw video** (clips to be edited; video only, shown for the YouTube and Reels sizes).
@@ -191,6 +192,19 @@ the **Share link**.
   **Delete**. Keyboard: `Delete` deletes, `Ctrl+D` duplicates, arrows nudge 1 px (`Shift` = 10 px),
   `Esc` deselects. Elements cannot leave the canvas bounds. Manual edits and the agent write
   to the same file, so you can take turns.
+- **Right-click** an element (on the canvas, in the Layers panel or on its timeline row) for its
+  menu: Copy, Paste, Duplicate, Delete, bring to front / forward / backward / to back, Lock, and
+  in a video also Pin and Motion settings; on a timeline row, "Add keyframe here" adds one at the
+  moment you clicked.
+- **Copy and paste**: `Ctrl+C` / `Ctrl+V`. The copy can be pasted on another slide, in another
+  design or in another tab.
+- **Lock** (the padlock in the small bar, or the menu): a locked element cannot be dragged,
+  resized, nudged or deleted until it is unlocked; handy for backgrounds.
+- **Undo and redo**: the two arrows in the top bar, or `Ctrl+Z` and `Ctrl+Shift+Z` / `Ctrl+Y`
+  (`Cmd` on a Mac). Every change to the design is a step, up to 80, including what the agent
+  did in the chat and the video settings (scene lengths, camera, keyframes, sound, subtitles).
+  Which slide is open is not a step. The history belongs to the open design and starts empty
+  when you open another one (it is kept in `data/history/`).
 - **The floating toolbar** above the canvas changes its contents to match the selected layer:
   - text: font (Sans/Serif/Mono), font size (− number +), color, bold, italic,
     underline, strikethrough, uppercase, alignment (left/center/right);
@@ -253,12 +267,53 @@ The **Video** tab turns a design into a video: every slide is one scene.
   clip you can set the second where it starts and turn its sound off. A clip shorter than its
   scene holds its last frame. Wherever the slide is a still picture (canvas, PNG, PowerPoint,
   share link) the clip shows as its poster frame with a play badge.
+- **Where the video tools are.** A video design (a video size, or any design given scene
+  lengths, clips, sound or motion) has its own tools; a slide design hides them. The settings of
+  whatever you click in the timeline open in the **Properties** panel on the right: an element
+  (with **Motion in the video**), a scene (length, transition, clips), the **Camera** row, the
+  **Subtitles** row, the voice-over bar or the music bar. With nothing selected, Properties shows
+  the scene. The left rail keeps what adds things: **Scene** (preview and download) and
+  **Sound** (make or choose a voice-over, choose music). The timeline replaces the slide strip.
+  In a slide design there is one **Video** tab; its button opens the slide's length in Properties.
 - **Animation**: select an element on the canvas and choose how it **comes in** (fade, rise,
   drop, slide, pop, or, for text, word by word), at which second of the scene it starts and how
   long it takes; optionally the second at which it **leaves** and how. Stack two elements in the
   same place, one leaving when the other comes in, to swap content in place. Video clips cannot
   be animated. The canvas keeps showing every element in its final state; the motion is seen in
   the preview and the exported file.
+- **Motion keyframes**: under **Motion in the video** in the Properties panel, **Add keyframe** gives the selected element a moment of
+  its own motion: at that second it is moved (right / down, in px from where it is drawn),
+  resized, turned and faded as the fields say. The element glides from one keyframe to the next
+  (smoothly, at an even pace, starting slowly or landing softly), and rests where it is drawn
+  before the first. A field left empty keeps the value of the keyframe before it. This is how a
+  cursor travels to a button, a switch slides on, or a card grows. Keyframes show as small marks
+  on the element's row in the timeline: click a mark to edit that keyframe, double-click the row
+  to add one at that moment.
+- **Placing the subtitles**: click the Subtitles row of the timeline; a "Subtitles" bar appears on
+  the canvas. Drag it to where the words should be, up or down and sideways (it snaps to the
+  middle; double-click centers it). A long phrase is kept inside the picture.
+- **Timeline zoom**: the − / + buttons at the right of the timeline, or `Ctrl` + scroll over the
+  rows, zoom in on the scene; zoomed in, the rows scroll sideways under their names. Click the
+  percentage to see the whole scene again.
+- **Playhead and Split**: drag in the timeline's ruler to move the red playhead; Play (or
+  `Space`) plays the video on the canvas itself from there, with the playhead following into the
+  next scenes. Play again, `Space`, `Esc` or a click on the picture stops at that moment. (With
+  the timeline closed, Preview opens the player in a window instead.) The scissors button, or `S`, splits at the playhead:
+  with an ordinary element selected, that element leaves there and a copy takes over, so each
+  part can be changed on its own; otherwise the scene is split in two, which cuts its video clip
+  (the second scene goes on where the first stopped; times, keyframes and the camera are carried
+  over). Right-click a bar for "Split here" / "Cut the clip here" at the pointer instead.
+- **Camera**: click the **Camera** row of the timeline; its keyframes open in Properties and a
+  yellow frame on the canvas shows what the marked keyframe looks at. Drag the frame to move the
+  camera, drag a corner or scroll over it to zoom. **Add camera keyframe** adds one (or double-click
+  the Camera row; click a mark there to edit it): **Zoom** (1 = the
+  whole scene, 2 = twice as close, up to 8) and the point that sits in the middle of the picture
+  (**Across** and **Down**, in percent of the scene). The camera glides between its keyframes
+  like an element does, so a scene can push in on a detail and pull back out. An element with
+  **Stays put when the camera moves** (a title, a step label) is not moved and is drawn above
+  the camera's picture; subtitles never move. A scene without video clips stays sharp at any
+  zoom; in a scene with clips the finished picture is enlarged, so text over a clip softens
+  when zoomed far in (pin it to keep it sharp).
 - **Timeline**: in a video design, **Slides / Timeline** above the slide strip switches the
   bottom panel to a timeline. The scenes are blocks as wide as their time on screen (click to
   open one, drag its right edge to change its length). Under them, each element of the open
@@ -269,13 +324,66 @@ The **Video** tab turns a design into a video: every slide is one scene.
 - **Subtitles and automatic cuts** need speech-to-text (see below). Under a clip in **This
   scene**, **Transcribe** turns what is said into words with their times. After that,
   **Edit transcript** lets you fix misheard words, and **Cut at pauses** replaces the scene by
-  one scene per stretch of speech, dropping the silences between them. Turn on **Subtitles** to
+  one scene per stretch of speech, dropping the silences between them. Turn on **Subtitles** (click the Subtitles row of the timeline) to
   show the words a few at a time while they are said, on every scene, with size, words at once,
-  height on screen and an optional dark plate.
-- **Music**: upload a sound file in the **Uploads** menu (MP3, WAV, M4A, OGG and most other sound
-  files, up to 100 MB) and click it there; that puts
-  one track under the whole video, with a volume slider. It starts with the video, is mixed with
-  the sound of the clips, and fades out over the last second.
+  height on screen and an optional dark plate. **Word being said** marks the current word, in a
+  color or in a box of that color.
+- **Subtitles for the voice-over**: under Voice-over, **Transcribe for subtitles** does the same
+  for the voice-over track (recorded or made from a script), and **Edit transcript** fixes
+  misheard words. With Subtitles on, its words are shown in every scene it is heard in.
+- **Settings** (in the menu of the start page, above Integrate) holds the settings of the two sound
+  generators. Settings and Integrate open in place on the start page, beside the menu
+  (the address gets `#settings` / `#integrations`); `/settings` and `/integrations` still work as pages. *Voice-over generator*: the dialect, the voice on this computer and the paid API
+  service (key, voice, model). These are the general settings; a project follows them until it
+  saves its own in the editor (Sound, then Voice settings for this project), and the page lists
+  the projects that have their own, with a button to put them back on the general ones.
+  *Music generator*: the mood to start from, the volume of newly made music, and an optional paid
+  service (ElevenLabs Music, up to 10 minutes, or Stability AI Stable Audio, up to 3:10): its API
+  key, model and extra style words. With a key stored, the Sound tab offers **With API (paid)**
+  next to **On this computer**: a description of the mood and length is sent to the service, the
+  result is cut to the video's length with a fade-out, and it does not follow the scene changes. Stored in
+  `data/tts.json` (key `*`) and `data/music.json`.
+- **Make music for this video** (Sound tab, under Music) composes background music on this
+  computer: choose a mood (Calm, Upbeat, Corporate, Cinematic) and press the button. It is built
+  from simple synthesized instruments (free, offline, nothing is downloaded), is exactly as long as
+  the video, picks a tempo at which the changes of scene fall on bar lines, marks every change of
+  scene with a small swell and chime, and is sparse in the first and last scene. Press again for
+  another tune; make it again after changing the length of the video. The file is kept in Uploads.
+- **Music** and **Voice-over** are two separate sound tracks over the whole video. Upload a sound
+  file in the **Uploads** menu (MP3, WAV, M4A, OGG and most other sound files, up to 100 MB) and
+  press **Music** or **Voice** on it. In the timeline each is a row of its own (**Voice-over**, **Music**) below the elements, showing the part heard in the open scene; click the row for its volume and other settings in Properties.
+  - The music starts with the video, is mixed with the sound of the clips, and fades out over the
+    last second.
+  - The voice-over starts at the second you set (**Starts at second**, or drag its bar in the
+    timeline) and plays once. With **Turn the music down while it plays** the music drops to 30%
+    under the voice and comes back after it.
+  - In the timeline both tracks are drawn at the bottom, under the element rows, against the whole video.
+- **Voice-over from a script**: write the script under Voice-over and press one of two buttons.
+  The result is stored in Uploads (Assets) and put on the voice-over track.
+  - **Write the script from this video** asks the design's agent (Claude Code, Codex or
+    Antigravity) to write it: it gets what every scene shows (texts, tables, charts, what is said
+    in clips) and how long each lasts, and answers with one line per scene that fits the length
+    of the video, in the language of the slides. Edit it before choosing a voice.
+  - **On this computer**: free, made locally with [Piper](https://github.com/rhasspy/piper);
+    nothing leaves the computer. Install it once with `scripts/install-piper.sh` (Indonesian and
+    US English voices; pass other Piper voice names to add more). Minimum: 64-bit Linux or
+    macOS, 2 CPU cores, 2 GB of memory, 300 MB of disk. On a computer below that, or without the
+    installation, the button is turned off and the reason is shown under it.
+    **Your own voice**: `scripts/train-piper-voice.ipynb` is a Google Colab notebook that trains
+    a Piper voice from one to two hours of your recordings (on Colab's GPU; training needs one,
+    speaking does not). Put the two files it makes in `~/.local/share/mini-canvas/piper/voices/`
+    and the voice appears in the voice settings.
+  - **With API (paid)**: the script is sent to a speech service and billed to your account
+    there: OpenAI or any service with the same `/audio/speech` API, ElevenLabs, or Google
+    Cloud Text-to-Speech (an API key of a Google Cloud project with that API turned on).
+  - **Dialect or way of speaking** (in the voice settings, e.g. "Logat Jawa", "Jakarta santai"):
+    the script is written in it. For the sound it depends on the engine: the OpenAI `gpt-4o`
+    voices also speak with that accent; with ElevenLabs, Google (`id-ID`, `jv-ID`, `su-ID`, ...)
+    and the local voice the accent is that of the voice you pick.
+  - **Voice settings for this project** holds the local voice, the service, its key, voice and
+    model. They belong to the project, so every design in it shares them and another project can
+    use another account. They are stored in `data/tts.json`; the key is never sent back to the
+    browser.
 - **Preview** plays the scenes in the browser, with clips, sound and transitions, starting from
   the slide being edited (Space = play/pause, drag the bar to seek).
 - **Download MP4** (also in **Share**) renders the file on the server with ffmpeg: H.264 + AAC,
@@ -567,7 +675,10 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
 2. **The MCP server** (`mcp-server/index.ts`, registered in `mcp.json`, stdio transport)
    provides `get_canvas`, `add_element`, `update_element`, `delete_element`,
    `clear_canvas`, `add_slide`, `delete_slide`, `select_slide`, `set_canvas_size`, `check_slide`,
-   the video tools `set_scene`, `get_transcript`, `fix_transcript`, `cut_clip`, `set_captions`,
+   `restack_element` (which element is in front), `list_uploads`,
+   the video tools `set_scene`, `get_transcript`, `fix_transcript`, `cut_clip`, `split_at` (split a
+   scene or an element at a second), `set_captions`, `set_sound` (music and voice-over from
+   uploaded files: choose, volume, start, remove),
    and the image tools `search_images`, `import_image`, `draw_svg` (`src/lib/images.ts`): stock
    photo search, download from a public URL (private and local network addresses are refused),
    and SVG drawn by the agent, sanitized and rendered to PNG. All three save into `data/uploads/`.
@@ -620,14 +731,19 @@ is stored in the browser (localStorage) per design; what the agent remembers is 
 ```
 
 `activeSlide` is 1-based. `duration` (seconds) and `transition` (`none`, `fade`, `slide`) are the
-slide's timing in the exported video. `music` at the root is the video's background track
-(`{ src, volume, name }`, `src` pointing to `/api/audio/...` in `data/audio/`), or `null`. Files in the old format (`elements` directly at the root) are automatically read
+slide's timing in the exported video; `camera` is the slide's camera keyframes
+(`[{ t, zoom, x, y, ease }]`: second of the slide, zoom 1..8, and the point at the center of the
+picture as shares of the slide's width and height; `[]` = no camera). `captions` at the root is
+the look of the subtitles (`{ size, position, color, maxWords, plate, highlight, highlightColor }`), or `null`. `music` at the root is the video's background track
+(`{ src, volume, name, duration }`, `src` pointing to `/api/audio/...` in `data/audio/`), or `null`.
+`voice` is the voice-over track (`{ src, volume, name, duration, start, duck }`: `start` = the
+second it begins, `duck` = turn the music down while it plays), or `null`. Files in the old format (`elements` directly at the root) are automatically read
 as a single slide.
 
 `type` can be `rect`, `circle`, `triangle`, `text`, `line`, `arrow`, `image`, `video`, `table`, `chart`,
 `polygon` (other shapes through `shape`), `node` (flowchart/network/icon items), or `connector`
 (connector lines).
-Type-specific data: `src` (image; for a video, its poster frame), `video` + `trimStart` + `muted` (video), `animIn` + `animStart` + `animDuration` + `animOut` + `animEnd` (animation in the video), `strokeWidth` + `direction` (line/arrow), `cells` (table),
+Type-specific data: `src` (image; for a video, its poster frame), `video` + `trimStart` + `muted` (video), `animIn` + `animStart` + `animDuration` + `animOut` + `animEnd` (animation in the video), `keyframes` (`[{ t, dx, dy, scale, rotate, opacity, ease }]`: its own motion during the slide) + `pinned` (not moved by the slide's camera), `strokeWidth` + `direction` (line/arrow), `cells` (table),
 `chartType` + `data` (chart), `kind` (node), `from` + `to` + `arrow` (connector). Each element also stores styles: `opacity`, `radius`, `fontFamily`, `bold`, `italic`, `underline`,
 `strike`, `uppercase`, `align` (older elements without these fields automatically use the default values).
 
@@ -652,11 +768,13 @@ src/lib/design-*.ts     design system schema + extraction from a website
 src/lib/library.ts      upload library: folders of uploaded images and clips
 src/lib/videos.ts       video clips: upload, ffprobe check, conversion, poster, range serving
 src/lib/audio.ts        background music: upload, conversion to AAC, range serving
+src/lib/voice-script.ts the script for a voice-over, written by the agent CLI from the scenes
+src/lib/tts.ts          voice-over from a script: local engine (Piper) or a paid API, settings per project
 src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), stored per clip
 src/lib/auto-edit.ts    cutting a clip into scenes at the speaker's pauses
 src/scripts/captions.ts subtitles as timed elements (shared by preview and export)
-src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music)
-src/scripts/animation.ts element animation as a pure function of time (shared by preview and export)
+src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music, voice-over)
+src/scripts/animation.ts element animation, motion keyframes and the camera as pure functions of time (shared by preview and export)
 src/lib/video-jobs.ts   video export as a background job with progress
 src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env

@@ -1,5 +1,6 @@
 /**
- * Speech to text for video clips: the words spoken in a clip, each with its time.
+ * Speech to text for video clips and sound files (the voice-over): the words spoken, each with
+ * its time. Wherever a `video` path is taken below, the path of a sound file works too.
  *
  * Two engines, chosen with TRANSCRIBE_ENGINE (`local` or `api`); by default the local one is
  * used when it is installed, otherwise the API when a key is set.
@@ -20,6 +21,8 @@ import { z } from 'zod';
 import type { Word } from '../scripts/captions.ts';
 import './env.ts';
 import { alignWords, type Silence } from './speech.ts';
+import { audioFileOf, audioSeconds } from './audio.ts';
+import { AUDIO_SRC_RE } from './canvas.ts';
 import { VideoError, ffmpegBin, runTool, videoFileOf, videoInfo } from './videos.ts';
 
 export type { Word };
@@ -70,9 +73,19 @@ const NOT_SET_UP =
 
 const transcriptFile = (videoFile: string) => `${videoFile}.words.json`;
 
+const isSound = (src: string) => AUDIO_SRC_RE.test(src);
+/** The file of a clip or of a sound file, by its path; null if it does not exist. */
+const mediaFileOf = (src: string) => (isSound(src) ? audioFileOf(src) : videoFileOf(src));
+/** Length in seconds and whether there is sound, of a clip or a sound file; null if not known. */
+async function mediaInfo(src: string, file: string): Promise<{ duration: number; hasAudio: boolean } | null> {
+  if (!isSound(src)) return videoInfo(src);
+  const duration = await audioSeconds(file);
+  return duration > 0 ? { duration, hasAudio: true } : null;
+}
+
 /** The stored transcript of a clip (by its `video` path), or null. */
 export async function readTranscript(video: string): Promise<Transcript | null> {
-  const file = await videoFileOf(video);
+  const file = await mediaFileOf(video);
   if (!file) return null;
   try {
     const raw = JSON.parse(await readFile(transcriptFile(file), 'utf8')) as Transcript;
@@ -84,8 +97,8 @@ export async function readTranscript(video: string): Promise<Transcript | null> 
 
 /** Replace a clip's words (after a correction). Words are kept in time order. */
 export async function writeTranscript(video: string, words: Word[], lang?: string, silences?: Silence[]): Promise<Transcript> {
-  const file = await videoFileOf(video);
-  if (!file) throw new VideoError('This video clip does not exist.', 404);
+  const file = await mediaFileOf(video);
+  if (!file) throw new VideoError(isSound(video) ? 'This sound file does not exist.' : 'This video clip does not exist.', 404);
   const previous = await readTranscript(video);
   const transcript: Transcript = {
     language: lang ?? previous?.language ?? '',
@@ -221,7 +234,7 @@ const jobs = new Map<string, { progress: number; error?: string; done: boolean }
 let queue: Promise<unknown> = Promise.resolve();
 
 async function run(video: string, file: string, engine: 'local' | 'api', onProgress: (fraction: number) => void): Promise<void> {
-  const info = await videoInfo(video);
+  const info = await mediaInfo(video, file);
   if (info && !info.hasAudio) throw new VideoError('This clip has no sound to transcribe.');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'mini-canvas-speech-'));
   try {
@@ -249,8 +262,8 @@ async function run(video: string, file: string, engine: 'local' | 'api', onProgr
 
 /** Start transcribing a clip in the background (no-op if it is already running). */
 export async function startTranscript(video: string): Promise<TranscriptStatus> {
-  const file = await videoFileOf(video);
-  if (!file) throw new VideoError('This video clip does not exist.', 404);
+  const file = await mediaFileOf(video);
+  if (!file) throw new VideoError(isSound(video) ? 'This sound file does not exist.' : 'This video clip does not exist.', 404);
   const engine = await transcribeEngine();
   if (!engine) throw new VideoError(NOT_SET_UP, 501);
   const running = jobs.get(video);

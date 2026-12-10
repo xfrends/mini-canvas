@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { z } from 'zod';
 import { AGENT_IDS, MODEL_RE, type AgentId } from './agents.ts';
-import { canvasSchema, emptyCanvas, readCanvas, writeCanvas, type CanvasState, type PresetId } from './canvas.ts';
+import { canvasSchema, emptyCanvas, loadCanvas, readCanvas, type CanvasState, type PresetId } from './canvas.ts';
 import type { DesignSystem } from './design-system.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 
@@ -185,7 +185,7 @@ async function stashCanvas(id: string): Promise<void> {
 /** Load the canvas of design `id` as the working canvas (empty if it has none yet). */
 async function restoreCanvas(id: string): Promise<void> {
   const parsed = canvasSchema.safeParse(await readJson(canvasFileOf(id)));
-  await writeCanvas(parsed.success ? parsed.data : emptyCanvas());
+  await loadCanvas(parsed.success ? parsed.data : emptyCanvas());
 }
 
 function sorted(store: DesignStore): DesignStore {
@@ -248,7 +248,7 @@ export function createDesign(
     if (title) created.title = title;
     store.designs.push(created);
     store.activeId = created.id;
-    await writeCanvas(emptyCanvas(options.preset, designSystem));
+    await loadCanvas(emptyCanvas(options.preset, designSystem));
     await save(store);
     return sorted(store);
   });
@@ -278,7 +278,7 @@ export function duplicateDesign(id: string): Promise<DesignStore | null> {
     const copy: Design = { ...blankDesign(source.projectId), title: copyTitle(source.title), agent: source.agent, model: source.model };
     store.designs.push(copy);
     store.activeId = copy.id;
-    await writeCanvas(canvas);
+    await loadCanvas(canvas);
     await save(store);
     return sorted(store);
   });

@@ -8,6 +8,7 @@ data/uploads/
 data/videos/
 data/audio/
 data/canvases/
+data/history/
 # MCP configuration for the Antigravity CLI (generated automatically when that agent is used)
 .agents/
 # Sign-in account & other secrets

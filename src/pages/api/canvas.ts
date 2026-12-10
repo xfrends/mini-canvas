@@ -11,16 +11,24 @@
  *   { action: "reorder_element", id, direction }    manual edit: bring forward / send backward
  *   { action: "move_element", id, index }            Layers panel: move to a specific stack position
  *   { action: "set_design_system", designSystem }    set/replace the active design's design system
- *   { action: "set_scene", slide, duration?, transition? }  video: a slide's seconds on screen / transition in
+ *   { action: "set_scene", slide, duration?, transition?, camera? }  video: a slide's seconds on screen / transition in / camera keyframes
  *   { action: "set_music", music }                    video: background music { src, volume, name }, or null to remove
- *   { action: "set_captions", captions }              video: subtitles { size, position, color, maxWords, plate }, or null = off
+ *   { action: "set_voice", voice }                    video: voice-over { src, volume, name, start, duck }, or null to remove
+ *   { action: "set_captions", captions }              video: subtitles { size, position, color, maxWords, plate, highlight, highlightColor }, or null = off
  *   { action: "cut_clip", id, pause?, fill? }          video: cut a clip into scenes at the speaker's pauses (needs its transcript)
+ *   { action: "split", at, slide?, id? }               video: split element `id` at second `at` of its scene; without `id` (or for a video clip) split the scene there, which cuts its clips
+ *   { action: "undo" } / { action: "redo" }           go one change back / forward again (also undoes what the agent did)
+ * Every answer carries `x-canvas-history: <undo steps>,<redo steps>`.
  * The validation rules match the MCP tools (e.g. out-of-bounds elements are rejected).
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import {
   CanvasError,
+  historyCounts,
+  splitElement,
+  splitScene,
+  stepHistory,
   addElement,
   addSlide,
   deleteElement,
@@ -38,7 +46,10 @@ import {
   captionsSchema,
   setScene,
   musicSchema,
+  setVoice,
+  voiceSchema,
   transitionSchema,
+  cameraSchema,
   MIN_SCENE_SECONDS,
   MAX_SCENE_SECONDS,
   setDesignSystem,
@@ -51,7 +62,15 @@ import { json, readJsonBody } from '../../lib/http.ts';
 
 export const prerender = false;
 
-export const GET: APIRoute = async () => json(await readCanvas());
+/** The canvas, with how many steps can be undone and redone in a header. */
+async function answer(): Promise<Response> {
+  const res = json(await readCanvas());
+  const { undo, redo } = await historyCounts();
+  res.headers.set('x-canvas-history', `${undo},${redo}`);
+  return res;
+}
+
+export const GET: APIRoute = () => answer();
 
 const elementId = z.string().min(1).max(64);
 
@@ -79,8 +98,13 @@ const bodySchema = z.discriminatedUnion('action', [
     slide: slideNumberSchema,
     duration: z.number().finite().min(MIN_SCENE_SECONDS).max(MAX_SCENE_SECONDS).optional(),
     transition: transitionSchema.optional(),
+    camera: cameraSchema.optional(),
   }),
+  z.object({ action: z.literal('split'), at: z.number().min(0).max(600), slide: slideNumberSchema.optional(), id: elementId.optional() }),
+  z.object({ action: z.literal('undo') }),
+  z.object({ action: z.literal('redo') }),
   z.object({ action: z.literal('set_music'), music: musicSchema.nullable() }),
+  z.object({ action: z.literal('set_voice'), voice: voiceSchema.nullable() }),
   z.object({ action: z.literal('set_captions'), captions: captionsSchema.nullable() }),
   z.object({ action: z.literal('cut_clip'), id: elementId, pause: z.number().min(0.2).max(5).optional(), fill: z.boolean().optional() }),
 ]);
@@ -119,6 +143,20 @@ export const POST: APIRoute = async ({ request }) => {
       case 'move_element':
         await moveElement(body.id, body.index);
         break;
+      case 'split': {
+        const canvas = await readCanvas();
+        const el = body.id ? canvas.slides.flatMap((s) => s.elements).find((e) => e.id === body.id) : undefined;
+        if (el && !(el.type === 'video' && el.video)) await splitElement(el.id, body.at);
+        else await splitScene(body.slide, body.at);
+        break;
+      }
+      case 'undo':
+      case 'redo':
+        await stepHistory(body.action);
+        break;
+      case 'set_voice':
+        await setVoice(body.voice);
+        break;
       case 'set_music':
         await setMusic(body.music);
         break;
@@ -129,7 +167,7 @@ export const POST: APIRoute = async ({ request }) => {
         await cutClipElement(body.id, { pause: body.pause, fill: body.fill });
         break;
       case 'set_scene':
-        await setScene(body.slide, { duration: body.duration, transition: body.transition });
+        await setScene(body.slide, { duration: body.duration, transition: body.transition, camera: body.camera });
         break;
       case 'reorder_element':
         await reorderElement(body.id, body.direction);
@@ -140,5 +178,5 @@ export const POST: APIRoute = async ({ request }) => {
     throw err;
   }
   // Always return the latest state so the UI can render right away.
-  return json(await readCanvas());
+  return answer();
 };

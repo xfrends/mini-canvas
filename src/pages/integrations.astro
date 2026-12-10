@@ -282,7 +282,8 @@ CANVAS_API_KEY=a-long-random-string`;
     <meta name="robots" content="noindex" />
     <title>Integrations · Mini Canvas</title>
   </head>
-  <body>
+  <!-- ?embed: shown inside the start page (index.astro), which has its own menu: no top bar. -->
+  <body class={Astro.url.searchParams.has('embed') ? 'embed' : undefined}>
     <header class="top">
       <a class="brand" href="/">
         <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
@@ -715,6 +716,18 @@ CANVAS_API_KEY=a-long-random-string`;
     padding: 0 20px;
     background: #18181b;
     color: #f4f4f5;
+  }
+
+  body.embed .top {
+    display: none;
+  }
+
+  body.embed .toc {
+    top: 24px;
+  }
+
+  body.embed {
+    scroll-padding-top: 16px;
   }
 
   .brand {

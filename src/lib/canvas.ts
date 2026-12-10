@@ -7,7 +7,10 @@
  * - several slides -> carousel
  * Slide numbers are always 1-based (the first slide = 1).
  */
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { z } from 'zod';
+import { splitCamera, splitMotion, timeWindow } from '../scripts/animation.ts';
 import { designSystemSchema, type DesignSystem } from './design-system.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 
@@ -131,6 +134,40 @@ export const animInSchema = z.enum(['none', 'appear', 'fade', 'rise', 'drop', 's
 export const animOutSchema = z.enum(['none', 'fade', 'rise', 'drop', 'pop']);
 const sceneTimeSchema = z.number().finite().min(0).max(MAX_SCENE_SECONDS);
 
+export const easeSchema = z.enum(['linear', 'in', 'out', 'in-out']);
+/** Most keyframes one element or one camera can have. */
+export const MAX_KEYFRAMES = 24;
+/**
+ * An element's own motion during its scene (scripts/animation.ts): at second `t` it is moved by
+ * (dx, dy) px from its box, scaled and turned around its center, at this opacity. A value left
+ * out keeps what the keyframe before it had.
+ */
+export const keyframeSchema = z.object({
+  t: sceneTimeSchema.describe('Second of the slide'),
+  dx: z.number().finite().min(-20000).max(20000).optional().describe('Offset to the right from its box, px'),
+  dy: z.number().finite().min(-20000).max(20000).optional().describe('Offset downward from its box, px'),
+  scale: z.number().finite().min(0).max(20).optional().describe('Size around its center (1 = as drawn)'),
+  rotate: z.number().finite().min(-3600).max(3600).optional().describe('Turn around its center, degrees clockwise'),
+  opacity: z.number().min(0).max(1).optional().describe('Multiplies its opacity (1 = as drawn, 0 = invisible)'),
+  ease: easeSchema.optional().describe('How it arrives at this keyframe: in-out (default), linear, in, out'),
+});
+export const keyframesSchema = z.array(keyframeSchema).max(MAX_KEYFRAMES);
+export type Keyframe = z.infer<typeof keyframeSchema>;
+/**
+ * The camera of a scene at second `t`: `zoom` (1 = the whole slide, 2 = twice as close) with the
+ * slide point (x, y), as shares of its width and height (0.5, 0.5 = the middle), at the center of
+ * the picture.
+ */
+export const cameraKeySchema = z.object({
+  t: sceneTimeSchema.describe('Second of the slide'),
+  zoom: z.number().finite().min(1).max(8).optional().describe('1 = the whole slide, 2 = twice as close (max 8)'),
+  x: z.number().min(0).max(1).optional().describe('Point at the center of the picture, share of the slide width (0.5 = middle)'),
+  y: z.number().min(0).max(1).optional().describe('Point at the center of the picture, share of the slide height (0.5 = middle)'),
+  ease: easeSchema.optional().describe('How the camera arrives here: in-out (default), linear, in, out'),
+});
+export const cameraSchema = z.array(cameraKeySchema).max(MAX_KEYFRAMES);
+export type CameraKey = z.infer<typeof cameraKeySchema>;
+
 /** Background music may only point to files uploaded via /api/audio. */
 export const AUDIO_SRC_RE = /^\/api\/audio\/[a-z0-9]+\.m4a$/;
 export const musicSchema = z.object({
@@ -139,23 +176,49 @@ export const musicSchema = z.object({
   volume: z.number().min(0).max(1).default(0.8),
   /** File name the user uploaded, shown in the Video tab. */
   name: z.string().max(120).default(''),
+  /** Length of the file in seconds, for the timeline (0 = not known). */
+  duration: z.number().min(0).max(36000).default(0),
 });
 export type Music = z.infer<typeof musicSchema>;
 
 /**
- * Subtitles of the video: the words spoken in each clip (its transcript, lib/transcribe.ts) shown
- * a few at a time while they are said. One look for the whole video; null = no subtitles.
+ * Voice-over: a second sound track over the whole video, apart from the music. It starts
+ * `start` seconds into the video and plays once; while it plays the music is turned down
+ * (`duck`), so the voice stays clear.
+ */
+export const voiceSchema = z.object({
+  src: z.string().regex(AUDIO_SRC_RE),
+  /** 0..1 */
+  volume: z.number().min(0).max(1).default(1),
+  name: z.string().max(120).default(''),
+  /** Length of the file in seconds (0 = not known). */
+  duration: z.number().min(0).max(36000).default(0),
+  /** Second of the video at which the voice starts. */
+  start: z.number().min(0).max(36000).default(0),
+  /** Turn the music down while the voice plays. */
+  duck: z.boolean().default(true),
+});
+export type Voice = z.infer<typeof voiceSchema>;
+/**
+ * Subtitles of the video: the words spoken in each clip and in the voice-over (their transcripts,
+ * lib/transcribe.ts) shown a few at a time while they are said. One look for the whole video;
+ * null = no subtitles.
  */
 export const captionsSchema = z.object({
   /** Height of the subtitle line in px (the letters are about 80% of it). */
   size: z.number().min(12).max(400),
   /** Where the line sits: its center, as a share of the canvas height (0 = top, 1 = bottom). */
   position: z.number().min(0.05).max(0.95).default(0.74),
+  /** Where the line sits sideways: its center, as a share of the canvas width (0.5 = the middle). It is kept inside the picture. */
+  x: z.number().min(0.05).max(0.95).default(0.5),
   color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default('#ffffff'),
   /** Most words shown at once. */
   maxWords: z.number().int().min(1).max(8).default(4),
   /** A dark plate behind the words, so they stay readable on any picture. */
   plate: z.boolean().default(true),
+  /** Marks the word being said: `color` recolors it, `box` puts a box in that color behind it. */
+  highlight: z.enum(['none', 'color', 'box']).default('none'),
+  highlightColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default('#ffd60a'),
 });
 export type Captions = z.infer<typeof captionsSchema>;
 const cellsSchema = z.array(z.array(z.string().max(80)).min(1).max(8)).max(12);
@@ -242,6 +305,11 @@ export const elementInputSchema = z.object({
   animDuration: z.number().finite().min(0.05).max(30).default(0.5).describe('Video: seconds the appearing takes (for "words": until the last word)'),
   animOut: animOutSchema.default('none').describe('Video: how the element leaves at animEnd: none (cut), fade, rise, drop, or pop'),
   animEnd: sceneTimeSchema.default(0).describe('Video: second of its slide at which the element is gone; 0 = it stays until the slide ends'),
+  keyframes: keyframesSchema
+    .default([])
+    .describe('Video: its own motion during the slide, e.g. [{"t":1},{"t":1.6,"dx":300,"scale":1.2}] = rest until second 1, then glide 300 px right and grow until 1.6. Not for video clips.'),
+  locked: z.boolean().default(false).describe('true = the user locked it in place: do not move, resize or delete it unless they ask'),
+  pinned: z.boolean().default(false).describe('Video: true = the slide\'s camera does not move it (a title or label that stays put, drawn above everything the camera moves)'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
   blur: z.number().min(0).max(200).default(0).describe('type "image": blur in px (0 = sharp); for a soft background made of the picture itself'),
@@ -291,6 +359,9 @@ export const elementPatchSchema = z.object({
   animDuration: z.number().finite().min(0.05).max(30).optional(),
   animOut: animOutSchema.optional(),
   animEnd: sceneTimeSchema.optional(),
+  keyframes: keyframesSchema.optional(),
+  pinned: z.boolean().optional(),
+  locked: z.boolean().optional(),
   opacity: z.number().min(0).max(1).optional(),
   blur: z.number().min(0).max(200).optional(),
   radius: z.number().min(0).optional(),
@@ -312,6 +383,8 @@ export const slideSchema = z.object({
   duration: durationSchema.default(DEFAULT_SCENE_SECONDS),
   /** Video export: how this slide comes in from the previous one. */
   transition: transitionSchema.default('none'),
+  /** Video export: the camera's keyframes during this slide ([] = it shows the whole slide). */
+  camera: cameraSchema.default([]),
 });
 
 export const canvasSchema = z.object({
@@ -325,6 +398,8 @@ export const canvasSchema = z.object({
   designSystem: designSystemSchema.nullable().default(null),
   /** Video export: background music under the whole video, or null. */
   music: musicSchema.nullable().default(null),
+  /** Video export: a voice-over track, apart from the music, or null. */
+  voice: voiceSchema.nullable().default(null),
   /** Video export: subtitles from the clips' transcripts, or null. */
   captions: captionsSchema.nullable().default(null),
 });
@@ -371,12 +446,12 @@ function newSlide(size: { width: number; height: number }, designSystem: DesignS
       }),
     });
   }
-  return { id: randomId('sl_'), elements, duration: DEFAULT_SCENE_SECONDS, transition: 'none' };
+  return { id: randomId('sl_'), elements, duration: DEFAULT_SCENE_SECONDS, transition: 'none', camera: [] };
 }
 
 export function emptyCanvas(preset: PresetId = DEFAULT_PRESET, designSystem: DesignSystem | null = null): CanvasState {
   const { width, height } = PRESETS[preset];
-  return { preset, width, height, activeSlide: 1, slides: [newSlide({ width, height }, designSystem)], designSystem, music: null, captions: null };
+  return { preset, width, height, activeSlide: 1, slides: [newSlide({ width, height }, designSystem)], designSystem, music: null, voice: null, captions: null };
 }
 
 /**
@@ -399,9 +474,10 @@ export async function readCanvas(): Promise<CanvasState> {
     return {
       ...rest,
       activeSlide: 1,
-      slides: [{ id: randomId('sl_'), elements, duration: DEFAULT_SCENE_SECONDS, transition: 'none' }],
+      slides: [{ id: randomId('sl_'), elements, duration: DEFAULT_SCENE_SECONDS, transition: 'none', camera: [] }],
       designSystem: null,
       music: null,
+      voice: null,
       captions: null,
     };
   }
@@ -409,8 +485,141 @@ export async function readCanvas(): Promise<CanvasState> {
   return emptyCanvas();
 }
 
-export async function writeCanvas(state: CanvasState): Promise<void> {
+/**
+ * Save the canvas. The state it replaces becomes a step to undo (see "Undo and redo" below);
+ * `record: false` saves without one.
+ */
+export async function writeCanvas(state: CanvasState, record = true): Promise<void> {
+  if (record) await remember(state);
   await writeJsonAtomic(canvasFile(), state);
+}
+
+/** Make `state` the working canvas of another design: its history starts empty. */
+export async function loadCanvas(state: CanvasState): Promise<void> {
+  await clearHistory();
+  await writeJsonAtomic(canvasFile(), state);
+}
+
+// ---------- Undo and redo ----------
+//
+// Every save keeps the canvas it replaces as a snapshot file in data/history/, listed in
+// index.json. Undo puts the newest snapshot back and keeps the current canvas for redo. The
+// history is on disk because two programs change the canvas (this server and the agent's MCP
+// server), so what the agent did can be undone too. It belongs to the working canvas and is
+// emptied when another design is opened.
+
+/** Most steps that can be undone. */
+const HISTORY_LIMIT = 80;
+/** Saves closer together than this are one step (an action that needs two saves). */
+const HISTORY_BURST_MS = 300;
+
+interface History {
+  /** Snapshot file names, oldest first. */
+  undo: string[];
+  redo: string[];
+  /** Time of the last recorded save (ms). */
+  last: number;
+}
+
+const historyDir = () => dataPath('history');
+const historyIndex = () => path.join(historyDir(), 'index.json');
+const snapshotFile = (name: string) => path.join(historyDir(), path.basename(name));
+
+async function readHistory(): Promise<History> {
+  const raw = (await readJson(historyIndex())) as Partial<History> | null;
+  const names = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string' && /^[a-z0-9]+\.json$/.test(n)) : []);
+  return { undo: names(raw?.undo), redo: names(raw?.redo), last: Number(raw?.last) || 0 };
+}
+
+async function dropSnapshots(names: string[]): Promise<void> {
+  await Promise.all(names.map((name) => rm(snapshotFile(name), { force: true })));
+}
+
+/** Keep a canvas (as the text of its file) as a snapshot; returns the snapshot's name. */
+async function keepSnapshot(text: string): Promise<string> {
+  await mkdir(historyDir(), { recursive: true });
+  const name = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.json`;
+  await writeFile(snapshotFile(name), text, 'utf8');
+  return name;
+}
+
+/** The canvas file as it is now, or null if there is none. */
+async function currentText(): Promise<string | null> {
+  try {
+    return await readFile(canvasFile(), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** A canvas without what is not worth a step of its own: which slide is being looked at. */
+const withoutView = (state: unknown) => JSON.stringify({ ...(state as object), activeSlide: 0 });
+
+/** Before `next` is saved: keep the canvas it replaces, unless nothing but the view changes. */
+async function remember(next: CanvasState): Promise<void> {
+  try {
+    const text = await currentText();
+    if (text === null) return;
+    let before: unknown;
+    try {
+      before = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (withoutView(before) === withoutView(JSON.parse(JSON.stringify(next)))) return;
+    const history = await readHistory();
+    const now = Date.now();
+    // A new change makes what was undone unreachable.
+    await dropSnapshots(history.redo);
+    history.redo = [];
+    if (now - history.last > HISTORY_BURST_MS || history.undo.length === 0) history.undo.push(await keepSnapshot(text));
+    await dropSnapshots(history.undo.splice(0, Math.max(0, history.undo.length - HISTORY_LIMIT)));
+    history.last = now;
+    await writeJsonAtomic(historyIndex(), history);
+  } catch (err) {
+    // Saving the canvas matters more than being able to undo it.
+    console.error('[history]', err);
+  }
+}
+
+async function clearHistory(): Promise<void> {
+  await rm(historyDir(), { recursive: true, force: true });
+}
+
+/** How many steps can be undone and redone. */
+export async function historyCounts(): Promise<{ undo: number; redo: number }> {
+  const history = await readHistory();
+  return { undo: history.undo.length, redo: history.redo.length };
+}
+
+/**
+ * Go one step back (`undo`) or forward again (`redo`). Returns false if there is no such step.
+ * The slide being looked at stays the same where it still exists.
+ */
+export function stepHistory(direction: 'undo' | 'redo'): Promise<boolean> {
+  return serial(async () => {
+    const history = await readHistory();
+    const [from, to] = direction === 'undo' ? [history.undo, history.redo] : [history.redo, history.undo];
+    for (;;) {
+      const name = from.pop();
+      if (!name) {
+        await writeJsonAtomic(historyIndex(), history);
+        return false;
+      }
+      const parsed = canvasSchema.safeParse(await readJson(snapshotFile(name)));
+      await dropSnapshots([name]);
+      if (!parsed.success) continue; // a snapshot that can no longer be read is skipped
+      const text = await currentText();
+      if (text !== null) to.push(await keepSnapshot(text));
+      const now = await readCanvas();
+      const state = parsed.data;
+      state.activeSlide = Math.max(1, Math.min(state.slides.length, now.activeSlide));
+      history.last = 0;
+      await writeJsonAtomic(historyIndex(), history);
+      await writeJsonAtomic(canvasFile(), state);
+      return true;
+    }
+  });
 }
 
 /** Why an element is outside the canvas, or null if it's fine. */
@@ -490,6 +699,9 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Keyframes are stored in time order. */
+const byTime = <K extends { t: number }>(keys: K[]): K[] => [...keys].sort((a, b) => a.t - b.t);
+
 /** Add an element to a slide (default: the active slide). */
 export function addElement(
   input: ElementInput,
@@ -498,7 +710,7 @@ export function addElement(
   return serial(async () => {
     const canvas = await readCanvas();
     const target = resolveSlide(canvas, slide);
-    const element: CanvasElement = { id: newElementId(canvas), ...input };
+    const element: CanvasElement = { id: newElementId(canvas), ...input, keyframes: byTime(input.keyframes ?? []) };
     assertInBounds(element, canvas);
     assertConnectorEnds(element, target.slide);
     target.slide.elements.push(element);
@@ -518,6 +730,7 @@ export function updateElement(
     // Drop undefined keys so they don't overwrite old values.
     const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     const updated: CanvasElement = { ...found.slide.elements[found.index]!, ...clean };
+    updated.keyframes = byTime(updated.keyframes ?? []);
     assertInBounds(updated, canvas);
     assertConnectorEnds(updated, found.slide);
     found.slide.elements[found.index] = updated;
@@ -687,6 +900,7 @@ export function cutClip(
         duration: Math.min(MAX_SCENE_SECONDS, round(part.end - part.start)),
         // Cuts inside the clip are plain cuts; the first scene keeps how the slide came in.
         transition: i === 0 ? source.transition : 'none',
+        camera: [],
         elements: [],
       };
       canvas.slides.splice(found.number - 1 + i, 0, slide);
@@ -712,6 +926,85 @@ export function cutClip(
     canvas.activeSlide = found.number;
     await writeCanvas(canvas);
     return { firstSlide: found.number, scenes, slideCount: canvas.slides.length };
+  });
+}
+
+/**
+ * Split a scene in two at second `at`: the slide keeps what happens before it, and a new slide
+ * right after it gets the rest. A video clip goes on in the second scene from where the first
+ * left it, so this is how a clip is cut. Elements that are on screen across the cut are on both
+ * scenes; times, keyframes and the camera are carried over so the video plays as before.
+ */
+export function splitScene(slide: number | undefined, at: number): Promise<{ slide: number; slideCount: number }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const target = resolveSlide(canvas, slide);
+    const source = target.slide;
+    const round = (n: number) => Math.round(n * 1000) / 1000;
+    const cut = round(at);
+    if (cut < MIN_SCENE_SECONDS || source.duration - cut < MIN_SCENE_SECONDS) {
+      throw new CanvasError(`Both parts must be at least ${MIN_SCENE_SECONDS} seconds long: split between second ${MIN_SCENE_SECONDS} and ${round(source.duration - MIN_SCENE_SECONDS)} of this scene.`);
+    }
+    if (canvas.slides.length + 1 > MAX_SLIDES) throw new CanvasError(`The maximum is ${MAX_SLIDES} slides.`);
+
+    const camera = splitCamera(source.camera ?? [], cut);
+    const second: Slide = { id: randomId('sl_'), duration: round(source.duration - cut), transition: 'none', camera: camera.after, elements: [] };
+    const first: CanvasElement[] = [];
+    const renamed = new Map<string, string>();
+    for (const el of source.elements) {
+      const { from, until } = timeWindow(el);
+      const keys = splitMotion(el.keyframes ?? [], cut);
+      if (until > cut + 1e-6) {
+        const copy: CanvasElement = { ...el, id: newElementId(canvas), keyframes: keys.after, locked: el.locked };
+        // Already on screen at the cut: it is simply there when the second scene starts.
+        if (from <= cut) Object.assign(copy, { animIn: 'none', animStart: 0 });
+        else copy.animStart = round(el.animStart - cut);
+        if (el.animEnd > 0) copy.animEnd = round(el.animEnd - cut);
+        if (el.type === 'video' && el.video) copy.trimStart = round((el.trimStart ?? 0) + cut);
+        second.elements.push(copy);
+        renamed.set(el.id, copy.id);
+      }
+      if (from < cut - 1e-6) {
+        // Still on screen at the cut: it stays to the end of the first scene instead of leaving.
+        first.push({ ...el, keyframes: keys.before, animEnd: until > cut ? 0 : el.animEnd });
+      }
+    }
+    const linked = (list: CanvasElement[]) => list.filter((el) => el.type !== 'connector' || (list.some((e) => e.id === el.from) && list.some((e) => e.id === el.to)));
+    for (const el of second.elements) {
+      if (el.type !== 'connector') continue;
+      el.from = renamed.get(el.from) ?? '';
+      el.to = renamed.get(el.to) ?? '';
+    }
+    source.elements = linked(first);
+    second.elements = linked(second.elements);
+    source.duration = cut;
+    source.camera = camera.before;
+    canvas.slides.splice(target.number, 0, second);
+    canvas.activeSlide = target.number + 1;
+    await writeCanvas(canvas);
+    return { slide: canvas.activeSlide, slideCount: canvas.slides.length };
+  });
+}
+
+/**
+ * Split an element in two at second `at` of its scene: the element leaves there with a cut, and
+ * a copy right above it takes over from that moment, so each part can be changed on its own.
+ */
+export function splitElement(id: string, at: number): Promise<{ id: string; copyId: string }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const found = findElement(canvas, id);
+    const el = found.slide.elements[found.index]!;
+    const cut = Math.round(at * 1000) / 1000;
+    const { from, until } = timeWindow(el);
+    if (cut <= from + 0.05 || cut >= Math.min(until, found.slide.duration) - 0.05) {
+      throw new CanvasError('The element is not on screen at that moment: move the playhead onto its bar.');
+    }
+    const copy: CanvasElement = { ...el, id: newElementId(canvas), animIn: 'appear', animStart: cut, locked: false };
+    Object.assign(el, { animEnd: cut, animOut: 'none' });
+    found.slide.elements.splice(found.index + 1, 0, copy);
+    await writeCanvas(canvas);
+    return { id: el.id, copyId: copy.id };
   });
 }
 
@@ -745,15 +1038,25 @@ export function setActiveSlide(slide: number): Promise<{ activeSlide: number }> 
 /** Video export settings of one slide: its time on screen and/or the transition into it. */
 export function setScene(
   slide: number,
-  scene: { duration?: number; transition?: Transition },
-): Promise<{ slide: number; duration: number; transition: Transition }> {
+  scene: { duration?: number; transition?: Transition; camera?: CameraKey[] },
+): Promise<{ slide: number; duration: number; transition: Transition; camera: CameraKey[] }> {
   return serial(async () => {
     const canvas = await readCanvas();
     const target = resolveSlide(canvas, slide);
     if (scene.duration !== undefined) target.slide.duration = durationSchema.parse(scene.duration);
     if (scene.transition !== undefined) target.slide.transition = scene.transition;
+    if (scene.camera !== undefined) target.slide.camera = [...cameraSchema.parse(scene.camera)].sort((a, b) => a.t - b.t);
     await writeCanvas(canvas);
-    return { slide: target.number, duration: target.slide.duration, transition: target.slide.transition };
+    return { slide: target.number, duration: target.slide.duration, transition: target.slide.transition, camera: target.slide.camera };
+  });
+}
+
+/** Set, change (volume, start, ducking) or remove (null) the voice-over of the video. */
+export function setVoice(voice: Voice | null): Promise<void> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    canvas.voice = voice;
+    await writeCanvas(canvas);
   });
 }
 

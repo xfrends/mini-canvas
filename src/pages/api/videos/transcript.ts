@@ -1,5 +1,6 @@
 /**
- * The words spoken in a video clip, with their times (lib/transcribe.ts).
+ * The words spoken in a video clip or a sound file (the voice-over), with their times
+ * (lib/transcribe.ts). `video` is the path of either: /api/videos/x.mp4 or /api/audio/x.m4a.
  *
  * GET  /api/videos/transcript?video=/api/videos/x.mp4[&full=1]
  *        -> { status: none|running|done|error, progress, error?, engine, transcript? }
@@ -9,14 +10,15 @@
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
-import { VIDEO_SRC_RE } from '../../../lib/canvas.ts';
+import { AUDIO_SRC_RE, VIDEO_SRC_RE } from '../../../lib/canvas.ts';
 import { json, readJsonBody } from '../../../lib/http.ts';
 import { startTranscript, transcribeEngine, transcriptStatus, wordsSchema, writeTranscript } from '../../../lib/transcribe.ts';
 import { VideoError } from '../../../lib/videos.ts';
 
 export const prerender = false;
 
-const videoSchema = z.string().regex(VIDEO_SRC_RE);
+/** A video clip, or a sound file (the voice-over). */
+const videoSchema = z.string().refine((v) => VIDEO_SRC_RE.test(v) || AUDIO_SRC_RE.test(v));
 
 async function answer(work: () => Promise<unknown>): Promise<Response> {
   try {

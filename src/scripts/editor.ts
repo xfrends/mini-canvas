@@ -69,6 +69,7 @@ const TYPE_LABEL: Record<CanvasElement['type'], string> = {
 };
 const duplicateBtn = document.querySelector<HTMLButtonElement>('#edit-duplicate')!;
 const deleteBtn = document.querySelector<HTMLButtonElement>('#edit-delete')!;
+const lockBtn = document.querySelector<HTMLButtonElement>('#edit-lock')!;
 
 /** Resize handles: hx/hy = the side being moved (-1 left/top, 1 right/bottom, 0 fixed). */
 const HANDLES = [
@@ -270,13 +271,14 @@ function drawOverlay(): void {
       width: box.width,
       height: box.height,
       fill: 'none',
-      stroke: '#2f6bff',
+      stroke: box.locked ? '#8a8f98' : '#2f6bff',
       'stroke-width': 1.5 * unit,
       'stroke-dasharray': `${5 * unit} ${3 * unit}`,
     }),
   );
   const size = HANDLE_PX * unit;
-  for (const handle of HANDLES) {
+  // A locked element has no handles: it cannot be resized.
+  for (const handle of box.locked ? [] : HANDLES) {
     group.append(
       set(document.createElementNS(SVG_NS, 'rect'), {
         x: box.x + (box.width * (handle.hx + 1)) / 2 - size / 2,
@@ -326,6 +328,13 @@ function syncPanel(): void {
   boxField.hidden = isConnector; // a connector's position follows the elements it connects
   connectBtn.hidden = isConnector;
   duplicateBtn.hidden = isConnector;
+  lockBtn.hidden = isConnector;
+  const locked = Boolean(el.locked);
+  lockBtn.setAttribute('aria-pressed', String(locked));
+  lockBtn.title = locked ? 'Unlock' : 'Lock in place';
+  lockBtn.setAttribute('aria-label', lockBtn.title);
+  deleteBtn.disabled = locked;
+  for (const input of Object.values(boxInputs)) input.disabled = locked;
   colorField.hidden = el.type === 'image' || el.type === 'video'; // pictures have no fill color
   renderPalette();
   // Don't overwrite a field the user is typing in.
@@ -468,7 +477,7 @@ async function commit(id: string, patch: Partial<CanvasElement>): Promise<void> 
  */
 let pending: { id: string; patch: Partial<CanvasElement>; timer: number } | null = null;
 
-async function flushPending(): Promise<void> {
+export async function flushPending(): Promise<void> {
   if (!pending) return;
   const { id, patch, timer } = pending;
   pending = null;
@@ -588,14 +597,15 @@ function onPointerDown(event: PointerEvent): void {
   }
 
   const current = selectedElement();
-  const resizable = current && current.type !== 'connector' ? current : null;
+  const resizable = current && current.type !== 'connector' && !current.locked ? current : null;
   const handle = resizable ? handleAt(resizable, x, y) : null;
   const target = handle ? resizable : elementAt(x, y);
 
   if (!target) return select(null);
   if (target.id !== selectedId) select(target.id);
   // A connector can't be dragged: its position is set by the elements it connects.
-  if (target.type === 'connector') return;
+  // A locked element is selected (to unlock or style it) but stays where it is.
+  if (target.type === 'connector' || target.locked) return;
 
   void flushPending();
   drag = { handle, startX: x, startY: y, orig: target, moved: false };
@@ -615,9 +625,9 @@ function onPointerMove(event: PointerEvent): void {
       return;
     }
     const current = selectedElement();
-    const handle = current && current.type !== 'connector' ? handleAt(current, x, y) : null;
+    const handle = current && current.type !== 'connector' && !current.locked ? handleAt(current, x, y) : null;
     const under = elementAt(x, y);
-    svg.style.cursor = handle ? handle.cursor : !under ? 'default' : under.type === 'connector' ? 'pointer' : 'move';
+    svg.style.cursor = handle ? handle.cursor : !under ? 'default' : under.type === 'connector' || under.locked ? 'pointer' : 'move';
     return;
   }
 
@@ -860,8 +870,8 @@ async function addElement(type: CanvasElement['type'], preset = ''): Promise<voi
   }
 }
 
-async function deleteSelected(): Promise<void> {
-  if (!selectedId) return;
+export async function deleteSelected(): Promise<void> {
+  if (!selectedId || selectedElement()?.locked) return;
   const id = selectedId;
   await flushPending();
   select(null);
@@ -875,8 +885,96 @@ export async function reorderSelected(direction: 'forward' | 'backward'): Promis
   await postAction({ action: 'reorder_element', id: selectedId, direction });
 }
 
+/** Move the selected element to the very front or the very back. */
+export async function restackSelected(to: 'front' | 'back'): Promise<void> {
+  if (!selectedId) return;
+  await flushPending();
+  await postAction({ action: 'move_element', id: selectedId, index: to === 'front' ? activeElements().length - 1 : 0 });
+}
+
+/** Lock the selected element in place, or unlock it. */
+export async function toggleLock(): Promise<void> {
+  await flushPending();
+  const el = selectedElement();
+  if (!el || el.type === 'connector') return;
+  await commit(el.id, { locked: !el.locked });
+  drawOverlay();
+  syncPanel();
+}
+
+/** The topmost element under the pointer, or null. */
+export function elementAtEvent(event: MouseEvent): CanvasElement | null {
+  const { x, y } = toCanvasPoint(event);
+  return elementAt(x, y);
+}
+
+// ---------- Copy and paste ----------
+//
+// The copied element is kept in localStorage, so it can be pasted on another slide, in another
+// design, or in another tab.
+
+const CLIPBOARD_KEY = 'mini-canvas:clipboard';
+
+interface Clip {
+  element: CanvasElement;
+  /** The slide it was copied from: pasting there again offsets the copy. */
+  slideId: string;
+}
+
+function readClip(): Clip | null {
+  try {
+    const clip = JSON.parse(localStorage.getItem(CLIPBOARD_KEY) ?? 'null') as Clip | null;
+    return clip?.element?.type ? clip : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasClipboard(): boolean {
+  return readClip() !== null;
+}
+
+/** Copy the selected element. Returns false if there is nothing to copy. */
+export function copySelected(): boolean {
+  const el = selectedElement();
+  const state = getState();
+  if (!el || !state) return false;
+  try {
+    const clip: Clip = { element: el, slideId: state.slides[state.activeSlide - 1]?.id ?? '' };
+    localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clip));
+    return true;
+  } catch {
+    return false; // storage full / unavailable
+  }
+}
+
+/** Paste the copied element on the active slide, then select it. */
+export async function pasteClipboard(): Promise<void> {
+  const clip = readClip();
+  const state = getState();
+  if (!clip || !state) return;
+  await flushPending();
+  const list = activeElements(state);
+  const { id: _id, ...copy } = clip.element;
+  if (copy.type === 'connector' && !(list.some((e) => e.id === copy.from) && list.some((e) => e.id === copy.to))) {
+    window.alert('A connector can only be pasted on the slide that has the two elements it connects.');
+    return;
+  }
+  // On a slide that already has something at that exact spot, step aside so the copy is seen.
+  let box = moved(clip.element, 0, 0, state);
+  for (let i = 0; i < 12 && list.some((e) => e.x === Math.round(box.x) && e.y === Math.round(box.y)); i++) {
+    const next = moved({ ...clip.element, ...box }, 24, 24, state);
+    if (next.x === box.x && next.y === box.y) break; // against the canvas edge
+    box = next;
+  }
+  const before = new Set(list.map((e) => e.id));
+  const next = await postAction({ action: 'add_element', element: { ...copy, ...roundBox(box), locked: false } });
+  const created = activeElements(next).find((e) => !before.has(e.id));
+  if (created) select(created.id);
+}
+
 /** Copy the selected element, slightly offset, then select the copy. */
-async function duplicateSelected(): Promise<void> {
+export async function duplicateSelected(): Promise<void> {
   await flushPending();
   const el = selectedElement();
   const state = getState();
@@ -884,7 +982,7 @@ async function duplicateSelected(): Promise<void> {
   const { id: _id, ...copy } = el;
   const box = roundBox(moved(el, 24, 24, state));
   const before = new Set(activeElements(state).map((e) => e.id));
-  const next = await postAction({ action: 'add_element', element: { ...copy, ...box } });
+  const next = await postAction({ action: 'add_element', element: { ...copy, ...box, locked: false } });
   const created = activeElements(next).find((e) => !before.has(e.id));
   if (created) select(created.id);
 }
@@ -892,7 +990,7 @@ async function duplicateSelected(): Promise<void> {
 async function nudge(dx: number, dy: number): Promise<void> {
   const el = selectedElement();
   const state = getState();
-  if (!el || !state || el.type === 'connector') return;
+  if (!el || !state || el.type === 'connector' || el.locked) return;
   const box = roundBox(moved(el, dx, dy, state));
   await commit(el.id, box);
 }
@@ -904,14 +1002,24 @@ function onKeyDown(event: KeyboardEvent): void {
   // Esc/Delete while a toolbar popover is open belongs to that popover, not the selected element.
   if (document.querySelector(':popover-open')) return;
   if (connectFrom && event.key === 'Escape') return setConnectMode(null);
-  if (!selectedId || event.altKey) return;
+  if (event.altKey) return;
   if (event.metaKey || event.ctrlKey) {
-    if (event.key.toLowerCase() === 'd') {
+    const key = event.key.toLowerCase();
+    if (key === 'v' && !event.shiftKey) {
+      if (!hasClipboard()) return;
+      event.preventDefault();
+      void pasteClipboard();
+    } else if (key === 'c' && selectedId) {
+      if (window.getSelection()?.toString()) return; // text on the page is being copied
+      event.preventDefault();
+      copySelected();
+    } else if (key === 'd' && selectedId) {
       event.preventDefault(); // prevent the browser's default "bookmark page"
       void duplicateSelected();
     }
     return;
   }
+  if (!selectedId) return;
 
   const step = event.shiftKey ? 10 : 1;
   const arrows: Record<string, [number, number]> = {
@@ -975,6 +1083,7 @@ export function initEditor(): void {
     path.setAttribute('d', ICONS[path.dataset.icon!] ?? '');
   }
   deleteBtn.addEventListener('click', () => void deleteSelected());
+  lockBtn.addEventListener('click', () => void toggleLock());
 
   // Every re-render (polling, agent action, slide switch) removes the overlay -> draw it again.
   onCanvasChange(() => {

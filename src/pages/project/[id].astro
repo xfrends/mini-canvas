@@ -75,6 +75,13 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
 
         <span class="top-spacer"></span>
 
+        <!-- Undo / redo: every change to the design, the agent's included (history.ts). -->
+        <button id="undo" type="button" class="top-btn square" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>
+        </button>
+        <button id="redo" type="button" class="top-btn square" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"></path><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path></svg>
+        </button>
         <span id="canvas-info" class="top-info"></span>
         <button
           id="layers-toggle"
@@ -165,9 +172,13 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"></path></svg>
             <span>Text</span>
           </button>
-          <button type="button" class="rail-btn" data-tab="video" aria-controls="side">
+          <button type="button" class="rail-btn" data-tab="video" aria-controls="side" id="rail-video">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="M16 10.5l5-3v9l-5-3z"></path></svg>
             <span>Video</span>
+          </button>
+          <button type="button" class="rail-btn video-only" data-tab="sound" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3.5l4.5 4V6L7.5 10H4z"></path><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"></path></svg>
+            <span>Sound</span>
           </button>
           <button type="button" class="rail-btn" data-tab="designs" aria-controls="side">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path><path d="M8 12.2h8M8 15.6h5"></path></svg>
@@ -470,9 +481,9 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
 
           <!-- Uploads: images, video clips and music in folders; the three top folders are fixed (uploads.ts). -->
           <section class="pane" data-pane="uploads" aria-label="Uploads" hidden>
-            <label class="upload" title="Images (PNG, JPEG, GIF, WebP, up to 10 MB), video (MP4, MOV, WebM and most others, up to 500 MB) and music (MP3, WAV, M4A, OGG, up to 100 MB)">
+            <label class="upload" title="Images (PNG, JPEG, GIF, WebP, up to 10 MB), video (MP4, MOV, WebM and most others, up to 500 MB) and sound for music or voice-over (MP3, WAV, M4A, OGG, up to 100 MB)">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"></path></svg>
-              <span id="upload-label">Upload images, video or music</span>
+              <span id="upload-label">Upload images, video or sound</span>
               <input id="upload-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/*,audio/*,.mkv,.mov,.m4a,.ogg" multiple />
             </label>
             <p class="muted upload-into">Goes into <strong id="upload-target">Assets</strong>. Click a folder to choose another; click a file to add it to the slide.</p>
@@ -499,72 +510,12 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           <!-- Video: every slide is a scene with a length and a transition; clips play inside a slide (video.ts). -->
           <section class="pane" data-pane="video" aria-label="Video" hidden>
             <p class="muted video-intro">Each slide is one scene of the video. Set how long it shows, add video clips from Uploads, then preview or download.</p>
+            <p class="muted video-intro slides-only">Motion, sound, subtitles and the timeline appear once the design is used as a video: give a slide another length, add a clip, or choose a video size.</p>
 
-            <h3 id="video-scene-title">This scene</h3>
-            <div class="prop-grid">
-              <label class="prop"><span>Seconds on screen</span><input id="video-duration" type="number" min="0.5" max="600" step="any" /></label>
-              <label class="prop">
-                <span>Comes in with</span>
-                <select id="video-transition">
-                  <option value="none">Cut</option>
-                  <option value="fade">Fade</option>
-                  <option value="slide">Slide</option>
-                </select>
-              </label>
-            </div>
-            <div id="video-clips" class="video-clips"></div>
 
-            <h3>Animation</h3>
-            <p id="anim-hint" class="muted video-intro">Select an element on the canvas to animate it.</p>
-            <div id="anim-controls" class="prop-grid" hidden>
-              <label class="prop">
-                <span>Comes in</span>
-                <select id="anim-in">
-                  <option value="none">No animation</option>
-                  <option value="fade">Fade in</option>
-                  <option value="rise">Rise up</option>
-                  <option value="drop">Drop down</option>
-                  <option value="slide-left">Slide from the right</option>
-                  <option value="slide-right">Slide from the left</option>
-                  <option value="pop">Pop</option>
-                  <option value="words" data-for="text">Word by word</option>
-                </select>
-              </label>
-              <label class="prop"><span>Starts at (s)</span><input id="anim-start" type="number" min="0" max="600" step="any" /></label>
-              <label class="prop"><span>Takes (s)</span><input id="anim-duration" type="number" min="0.05" max="30" step="any" /></label>
-              <label class="prop" title="0 = stays until the scene ends"><span>Leaves at (s)</span><input id="anim-end" type="number" min="0" max="600" step="any" /></label>
-              <label class="prop">
-                <span>Leaves with</span>
-                <select id="anim-out">
-                  <option value="none">Cut</option>
-                  <option value="fade">Fade out</option>
-                  <option value="rise">Rise away</option>
-                  <option value="drop">Drop away</option>
-                  <option value="pop">Shrink</option>
-                </select>
-              </label>
-            </div>
 
-            <h3>Subtitles</h3>
-            <label class="check video-check">
-              <input id="cap-on" type="checkbox" />
-              <span>Show what is said <small class="muted">From the transcript of each clip. Transcribe a clip under This scene.</small></span>
-            </label>
-            <div id="cap-controls" class="prop-grid" hidden>
-              <label class="prop"><span>Size (px)</span><input id="cap-size" type="number" min="12" max="400" step="2" /></label>
-              <label class="prop"><span>Words at once</span><input id="cap-words" type="number" min="1" max="8" step="1" /></label>
-              <label class="prop"><span>Height on screen</span><input id="cap-position" type="range" min="5" max="95" step="1" title="Top to bottom" /></label>
-              <label class="video-sound"><input id="cap-plate" type="checkbox" />Dark plate</label>
-            </div>
-
-            <h3>Music</h3>
-            <p id="music-none" class="muted video-intro">No music yet. Upload a sound file in Uploads, then click it there to use it.</p>
-            <div id="music-row" class="music-row" hidden>
-              <span id="music-name" class="music-name"></span>
-              <label class="music-volume"><span>Volume</span><input id="music-volume" type="range" min="0" max="100" step="5" /></label>
-              <button id="music-remove" type="button" class="btn">Remove</button>
-            </div>
-            <button id="music-choose" type="button" class="btn">Choose music in Uploads</button>
+            <button id="scene-open" type="button" class="btn sound-choose">Length and transition of this scene</button>
+            <p class="muted video-intro video-only">Click a scene, the Camera row, Subtitles or a sound in the timeline: its settings open in Properties, on the right.</p>
 
             <h3>Whole video</h3>
             <p id="video-total" class="muted video-total"></p>
@@ -579,6 +530,53 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               </button>
             </div>
             <p id="video-status" class="muted video-status" role="status"></p>
+          </section>
+
+          <!-- Sound of the video: voice-over and music (video.ts, tts.ts). Only offered for a video design. -->
+          <section class="pane" data-pane="sound" aria-label="Sound" hidden>
+            <!-- Two sound tracks over the whole video, each with its own file and volume. -->
+            <h3>Voice-over</h3>
+            <p id="voice-none" class="muted video-intro">No voice-over yet. Upload the recording in Uploads, then press Voice on it.</p>
+            <button id="voice-open" type="button" class="btn sound-choose" hidden>Voice-over settings</button>
+
+            <!-- Voice-over from a written script (tts.ts); the engines are set up per project. -->
+            <div class="tts">
+              <label class="prop">
+                <span>Or write the script and let a voice read it</span>
+                <textarea id="tts-text" rows="4" maxlength="4000" placeholder="What the voice should say…"></textarea>
+              </label>
+              <button id="tts-write" type="button" class="btn tts-write" title="An AI agent reads what every scene shows and how long it lasts, and writes the words to speak. You can edit them afterwards.">Write the script from this video</button>
+              <div class="tts-actions">
+                <button id="tts-local" type="button" class="btn" disabled>On this computer</button>
+                <button id="tts-api" type="button" class="btn" disabled>With API (paid)</button>
+              </div>
+              <p id="tts-note" class="muted tts-note" role="status"></p>
+              <button id="tts-setup" type="button" class="btn-link">Voice settings for this project</button>
+              <a class="btn-link" href="/settings" target="_blank" rel="noopener">General settings for voice and music</a>
+            </div>
+
+            <h3>Music</h3>
+            <p id="music-none" class="muted video-intro">No music yet. Make some below, or upload a sound file in Uploads and press Music on it.</p>
+            <button id="music-open" type="button" class="btn sound-choose" hidden>Music settings</button>
+
+            <!-- Music composed on this computer for this video (music.ts). -->
+            <div class="tts music-make">
+              <label class="prop">
+                <span>Or let Mini Canvas make it, as long as the video</span>
+                <select id="music-mood">
+                  <option value="calm">Calm: soft and slow</option>
+                  <option value="upbeat" selected>Upbeat: a beat that moves</option>
+                  <option value="corporate">Corporate: light and steady</option>
+                  <option value="cinematic">Cinematic: slow and deep</option>
+                </select>
+              </label>
+              <div class="tts-actions">
+                <button id="music-make" type="button" class="btn" title="Composed on this computer from simple synthesized instruments, in time with the scenes: free, and nothing is sent anywhere">On this computer</button>
+                <button id="music-api" type="button" class="btn" disabled>With API (paid)</button>
+              </div>
+              <p id="music-note" class="muted tts-note" role="status"></p>
+            </div>
+            <button type="button" class="btn sound-choose">Choose sound in Uploads</button>
           </section>
 
           <section class="pane" data-pane="designs" aria-label="Designs" hidden>
@@ -751,6 +749,19 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <div id="stage" class="stage">
                 <svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Canvas content"></svg>
 
+                <!-- Right-click menu of an element or the canvas (context-menu.ts). -->
+                <!-- The camera's view at a keyframe, to drag and zoom (camera-gizmo.ts). -->
+                <div id="cam-gizmo" class="cam-gizmo" hidden>
+                  <div class="cam-frame">
+                    <span class="cam-label"></span>
+                    <i class="cam-handle" data-corner="nw"></i><i class="cam-handle" data-corner="ne"></i><i class="cam-handle" data-corner="sw"></i><i class="cam-handle" data-corner="se"></i>
+                  </div>
+                </div>
+                <!-- Where the subtitles sit, to drag (subtitle-gizmo.ts). -->
+                <div id="cap-gizmo" class="cap-gizmo" hidden>
+                  <div class="cap-handle" title="Drag to place the subtitles · double-click to center them">Subtitles</div>
+                </div>
+                <div id="ctx-menu" class="pop ctx-menu" popover role="menu"></div>
                 <!-- Quick actions that follow the selected element (positioned by editor.ts). -->
                 <div id="edit-props" class="quick" role="toolbar" aria-label="Element actions" hidden>
   <button id="edit-connect" type="button" class="tool small" title="Connect to another element" aria-label="Connect to another element" aria-pressed="false">
@@ -758,6 +769,9 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
   </button>
                   <button id="edit-duplicate" type="button" class="tool small" title="Duplicate (Ctrl+D)" aria-label="Duplicate">
                     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h8"></path></svg>
+                  </button>
+                  <button id="edit-lock" type="button" class="tool small" title="Lock in place" aria-label="Lock in place" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
                   </button>
                   <button id="edit-delete" type="button" class="tool small" title="Delete (Delete)" aria-label="Delete">
                     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"></path></svg>
@@ -778,11 +792,21 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                 <!-- Timeline: the same slides as scenes over time, with the active scene's elements. Shown instead of the strip (timeline.ts). -->
                 <section id="timeline" class="timeline" aria-label="Timeline" hidden>
                   <div class="tl-head">
-                    <button id="tl-play" type="button" class="btn icon" title="Preview from this scene" aria-label="Preview from this scene">
+                    <button id="tl-play" type="button" class="btn icon" title="Play from the playhead (Space)" aria-label="Play from the playhead">
                       <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"></path></svg>
                     </button>
+                    <button id="tl-split" type="button" class="btn icon" title="Split at the playhead (S): the selected element, or the scene and its video clip" aria-label="Split at the playhead">
+                      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"></path></svg>
+                    </button>
+                    <span id="tl-time" class="tl-time" title="Where the playhead is in this scene"></span>
                     <span id="tl-info" class="tl-info"></span>
-                    <span class="tl-hint muted">Drag a bar or its ends to set when an element is on screen · drag a scene's right edge to change its length</span>
+                    <span class="tl-hint muted">Drag in the ruler to move the playhead · drag a bar or its ends to set when an element is on screen · drag a scene's right edge to change its length</span>
+                    <!-- Zoom of the rows (timeline.ts): closer shows a shorter stretch of the scene, scrolled sideways. -->
+                    <span class="tl-zoom" role="group" aria-label="Timeline zoom">
+                      <button id="tl-zoom-out" type="button" class="btn icon" title="Zoom out (Ctrl + scroll)" aria-label="Zoom out">−</button>
+                      <button id="tl-zoom-reset" type="button" class="btn tl-zoom-level" title="Show the whole scene">100%</button>
+                      <button id="tl-zoom-in" type="button" class="btn icon" title="Zoom in (Ctrl + scroll)" aria-label="Zoom in">+</button>
+                    </span>
                   </div>
                   <div id="tl-scenes" class="tl-scenes" role="list" aria-label="Scenes"></div>
                   <div id="tl-tracks" class="tl-tracks"></div>
@@ -796,6 +820,9 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
             <!-- Properties of the currently selected layer. Filled & controlled by editor.ts. -->
             <section class="props" aria-label="Properties">
               <header class="layers-head">
+                <button type="button" class="tool small fold" data-fold="props" aria-expanded="true" title="Minimize Properties" aria-label="Minimize Properties">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
                 <strong>Properties</strong>
                 <span id="prop-type" class="muted"></span>
                 <span class="tool-spacer"></span>
@@ -803,6 +830,69 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
                   </button>
               </header>
+              <!-- What the timeline points at when it is not an element: the scene, its camera, the
+                   subtitles, the voice-over or the music (video.ts shows one of these at a time). -->
+              <div class="insp" data-insp="scene" hidden>
+            <h3 id="video-scene-title">This scene</h3>
+            <div class="prop-grid">
+              <label class="prop"><span>Seconds on screen</span><input id="video-duration" type="number" min="0.5" max="600" step="any" /></label>
+              <label class="prop">
+                <span>Comes in with</span>
+                <select id="video-transition">
+                  <option value="none">Cut</option>
+                  <option value="fade">Fade</option>
+                  <option value="slide">Slide</option>
+                </select>
+              </label>
+            </div>
+            <div id="video-clips" class="video-clips"></div>
+              </div>
+              <div class="insp" data-insp="camera" hidden>
+            <p class="muted video-intro">Zoom in on a part of this scene and move across it. The camera glides from one keyframe to the next; before the first it shows the whole scene.</p>
+            <div id="cam-list" class="kf-list"></div>
+            <button id="cam-add" type="button" class="btn kf-add">Add camera keyframe</button>
+                <p class="muted video-intro">On the canvas: drag the yellow frame to move the camera, drag a corner or scroll over it to zoom. It changes the keyframe marked here.</p>
+              </div>
+              <div class="insp" data-insp="subtitles" hidden>
+            <p class="muted video-intro">The words that are said, shown while they are said, on every scene.</p>
+            <label class="check video-check">
+              <input id="cap-on" type="checkbox" />
+              <span>Show what is said <small class="muted">From the transcripts of the clips (transcribe a clip under This scene) and of the voice-over (transcribe it under Voice-over).</small></span>
+            </label>
+            <div id="cap-controls" class="prop-grid" hidden>
+              <label class="prop"><span>Size (px)</span><input id="cap-size" type="number" min="12" max="400" step="2" /></label>
+              <label class="prop"><span>Words at once</span><input id="cap-words" type="number" min="1" max="8" step="1" /></label>
+              <label class="prop"><span>Height on screen</span><input id="cap-position" type="range" min="5" max="95" step="1" title="Top to bottom" /></label>
+              <label class="video-sound"><input id="cap-plate" type="checkbox" />Dark plate</label>
+              <label class="prop">
+                <span>Word being said</span>
+                <select id="cap-highlight">
+                  <option value="none">Not marked</option>
+                  <option value="color">In a color</option>
+                  <option value="box">In a box</option>
+                </select>
+              </label>
+              <label class="prop"><span>Marker color</span><input id="cap-highlight-color" type="color" /></label>
+            </div>
+            <p class="muted video-intro">On the canvas: drag the Subtitles bar to where the words should be.</p>
+              </div>
+              <div class="insp" data-insp="voice" hidden>
+            <div id="voice-row" class="music-row" hidden>
+              <span id="voice-name" class="music-name"></span>
+              <label class="music-volume"><span>Volume</span><input id="voice-volume" type="range" min="0" max="100" step="5" /></label>
+              <label class="prop sound-start"><span>Starts at second</span><input id="voice-start" type="number" min="0" step="any" inputmode="decimal" /></label>
+              <label class="video-sound sound-duck"><input id="voice-duck" type="checkbox" />Turn the music down while it plays</label>
+              <button id="voice-remove" type="button" class="btn">Remove</button>
+              <div id="voice-speech" class="video-speech"></div>
+            </div>
+              </div>
+              <div class="insp" data-insp="music" hidden>
+            <div id="music-row" class="music-row" hidden>
+              <span id="music-name" class="music-name"></span>
+              <label class="music-volume"><span>Volume</span><input id="music-volume" type="range" min="0" max="100" step="5" /></label>
+              <button id="music-remove" type="button" class="btn">Remove</button>
+            </div>
+              </div>
               <p id="props-empty" class="muted props-empty">Select an element on the canvas or in the Layers list.</p>
               <div id="props-body" class="props-body" hidden>
                 <div id="prop-box" class="prop-grid">
@@ -877,10 +967,54 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                   <button type="button" class="btn" id="prop-data-add">+ Data</button>
                 </div>
               </div>
+              <!-- Video designs only: how the selected element comes in, moves and leaves (video.ts). -->
+              <div id="motion-section" class="props-body motion-section" hidden>
+                <strong class="motion-title">Motion in the video</strong>
+                <p id="anim-hint" class="muted video-intro" hidden></p>
+                <div id="anim-controls" class="prop-grid" hidden>
+                  <label class="prop">
+                    <span>Comes in</span>
+                    <select id="anim-in">
+                      <option value="none">No animation</option>
+                      <option value="fade">Fade in</option>
+                      <option value="rise">Rise up</option>
+                      <option value="drop">Drop down</option>
+                      <option value="slide-left">Slide from the right</option>
+                      <option value="slide-right">Slide from the left</option>
+                      <option value="pop">Pop</option>
+                      <option value="words" data-for="text">Word by word</option>
+                    </select>
+                  </label>
+                  <label class="prop"><span>Starts at (s)</span><input id="anim-start" type="number" min="0" max="600" step="any" /></label>
+                  <label class="prop"><span>Takes (s)</span><input id="anim-duration" type="number" min="0.05" max="30" step="any" /></label>
+                  <label class="prop" title="0 = stays until the scene ends"><span>Leaves at (s)</span><input id="anim-end" type="number" min="0" max="600" step="any" /></label>
+                  <label class="prop">
+                    <span>Leaves with</span>
+                    <select id="anim-out">
+                      <option value="none">Cut</option>
+                      <option value="fade">Fade out</option>
+                      <option value="rise">Rise away</option>
+                      <option value="drop">Drop away</option>
+                      <option value="pop">Shrink</option>
+                    </select>
+                  </label>
+                </div>
+                <div id="kf-section" hidden>
+                  <h4 class="kf-title">Keyframes</h4>
+                  <p class="muted video-intro">Move, resize, turn or fade the element during the scene. It glides from one keyframe to the next; an empty field keeps the value before it.</p>
+                  <div id="kf-list" class="kf-list"></div>
+                  <button id="kf-add" type="button" class="btn kf-add">Add keyframe</button>
+                  <label class="video-sound kf-pinned" title="For a title or label that should stay where it is while the camera zooms and moves. Drawn above everything the camera moves."><input id="anim-pinned" type="checkbox" />Stays put when the camera moves</label>
+                </div>
+              </div>
             </section>
 
             <section class="layers-section" aria-label="Layers">
+              <div class="resizer horizontal" data-resize="split" role="separator" aria-orientation="horizontal" aria-label="Drag to share the height between Properties and Layers" title="Drag to resize · double-click to reset" tabindex="0"></div>
               <header class="layers-head">
+                <button type="button" class="tool small fold" data-fold="layers" aria-expanded="true" title="Minimize Layers" aria-label="Minimize Layers">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
                 <strong>Layers</strong>
                 <span class="tool-spacer"></span>
                 <button id="layer-up" type="button" class="tool small" title="Bring forward" aria-label="Bring forward">
@@ -943,6 +1077,63 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <span id="vp-time" class="vp-time">0:00 / 0:00</span>
         <button id="vp-close" type="button" class="btn">Close</button>
       </div>
+    </dialog>
+
+    <dialog id="tts-dialog" class="dialog wide">
+      <form method="dialog">
+        <h2>Voice settings</h2>
+        <p class="muted">For every design in the project <strong id="tts-project"></strong>. <span id="tts-own"></span></p>
+
+        <label class="prop">
+          <span>Dialect or way of speaking (optional)</span>
+          <input id="tts-dialect" type="text" list="tts-dialects" maxlength="120" autocomplete="off" placeholder="e.g. Logat Jawa, Jakarta santai" />
+          <datalist id="tts-dialects">
+            <option value="Indonesia baku"></option>
+            <option value="Jakarta santai (bahasa gaul)"></option>
+            <option value="Logat Jawa"></option>
+            <option value="Logat Sunda"></option>
+            <option value="Logat Batak"></option>
+            <option value="Logat Minang"></option>
+            <option value="Logat Bali"></option>
+            <option value="Logat Betawi"></option>
+            <option value="Melayu"></option>
+            <option value="American English"></option>
+            <option value="British English"></option>
+          </datalist>
+        </label>
+        <p id="tts-dialect-note" class="muted tts-dialect-note"></p>
+
+        <fieldset class="tts-engine">
+          <legend>On this computer (free)</legend>
+          <p id="tts-local-state" class="tts-state"></p>
+          <p class="muted">Needs at least: <span id="tts-requirements"></span>.<br />This computer: <span id="tts-device"></span>.</p>
+          <label class="prop"><span>Voice</span><select id="tts-local-voice"></select></label>
+        </fieldset>
+
+        <fieldset class="tts-engine">
+          <legend>API (paid)</legend>
+          <p id="tts-api-state" class="tts-state"></p>
+          <p class="muted">The script is sent to this service and billed to your account there.</p>
+          <label class="prop"><span>Service</span>
+            <select id="tts-provider">
+              <option value="openai">OpenAI or compatible</option>
+              <option value="elevenlabs">ElevenLabs</option>
+              <option value="google">Google Cloud Text-to-Speech</option>
+            </select>
+          </label>
+          <label class="prop"><span>API key</span><input id="tts-key" type="password" autocomplete="off" spellcheck="false" /></label>
+          <label class="prop"><span id="tts-voice-label">Voice</span><input id="tts-voice" type="text" autocomplete="off" spellcheck="false" /></label>
+          <label class="prop"><span>Model</span><input id="tts-model" type="text" autocomplete="off" spellcheck="false" /></label>
+          <label class="prop"><span>Service address (only for a compatible service)</span><input id="tts-url" type="text" autocomplete="off" spellcheck="false" /></label>
+          <button id="tts-key-remove" type="button" class="btn-link" hidden>Remove the stored key</button>
+        </fieldset>
+
+        <p id="tts-dialog-error" class="tts-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button id="tts-save" type="button" class="btn primary">Save</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog id="transcript-dialog" class="dialog wide">

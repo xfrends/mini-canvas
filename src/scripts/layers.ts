@@ -6,6 +6,7 @@
  * - up/down buttons  -> move the selected element one layer
  * The panel is opened/closed from the "Panel" button in the toolbar; its state is remembered per browser.
  */
+import { openElementMenu } from './context-menu.ts';
 import { onCanvasChange, postAction, type CanvasElement, type CanvasState } from './canvas-view.ts';
 import { isMobile } from './sidebar.ts';
 import { getSelectedId, onSelectionChange, reorderSelected, selectElement } from './editor.ts';
@@ -139,7 +140,14 @@ function buildRow(el: CanvasElement): HTMLLIElement {
   name.textContent = layerName(el); // textContent: content from the agent is not rendered as HTML
 
   row.append(swatch, name);
+  if (el.locked) {
+    const lock = document.createElement('span');
+    lock.className = 'layer-lock';
+    lock.title = 'Locked in place';
+    row.append(lock);
+  }
   row.addEventListener('click', () => selectElement(el.id));
+  row.addEventListener('contextmenu', (event) => openElementMenu(event, el.id));
 
   row.addEventListener('dragstart', (event) => {
     draggingId = el.id;
@@ -192,6 +200,32 @@ export function initLayers(): void {
     setOpen(false);
     toggle.focus();
   });
+  // Minimize Properties or Layers down to its header (remembered per browser).
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('[data-fold]')) {
+    const section = button.closest<HTMLElement>('section')!;
+    const key = `mini-canvas:folded:${button.dataset.fold}`;
+    const what = button.dataset.fold === 'props' ? 'Properties' : 'Layers';
+    const setFolded = (folded: boolean) => {
+      section.classList.toggle('folded', folded);
+      button.setAttribute('aria-expanded', String(!folded));
+      button.title = `${folded ? 'Show' : 'Minimize'} ${what}`;
+      button.setAttribute('aria-label', button.title);
+    };
+    try {
+      setFolded(localStorage.getItem(key) === '1');
+    } catch {
+      /* ignore */
+    }
+    button.addEventListener('click', () => {
+      const folded = !section.classList.contains('folded');
+      setFolded(folded);
+      try {
+        localStorage.setItem(key, folded ? '1' : '0');
+      } catch {
+        /* not remembered */
+      }
+    });
+  }
   upBtn.addEventListener('click', () => void reorderSelected('forward'));
   downBtn.addEventListener('click', () => void reorderSelected('backward'));
 

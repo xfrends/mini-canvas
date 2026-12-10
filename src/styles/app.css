@@ -172,6 +172,11 @@ a.brand {
   justify-content: center;
 }
 
+.top-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .top-btn[aria-pressed='true'] {
   background: var(--top-hover);
 }
@@ -326,6 +331,50 @@ a.brand {
 .share-pop:popover-open {
   display: grid;
   gap: 2px;
+}
+
+/* Right-click menu (context-menu.ts). */
+.ctx-menu {
+  min-width: 220px;
+  padding: 6px;
+  font-size: 13px;
+}
+
+.ctx-menu:popover-open {
+  display: grid;
+}
+
+.ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 7px 10px;
+}
+
+.ctx-item kbd {
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ctx-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+}
+
+.layer-lock {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: var(--muted);
+  mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>') center / contain no-repeat;
+}
+
+.tool:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .pop-sep {
@@ -911,13 +960,33 @@ body.resizing {
   font-variant-numeric: tabular-nums;
 }
 
-.music-use:hover {
-  background: var(--bg);
+.music-use {
+  cursor: grab;
 }
 
-.music-item.used .music-use,
-.music-item.used .music-use small {
+/* Music / Voice: which sound track of the video this file is on. */
+.sound-pick {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.sound-pick:hover {
+  border-color: var(--accent);
   color: var(--accent);
+}
+
+.sound-pick[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
 }
 
 .music-item .upload-move {
@@ -2903,7 +2972,46 @@ body.resizing-rows {
 }
 
 /* Tracks: the open scene's elements over its seconds. */
+/* Voice-over and music: the last rows of the timeline. */
+.tl-sound .tl-bar {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-sound [hidden] {
+  display: none;
+}
+
+.tl-sound .tl-bar {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 20px;
+}
+
+.tl-bar.tl-cut-start {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.tl-bar.tl-cut-end {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.tl-bar.tl-voice {
+  background: color-mix(in srgb, #d97706 55%, var(--bg));
+}
+
+.tl-bar.tl-music {
+  background: color-mix(in srgb, #0d9488 50%, var(--bg));
+}
+
+.tl-bar.tl-fixed {
+  cursor: default;
+}
+
 .tl-tracks {
+  position: relative;
   display: grid;
   gap: 2px;
   max-height: 168px;
@@ -2944,6 +3052,22 @@ body.resizing-rows {
 .tl-plain {
   color: var(--muted);
   cursor: default;
+}
+
+.tl-label[draggable='true'] {
+  cursor: grab;
+}
+
+.tl-row.dragging {
+  opacity: 0.45;
+}
+
+.tl-row.drop-before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.tl-row.drop-after {
+  box-shadow: 0 2px 0 var(--accent);
 }
 
 .tl-row.selected .tl-label {
@@ -3516,6 +3640,87 @@ body.resizing-rows {
   font-size: 12px;
 }
 
+/* Keyframe lists: an element's motion and a scene's camera (video.ts). */
+.kf-title {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kf-list {
+  display: grid;
+  gap: 6px;
+}
+
+.kf {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 26px;
+  gap: 6px;
+  align-items: end;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.kf .prop span {
+  font-size: 11px;
+}
+
+.kf .prop input,
+.kf .prop select {
+  width: 100%;
+  min-width: 0;
+}
+
+/* The "arrives" menu needs room for its words. */
+.kf .prop:has(select) {
+  grid-column: span 2;
+}
+
+.kf-remove {
+  grid-column: 4;
+  grid-row: 1;
+  height: 26px;
+  padding: 0;
+  line-height: 1;
+}
+
+.kf-add {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.kf-pinned {
+  margin-top: 8px;
+  padding-bottom: 0;
+}
+
+/* A keyframe of the element on its timeline row. */
+.tl-key {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  transform: rotate(45deg);
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45);
+  cursor: pointer;
+}
+
+.tl-key:hover {
+  background: var(--accent);
+}
+
+/* The camera's row: an empty lane with its keyframes. */
+.tl-camera-lane {
+  cursor: copy;
+}
+
+.tl-camera-lane .tl-key {
+  background: #f5b942;
+}
+
 .transcript-text {
   width: 100%;
   padding: 8px 10px;
@@ -3540,6 +3745,36 @@ body.resizing-rows {
 
 .music-row[hidden] {
   display: none;
+}
+
+.music-row .sound-start,
+.music-row .sound-duck {
+  grid-column: 1 / -1;
+}
+
+.music-row .sound-start {
+  grid-template-columns: 1fr 84px;
+  align-items: center;
+}
+
+.music-row .sound-duck {
+  padding-bottom: 0;
+}
+
+.music-row + h3 {
+  margin-top: 14px;
+}
+
+.sound-choose {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 10px;
+  /* A long file name is cut off with "…" instead of widening the pane. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .music-name {
@@ -3624,14 +3859,23 @@ body.resizing-rows {
   background: #fff;
 }
 
-.vp-scene > svg {
+.vp-scene > svg,
+.vp-camera > svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
-.vp-scene > video {
+/* What the scene's camera moves: zoomed and shifted as one picture (video.ts). */
+.vp-camera {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+.vp-scene > video,
+.vp-camera > video {
   position: absolute;
   object-fit: cover; /* center-cropped to its box, like an image */
 }
@@ -3863,6 +4107,24 @@ body.home {
 
 .home-foot button {
   width: 100%;
+}
+
+.home-embed {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border: 0;
+  background: var(--bg);
+}
+
+.home-embed[hidden],
+.home-main[hidden] {
+  display: none;
+}
+
+.home-foot a[aria-current] {
+  background: var(--bg);
+  font-weight: 600;
 }
 
 .home-main {
@@ -4305,4 +4567,480 @@ body.home {
   .file-tools {
     transition: none;
   }
+}
+
+/* ---------- Voice-over from a script (tts.ts) ---------- */
+
+.tts {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tts textarea {
+  min-height: 76px;
+}
+
+.tts-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.tts-actions .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tts-note {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tts-note:empty {
+  display: none;
+}
+
+.tts-note.failed,
+.tts-error {
+  color: var(--danger);
+}
+
+.btn-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tts-engine {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.tts-engine legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tts-engine p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tts-state {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.tts-state.off {
+  color: var(--danger);
+  font-weight: 400;
+}
+
+.tts-engine .prop input[type='password'] {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.tts-error {
+  margin: 0;
+  font-size: 13px;
+}
+
+.tts-write {
+  width: 100%;
+}
+
+.tts textarea {
+  white-space: pre-wrap;
+}
+
+.tts-dialect-note {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---------- Video editor vs. slide editor ----------
+   body[data-mode] is set by video.ts: "video" when the design is used as a video, else "slides". */
+body[data-mode='slides'] .video-only,
+body[data-mode='video'] .slides-only {
+  display: none;
+}
+
+/* The properties of an element are longer in a video design (its motion comes with them). */
+body[data-mode='video'] .props {
+  max-height: 72%;
+}
+
+/* Motion of the selected element, under its properties (video designs only). */
+.motion-section {
+  border-top: 1px solid var(--line);
+}
+
+.motion-title {
+  font-size: 13px;
+}
+
+.motion-section .kf-title {
+  margin-top: 4px;
+}
+
+/* The Properties panel is narrow: two fields per row in a keyframe card, with the time on a
+   row of its own beside the remove button. */
+.motion-section .kf {
+  position: relative;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.motion-section .kf .prop:first-child {
+  grid-column: 1 / -1;
+  padding-right: 32px;
+}
+
+.motion-section .kf .prop:has(select) {
+  grid-column: auto;
+}
+
+.motion-section .kf-remove {
+  position: absolute;
+  right: 6px;
+  bottom: auto;
+  top: 24px;
+  width: 26px;
+}
+
+/* A keyframe card the timeline pointed at. */
+.kf.kf-flash {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* The line between Properties and Layers was dragged: Properties keeps that height. */
+.layers-section {
+  position: relative;
+}
+
+.layers.sized-split .props {
+  height: var(--props-h);
+  max-height: calc(100% - 90px);
+}
+
+/* Minimized: only the header is left, and the other one takes the room. */
+.layers-head .fold {
+  margin-left: -8px;
+}
+
+.fold svg {
+  transition: transform 0.12s;
+}
+
+.fold[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
+.props.folded > :not(.layers-head),
+.layers-section.folded > :not(.layers-head) {
+  display: none;
+}
+
+.layers .props.folded {
+  flex: none;
+  height: auto;
+  overflow: hidden;
+}
+
+.layers-section.folded {
+  flex: none;
+  min-height: 0;
+}
+
+.layers:has(.layers-section.folded) .props:not(.folded) {
+  flex: 1;
+  height: auto;
+  max-height: none;
+}
+
+.layers:has(.props.folded) .layers-section > .resizer {
+  display: none;
+}
+
+/* With the timeline open its rows are the layers (select, restack by menu, timing), so the
+   Layers list is left out and Properties gets the whole panel. */
+body:has(#bottom-panel[data-view='timeline']) .layers-section {
+  display: none;
+}
+
+body:has(#bottom-panel[data-view='timeline']) .props {
+  flex: 1;
+  height: auto;
+  max-height: none;
+  border-bottom: 0;
+}
+
+/* Properties of a part of the video that is not an element (scene, camera, subtitles, sound). */
+.insp {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+}
+
+.insp[hidden] {
+  display: none;
+}
+
+.insp h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.insp .kf {
+  position: relative;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.insp .kf .prop:first-child {
+  grid-column: 1 / -1;
+  padding-right: 32px;
+}
+
+.insp .kf-remove {
+  position: absolute;
+  right: 6px;
+  top: 24px;
+  width: 26px;
+}
+
+.kf.kf-current {
+  border-color: #d9a400;
+  box-shadow: 0 0 0 1px #d9a400;
+}
+
+.tl-none {
+  position: absolute;
+  inset: 0;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The camera's view on the canvas (camera-gizmo.ts). */
+.cam-gizmo {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cam-gizmo[hidden] {
+  display: none;
+}
+
+.cam-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #ffd60a;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.5);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.cam-frame.dragging {
+  cursor: grabbing;
+}
+
+.cam-label {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  max-width: calc(100% - 12px);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #ffd60a;
+  color: #111;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* A small frame has its label outside, above it (below it at the top of the canvas). */
+.cam-frame.small .cam-label {
+  left: -2px;
+  top: auto;
+  bottom: calc(100% + 4px);
+  max-width: none;
+}
+
+.cam-frame.small.high .cam-label {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+
+.cam-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #ffd60a;
+  border-radius: 50%;
+  background: #fff;
+  box-sizing: border-box;
+}
+
+.cam-handle[data-corner='nw'] { left: 3px; top: 3px; cursor: nwse-resize; }
+.cam-handle[data-corner='ne'] { right: 3px; top: 3px; cursor: nesw-resize; }
+.cam-handle[data-corner='sw'] { left: 3px; bottom: 3px; cursor: nesw-resize; }
+.cam-handle[data-corner='se'] { right: 3px; bottom: 3px; cursor: nwse-resize; }
+
+/* The playhead: a line across the rows of the timeline, moved from the ruler. */
+.tl-playhead {
+  position: absolute;
+  top: 0;
+  width: 0;
+  border-left: 2px solid #e5484d;
+  margin-left: -1px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.tl-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -6px;
+  border: 5px solid transparent;
+  border-top: 7px solid #e5484d;
+}
+
+.tl-ruler {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.tl-time {
+  min-width: 34px;
+  font-variant-numeric: tabular-nums;
+  color: #e5484d;
+  font-weight: 600;
+}
+
+.btn.icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Timeline zoom: the rows are as wide as the zoom level says and scroll sideways under their names. */
+.tl-tracks {
+  overflow-x: auto;
+}
+
+.tl-tracks .tl-row {
+  width: var(--tl-w, auto);
+}
+
+.tl-tracks .tl-name {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  align-self: stretch;
+  background: var(--panel);
+  box-shadow: 8px 0 0 var(--panel);
+}
+
+.tl-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+}
+
+.tl-zoom .btn.icon {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.tl-zoom-level {
+  min-width: 48px;
+  height: 24px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The video playing on the canvas itself (video.ts): the player lies over the canvas. */
+.vp-stage.vp-inline {
+  position: absolute;
+  z-index: 4;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+/* Where the subtitles sit, to drag on the canvas (subtitle-gizmo.ts). */
+.cap-gizmo {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cap-gizmo[hidden] {
+  display: none;
+}
+
+.cap-handle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 45%;
+  padding: 0 10px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border: 2px dashed #ffd60a;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.cap-handle.centered {
+  border-style: solid;
 }
