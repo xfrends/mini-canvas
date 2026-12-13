@@ -13,6 +13,7 @@ import JSZip from 'jszip';
 import PptxGenJS from 'pptxgenjs';
 import { lineEndpoints } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
+import { attachment } from './http.ts';
 import { imageSize } from './images.ts';
 import { measureTextRows, renderElementPng, resolveColor } from './render-png.ts';
 import { readUpload } from './uploads.ts';
@@ -269,14 +270,11 @@ async function largeArrowheads(file: Buffer): Promise<Buffer> {
 /** HTTP response with the design as a .pptx download, named after its title. */
 export async function pptxResponse(state: CanvasState, title: string, id: string): Promise<Response> {
   const file = await renderPptx(state, title);
-  // ASCII name for every client, plus the real title (any script) for clients that read filename*.
-  const ascii = title.replace(/[^A-Za-z0-9 ._-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 80) || `mini-canvas-${id}`;
-  const utf8 = encodeURIComponent(`${title.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || ascii}.pptx`);
   return new Response(new Uint8Array(file), {
     headers: {
       'content-type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
       'cache-control': 'no-store',
-      'content-disposition': `attachment; filename="${ascii}.pptx"; filename*=UTF-8''${utf8}`,
+      'content-disposition': attachment(title, `mini-canvas-${id}`, 'pptx'),
     },
   });
 }

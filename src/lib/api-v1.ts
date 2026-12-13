@@ -44,11 +44,14 @@ export function canvasView(origin: string, designId: string, canvas: CanvasState
     slides: canvas.slides.map((slide, i) => ({
       slide: i + 1,
       elementCount: slide.elements.length,
+      duration: slide.duration,
+      transition: slide.transition,
       png: `${base}/slides/${i + 1}.png`,
       svg: `${base}/slides/${i + 1}.svg`,
     })),
     zip: `${base}/download`,
     pptx: `${base}/pptx`,
+    video: `${base}/video`,
   };
 }
 

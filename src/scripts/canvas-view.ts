@@ -29,6 +29,23 @@ const convertSubmit = document.querySelector<HTMLButtonElement>('#convert-submit
 const info = document.querySelector<HTMLElement>('#canvas-info')!;
 
 let current: CanvasState | null = null;
+/** Steps that can be undone and redone, as the server last reported them. */
+let history = { undo: 0, redo: 0 };
+const historyListeners = new Set<(steps: { undo: number; redo: number }) => void>();
+
+/** Called when the number of steps that can be undone or redone changes. */
+export function onHistoryChange(listener: (steps: { undo: number; redo: number }) => void): void {
+  historyListeners.add(listener);
+  listener(history);
+}
+
+function readHistory(res: Response): void {
+  const [undo, redo] = (res.headers.get('x-canvas-history') ?? '').split(',').map(Number);
+  if (!Number.isFinite(undo) || !Number.isFinite(redo) || (undo === history.undo && redo === history.redo)) return;
+  history = { undo: undo!, redo: redo! };
+  for (const listener of historyListeners) listener(history);
+}
+
 let lastJson = '';
 /** Each slide's thumbnail SVG (in order); also the image source for the download feature. */
 let slideSvgs: SVGSVGElement[] = [];
@@ -63,7 +80,7 @@ function fitToStage(): void {
   // Brief status in the top bar: slide position (for carousels) and zoom level.
   const total = current.slides.length;
   const zoom = `${Math.round(scale * 100)}%`;
-  info.textContent = total > 1 ? `Slide ${current.activeSlide}/${total} · ${zoom}` : zoom;
+  info.textContent = total > 1 ? `${isVideoDesign(current) ? 'Scene' : 'Slide'} ${current.activeSlide}/${total} · ${zoom}` : zoom;
 }
 
 // ---------- Slide strip ----------
@@ -84,6 +101,7 @@ export async function postAction(body: Record<string, unknown>): Promise<CanvasS
       window.alert((JSON.parse(text) as { error?: string }).error ?? 'Action failed.');
       return null;
     }
+    readHistory(res);
     applyJson(text);
     return current;
   } catch {
@@ -92,9 +110,31 @@ export async function postAction(body: Record<string, unknown>): Promise<CanvasS
   }
 }
 
+/**
+ * True if the design is being used as a video: a video size, a clip on a slide, any scene timing
+ * changed from the default, or anything else only a video has (sound, subtitles, a camera, motion).
+ * Only then does the editor show its video tools (timeline, motion, sound, subtitles) and the
+ * seconds under the thumbnails.
+ */
+export function isVideoDesign(state: CanvasState): boolean {
+  return (
+    state.preset === 'youtube' ||
+    state.preset === 'ig-reels' ||
+    Boolean(state.music || state.voice || state.captions) ||
+    state.slides.some(
+      (s) =>
+        s.duration !== 4 ||
+        s.transition !== 'none' ||
+        (s.camera?.length ?? 0) > 0 ||
+        s.elements.some((e) => e.type === 'video' || (e.animIn ?? 'none') !== 'none' || (e.animEnd ?? 0) > 0 || (e.keyframes?.length ?? 0) > 0),
+    )
+  );
+}
+
 function renderStrip(state: CanvasState): void {
   const items: HTMLElement[] = [];
   slideSvgs = [];
+  const timed = isVideoDesign(state);
 
   state.slides.forEach((slide, i) => {
     const number = i + 1;
@@ -119,6 +159,13 @@ function renderStrip(state: CanvasState): void {
     const label = document.createElement('span');
     label.className = 'slide-number';
     label.textContent = String(number);
+    if (timed) {
+      const secs = document.createElement('span');
+      secs.className = 'slide-seconds';
+      secs.textContent = `${slide.duration}s`;
+      secs.title = 'Seconds on screen in the video (Scene tab)';
+      label.append(secs);
+    }
 
     item.append(thumb, label);
 
@@ -173,7 +220,7 @@ function render(state: CanvasState): void {
  */
 export function previewElements(elements: CanvasElement[]): void {
   if (!current) return;
-  fillSlide(svg, current, { id: 'preview', elements });
+  fillSlide(svg, current, { id: 'preview', elements, duration: 0, transition: 'none' });
   fitTexts(svg);
 }
 
@@ -209,6 +256,7 @@ export async function refreshCanvas(): Promise<void> {
     const res = await fetch('/api/canvas', { cache: 'no-store' });
     if (!res.ok) return;
     const text = await res.text();
+    readHistory(res);
     if (holds === 0) applyJson(text);
   } catch {
     /* the server is restarting -> try again on the next poll */

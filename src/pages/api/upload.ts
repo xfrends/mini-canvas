@@ -2,17 +2,19 @@
  * GET  /api/upload -> list of uploaded images: [{ src }]
  * POST /api/upload -> upload one image (body = raw file contents); responds { src }
  *
+ * `?folder=<id>` puts the image in that folder of the upload library (default: Assets).
  * Only PNG, JPEG, GIF, and WebP (detected from the file contents), maximum 10 MB.
  */
 import type { APIRoute } from 'astro';
 import { json } from '../../lib/http.ts';
+import { placeUpload } from '../../lib/library.ts';
 import { MAX_UPLOAD_BYTES, listUploads, saveUpload, uploadSrc } from '../../lib/uploads.ts';
 
 export const prerender = false;
 
 export const GET: APIRoute = async () => json((await listUploads()).map((name) => ({ src: uploadSrc(name) })));
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, url }) => {
   // Reject early if the client already declares a size that is too large.
   if (Number(request.headers.get('content-length') ?? 0) > MAX_UPLOAD_BYTES) {
     return json({ error: 'Maximum image size is 10 MB.' }, 413);
@@ -23,5 +25,6 @@ export const POST: APIRoute = async ({ request }) => {
 
   const name = await saveUpload(bytes);
   if (!name) return json({ error: 'Unsupported format. Use PNG, JPEG, GIF, or WebP.' }, 415);
-  return json({ src: uploadSrc(name) }, 201);
+  const folder = await placeUpload(uploadSrc(name), url.searchParams.get('folder'));
+  return json({ src: uploadSrc(name), folder }, 201);
 };

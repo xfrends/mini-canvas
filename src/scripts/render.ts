@@ -14,6 +14,7 @@ export type ElementType =
   | 'line'
   | 'arrow'
   | 'image'
+  | 'video'
   | 'table'
   | 'chart'
   | 'diagram'
@@ -86,6 +87,10 @@ export interface CanvasElement {
   fill: string;
   text: string;
   src: string;
+  /** type "video": the clip (`src` is its poster frame). */
+  video: string;
+  trimStart: number;
+  muted: boolean;
   strokeWidth: number;
   direction: Direction;
   cells: string[][];
@@ -101,6 +106,20 @@ export interface CanvasElement {
   diagramType: 'flowchart' | 'network';
   nodes: DiagramNode[];
   edges: DiagramEdge[];
+  /** Animation in the video (see animation.ts). */
+  /** Blur in px (image). */
+  blur?: number;
+  animIn: AnimIn;
+  animStart: number;
+  animDuration: number;
+  animOut: AnimOut;
+  animEnd: number;
+  /** Its own motion during the scene (animation.ts). */
+  keyframes?: Keyframe[];
+  /** true = the scene's camera does not move it. */
+  pinned?: boolean;
+  /** true = locked in place in the editor: it cannot be dragged, resized or deleted. */
+  locked?: boolean;
   opacity: number;
   radius: number;
   fontFamily: 'sans' | 'serif' | 'mono';
@@ -114,6 +133,11 @@ export interface CanvasElement {
 export interface Slide {
   id: string;
   elements: CanvasElement[];
+  /** Video export: seconds on screen, and the transition into this slide. */
+  duration: number;
+  transition: 'none' | 'fade' | 'slide';
+  /** Video export: the camera's keyframes during this slide. */
+  camera?: CameraKey[];
 }
 export interface DesignSystem {
   name: string;
@@ -129,14 +153,31 @@ export interface CanvasState {
   activeSlide: number; // 1-based
   slides: Slide[];
   designSystem: DesignSystem | null;
+  /** Background music of the video, or null. */
+  music: { src: string; volume: number; name: string; duration: number } | null;
+  /** Voice-over of the video (its own track, apart from the music), or null. */
+  voice: { src: string; volume: number; name: string; duration: number; start: number; duck: boolean } | null;
+  /** Subtitles of the video (see captions.ts), or null. */
+  captions: {
+    size: number;
+    position: number;
+    color: string;
+    maxWords: number;
+    plate: boolean;
+    highlight?: 'none' | 'color' | 'box';
+    highlightColor?: string;
+    /** Center of the line sideways, as a share of the canvas width (0.5 = the middle). */
+    x?: number;
+  } | null;
 }
 
+import { cameraMatrix, type AnimIn, type AnimOut, type AnimationState, type CameraKey, type CameraState, type Keyframe } from './animation.ts';
 import { renderDiagram } from './diagram.ts';
 import { renderConnector, renderNode } from './nodes.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const FONT_STACKS: Record<CanvasElement['fontFamily'], string> = {
+export const FONT_STACKS: Record<CanvasElement['fontFamily'], string> = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   serif: 'Georgia, "Times New Roman", serif',
   mono: 'ui-monospace, Menlo, Consolas, "Liberation Mono", monospace',
@@ -165,11 +206,24 @@ function label(content: string, x: number, y: number, maxWidth: number, attrs: A
 export function fitTexts(root: SVGSVGElement): void {
   for (const text of root.querySelectorAll<SVGTextElement>('text[data-max-width]')) {
     const max = Number(text.dataset.maxWidth);
-    if (text.getComputedTextLength() > max) {
-      text.setAttribute('textLength', String(max));
-      text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-    }
+    const width = text.getComputedTextLength();
+    if (width > max) squeezeText(text, width, max);
   }
+}
+
+/**
+ * Compress one <text> from `width` to `max`. Text split into word <tspan>s (the word-by-word
+ * reveal) is narrowed around its anchor instead of with textLength, which the server renderer
+ * ignores there; the result looks the same.
+ */
+export function squeezeText(text: Element, width: number, max: number): void {
+  if (text.querySelector('tspan')) {
+    const x = Number(text.getAttribute('x')) || 0;
+    text.setAttribute('transform', `translate(${x} 0) scale(${max / width} 1) translate(${-x} 0)`);
+    return;
+  }
+  text.setAttribute('textLength', String(max));
+  text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
 }
 
 // ---------- Text ----------
@@ -190,9 +244,21 @@ function renderText(el: CanvasElement): SVGElement {
   // Alignment is relative to the box: the anchor point is at the box's left / center / right.
   const anchor = el.align === 'center' ? 'middle' : el.align === 'right' ? 'end' : 'start';
   const anchorX = el.align === 'center' ? el.x + el.width / 2 : el.align === 'right' ? el.x + el.width : el.x;
+  // Word-by-word reveal: every word is its own <tspan> so applyAnimation can fade them in one by one.
+  const byWord = el.animIn === 'words';
+  let word = 0;
   rows.forEach((row, i) => {
     const content = el.uppercase ? row.toUpperCase() : row;
-    group.append(label(content, anchorX, el.y + rowHeight * (i + 0.5), el.width, { 'text-anchor': anchor }));
+    const line = label(byWord ? '' : content, anchorX, el.y + rowHeight * (i + 0.5), el.width, { 'text-anchor': anchor });
+    if (byWord) {
+      const words = content.split(/\s+/).filter(Boolean);
+      words.forEach((text, k) => {
+        const span = svgEl('tspan', { 'data-word': word++ });
+        span.textContent = k < words.length - 1 ? `${text} ` : text;
+        line.append(span);
+      });
+    }
+    group.append(line);
   });
   return group;
 }
@@ -335,7 +401,7 @@ function renderImage(el: CanvasElement): SVGElement {
     return svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height, fill: '#d4d4d8' });
   }
   // "slice" = fills the whole box; the excess is cropped, centered.
-  return svgEl('image', {
+  const image = svgEl('image', {
     href: el.src,
     x: el.x,
     y: el.y,
@@ -343,6 +409,52 @@ function renderImage(el: CanvasElement): SVGElement {
     height: el.height,
     preserveAspectRatio: 'xMidYMid slice',
   });
+  const blur = el.blur ?? 0;
+  if (!(blur > 0) || !el.id) return image;
+  // Blurred: the picture is drawn a little larger than its box and cut back to it, so the
+  // edges stay full instead of fading out.
+  const group = svgEl('g', { 'clip-path': `url(#blur-clip-${el.id})` });
+  const clip = svgEl('clipPath', { id: `blur-clip-${el.id}` });
+  clip.append(svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height }));
+  const filter = svgEl('filter', {
+    id: `blur-${el.id}`,
+    filterUnits: 'userSpaceOnUse',
+    x: el.x - blur * 3,
+    y: el.y - blur * 3,
+    width: el.width + blur * 6,
+    height: el.height + blur * 6,
+  });
+  filter.append(svgEl('feGaussianBlur', { stdDeviation: blur }));
+  for (const [name, value] of [['x', el.x - blur * 2], ['y', el.y - blur * 2], ['width', el.width + blur * 4], ['height', el.height + blur * 4]] as const) {
+    image.setAttribute(name, String(value));
+  }
+  image.setAttribute('filter', `url(#blur-${el.id})`);
+  group.append(clip, filter, image);
+  return group;
+}
+
+/**
+ * A video clip as a still: its poster frame with a play badge, so it reads as a clip on the
+ * canvas and in picture exports. Playback (preview and MP4 export) uses the clip itself.
+ */
+function renderVideo(el: CanvasElement): SVGElement {
+  const group = svgEl('g');
+  group.append(
+    el.src
+      ? renderImage(el)
+      : svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height, fill: '#18181b' }),
+  );
+  const r = Math.max(10, Math.min(el.width, el.height) * 0.09);
+  const cx = el.x + el.width / 2;
+  const cy = el.y + el.height / 2;
+  group.append(
+    svgEl('circle', { cx, cy, r, fill: '#000', 'fill-opacity': 0.55 }),
+    svgEl('polygon', {
+      points: `${cx - r * 0.3},${cy - r * 0.45} ${cx + r * 0.5},${cy} ${cx - r * 0.3},${cy + r * 0.45}`,
+      fill: '#fff',
+    }),
+  );
+  return group;
 }
 
 // ---------- Tables ----------
@@ -553,6 +665,8 @@ function renderShape(el: CanvasElement, siblings: CanvasElement[]): SVGElement {
       return renderLine(el);
     case 'image':
       return renderImage(el);
+    case 'video':
+      return renderVideo(el);
     case 'table':
       return renderTable(el);
     case 'chart':
@@ -576,4 +690,52 @@ export function renderElement(el: CanvasElement, siblings: CanvasElement[] = [])
   const node = renderShape(el, siblings);
   if ((el.opacity ?? 1) < 1) node.setAttribute('opacity', String(el.opacity));
   return node;
+}
+
+// ---------- Animation (video) ----------
+
+/**
+ * Draw one element inside a wrapper that applyAnimation can move, scale, fade and hide without
+ * touching the element's own attributes (some shapes already use `transform` and `opacity`).
+ */
+export function renderAnimated(el: CanvasElement, siblings: CanvasElement[] = []): SVGGElement {
+  const wrapper = svgEl('g', { 'data-anim': el.id });
+  wrapper.append(renderElement(el, siblings));
+  return wrapper;
+}
+
+/** Put a wrapper from renderAnimated in the given state (see animationAt in animation.ts). */
+export function applyAnimation(wrapper: Element, el: CanvasElement, state: AnimationState): void {
+  if (!state.visible) {
+    wrapper.setAttribute('display', 'none');
+    return;
+  }
+  wrapper.removeAttribute('display');
+  if (state.opacity < 1) wrapper.setAttribute('opacity', String(Math.round(state.opacity * 1000) / 1000));
+  else wrapper.removeAttribute('opacity');
+
+  const parts: string[] = [];
+  if (state.dx !== 0 || state.dy !== 0) parts.push(`translate(${state.dx.toFixed(2)} ${state.dy.toFixed(2)})`);
+  if (state.scale !== 1 || state.rotate !== 0) {
+    const cx = el.x + el.width / 2;
+    const cy = el.y + el.height / 2;
+    const turn = state.rotate !== 0 ? ` rotate(${state.rotate.toFixed(3)})` : '';
+    const size = state.scale !== 1 ? ` scale(${state.scale.toFixed(4)})` : '';
+    parts.push(`translate(${cx} ${cy})${turn}${size} translate(${-cx} ${-cy})`);
+  }
+  if (parts.length > 0) wrapper.setAttribute('transform', parts.join(' '));
+  else wrapper.removeAttribute('transform');
+
+  for (const span of wrapper.querySelectorAll('tspan[data-word]')) {
+    const shown = Math.min(1, Math.max(0, state.words - Number(span.getAttribute('data-word'))));
+    if (shown < 1) span.setAttribute('fill-opacity', String(Math.round(shown * 1000) / 1000));
+    else span.removeAttribute('fill-opacity');
+  }
+}
+
+/** The SVG `transform` that shows a canvas the way a camera sees it ('' = the whole canvas). */
+export function cameraTransform(camera: CameraState, width: number, height: number): string {
+  if (camera.zoom === 1 && camera.x === 0.5 && camera.y === 0.5) return '';
+  const m = cameraMatrix(camera, width, height);
+  return `translate(${m.dx.toFixed(3)} ${m.dy.toFixed(3)}) scale(${m.scale.toFixed(5)})`;
 }

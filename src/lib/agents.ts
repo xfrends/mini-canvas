@@ -61,6 +61,8 @@ export interface RunContext {
    * folder). The agent may read only that folder, so it can look at the images.
    */
   images: string[];
+  /** True if the agent should be able to read the uploads folder (attachments, or files in the upload library). */
+  readUploads: boolean;
   /** Id of the previous conversation in this CLI (to resume), or null. */
   resumeId: string | null;
   /** Project root: where mcp.json, mcp-server/, and the agent instruction files live. */
@@ -120,7 +122,7 @@ const claude: AgentDef = {
   label: 'Claude Code',
   bin: process.env.CLAUDE_BIN ?? 'claude',
   // The message goes after "--" so a message starting with "-" isn't taken as a CLI option.
-  args: ({ message, model, images, resumeId, root }) => [
+  args: ({ message, model, images, readUploads, resumeId, root }) => [
     '-p',
     ...(model ? ['--model', model] : []),
     '--output-format', 'stream-json',
@@ -130,8 +132,8 @@ const claude: AgentDef = {
     '--strict-mcp-config', // only the canvas MCP server; ignore the user's other MCP servers
     // Only the canvas tools and web reading (read-only); Bash, file edits, etc. stay denied.
     '--allowedTools', 'mcp__canvas__*', 'WebFetch', 'WebSearch',
-    // Attachments present -> may read the uploads folder ("//" = absolute path), nothing more.
-    ...(images.length > 0 ? [`Read(/${uploadsDirectory()}/**)`] : []),
+    // Attachments or library files -> may read the uploads folder ("//" = absolute path), nothing more.
+    ...(readUploads ? [`Read(/${uploadsDirectory()}/**)`] : []),
     ...(resumeId ? ['--resume', resumeId] : []),
     '--',
     message,
@@ -203,7 +205,7 @@ const codex: AgentDef = {
   id: 'codex',
   label: 'Codex CLI',
   bin: process.env.CODEX_BIN ?? 'codex',
-  args: ({ message, model, images, resumeId, root }) => [
+  args: ({ message, model, images, readUploads, resumeId, root }) => [
     'exec',
     ...(resumeId ? ['resume'] : []),
     '--json',
@@ -290,14 +292,14 @@ const antigravity: AgentDef = {
   id: 'antigravity',
   label: 'Antigravity',
   bin: process.env.AGY_BIN ?? 'agy',
-  args: ({ message, model, images, resumeId }) => [
+  args: ({ message, model, readUploads, resumeId }) => [
     '--output-format', 'stream-json',
     ...(model ? ['--model', model] : []),
     // Permissions for this turn only (not saved to the user's settings).
     '--settings', JSON.stringify({
       permissions: {
         // Allowed: the canvas tools, reading web pages, and (with attachments) the uploads folder.
-        allow: ['mcp(canvas/*)', 'read_url(*)', ...(images.length > 0 ? [`read_file(${uploadsDirectory()})`] : [])],
+        allow: ['mcp(canvas/*)', 'read_url(*)', ...(readUploads ? [`read_file(${uploadsDirectory()})`] : [])],
         // Not allowed: shell commands, writing files (allowed by default inside the project),
         // and controlling the browser.
         deny: ['command(*)', 'write_file(*)', 'execute_url(*)'],
@@ -389,8 +391,8 @@ export const AGENTS: Record<AgentId, AgentDef> = { claude, codex, antigravity };
 
 // ---------- Availability detection ----------
 
-/** True if `bin` is an executable file (directly, or found on PATH). */
-async function isInstalled(bin: string): Promise<boolean> {
+/** The executable file `bin` stands for (itself, or the first one found on PATH), or null. */
+async function findBin(bin: string): Promise<string | null> {
   const candidates = bin.includes(path.sep)
     ? [bin]
     : (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, bin));
@@ -399,12 +401,33 @@ async function isInstalled(bin: string): Promise<boolean> {
       // Must be a file (folders also pass the X_OK test) and executable.
       if (!(await stat(candidate)).isFile()) continue;
       await access(candidate, constants.X_OK);
-      return true;
+      return candidate;
     } catch {
       /* try the next candidate */
     }
   }
-  return false;
+  return null;
+}
+
+const isInstalled = async (bin: string) => (await findBin(bin)) !== null;
+
+/** Version numbers are cached: asking means running the CLI. */
+const versionCache = new Map<string, { at: number; version: string }>();
+
+/**
+ * Where an agent's CLI is on this computer and which version it is, for the Settings page.
+ * `path` is null when it is not installed; `version` is '' when the CLI does not say.
+ */
+export async function agentInstall(id: AgentId): Promise<{ path: string | null; version: string; envVar: string }> {
+  const envVar = { claude: 'CLAUDE_BIN', codex: 'CODEX_BIN', antigravity: 'AGY_BIN' }[id];
+  const found = await findBin(AGENTS[id].bin);
+  if (!found) return { path: null, version: '', envVar };
+  const cached = versionCache.get(found);
+  if (cached && Date.now() - cached.at < MODELS_TTL_MS) return { path: found, version: cached.version, envVar };
+  // "2.1.3 (Claude Code)", "codex-cli 0.16.0", "1.5.27": keep the number.
+  const version = (await run(found, ['--version'])).split('\n')[0]?.match(/\d+(\.\d+)+[\w.-]*/)?.[0] ?? '';
+  if (version) versionCache.set(found, { at: Date.now(), version });
+  return { path: found, version, envVar };
 }
 
 export const isAgentAvailable = (id: AgentId) => isInstalled(AGENTS[id].bin);

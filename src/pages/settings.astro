@@ -1,0 +1,954 @@
+---
+/**
+ * Settings of the chat agents (which CLIs are installed, how to install and sign in to each, and
+ * the agent a new design starts with) and of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
+ * music made on this computer (lib/music.ts). Opened from "Settings" in the menu of the start page.
+ *
+ * The voice settings here are the general ones: every project follows them until it saves voice
+ * settings of its own (in the editor: Sound > Voice settings for this project). Projects that
+ * have their own are listed, and can be put back on the general settings.
+ *
+ * Saving goes through POST /api/tts { action: "settings", scope: "general" } and
+ * POST /api/music { action: "settings" }. The API key is never sent to this page.
+ */
+import { readAgentDefault } from '../lib/agent-settings.ts';
+import { agentInstall, listAgents } from '../lib/agents.ts';
+import { getProjects } from '../lib/designs.ts';
+import { MOODS, MOOD_IDS, MUSIC_PROVIDERS, publicMusicSettings, readMusicSettings } from '../lib/music.ts';
+import { GENERAL, PROVIDERS, apiStatus, localStatus, projectsWithOwnSettings, readSettings } from '../lib/tts.ts';
+
+export const prerender = false;
+Astro.response.headers.set('cache-control', 'no-store');
+
+const [voice, local, own, { projects }, musicAll] = await Promise.all([readSettings(GENERAL), localStatus(), projectsWithOwnSettings(), getProjects(), readMusicSettings()]);
+// Without the key: it never reaches the page.
+const music = publicMusicSettings(musicAll);
+const api = apiStatus(voice);
+const localVoice = local.voices.includes(voice.localVoice) ? voice.localVoice : (local.voices[0] ?? '');
+const ownProjects = projects.filter((p) => own.includes(p.id));
+const moodHint: Record<string, string> = { calm: 'soft and slow, no drums', upbeat: 'a beat that moves', corporate: 'light and steady', cinematic: 'slow and deep' };
+
+// How to get the key of each paid service: the page where it is made, and the steps.
+// A step is text, or [text, link] for a page to open.
+type Step = string | [string, string];
+interface Guide {
+  keyUrl: string;
+  steps: Step[];
+}
+const voiceGuides: Record<string, Guide> = {
+  openai: {
+    keyUrl: 'https://platform.openai.com/api-keys',
+    steps: [
+      ['Sign in to the OpenAI platform (this is not the same as a ChatGPT subscription).', 'https://platform.openai.com/'],
+      ['Add a payment method and some credit: the API is billed per use.', 'https://platform.openai.com/settings/organization/billing/overview'],
+      ['Open API keys, press "Create new secret key" and copy it: it is shown only once.', 'https://platform.openai.com/api-keys'],
+      'Paste it here as the API key. Voice and model can stay empty (the defaults are used).',
+    ],
+  },
+  elevenlabs: {
+    keyUrl: 'https://elevenlabs.io/app/settings/api-keys',
+    steps: [
+      ['Sign in to ElevenLabs.', 'https://elevenlabs.io/app/sign-in'],
+      ['Open Settings, API keys, press "Create API key" and copy it. If you restrict the key, give it access to Text to Speech.', 'https://elevenlabs.io/app/settings/api-keys'],
+      ['Choose a voice under Voices, open its menu and "Copy voice ID".', 'https://elevenlabs.io/app/voice-library'],
+      'Paste the key here as the API key and the id as the Voice. The free plan has a small monthly allowance; more needs a paid plan.',
+    ],
+  },
+  google: {
+    keyUrl: 'https://console.cloud.google.com/apis/credentials',
+    steps: [
+      ['Open the Google Cloud console and choose or create a project with billing turned on.', 'https://console.cloud.google.com/'],
+      ['Enable "Cloud Text-to-Speech API" for that project.', 'https://console.cloud.google.com/apis/library/texttospeech.googleapis.com'],
+      ['Open Credentials, press "Create credentials", "API key" and copy it. Restricting the key to the Text-to-Speech API is safer.', 'https://console.cloud.google.com/apis/credentials'],
+      ['Paste it here as the API key. The Voice is a voice name from the list of voices, e.g. id-ID-Wavenet-A.', 'https://cloud.google.com/text-to-speech/docs/list-voices-and-types'],
+    ],
+  },
+};
+const musicGuides: Record<string, Guide> = {
+  elevenlabs: {
+    keyUrl: 'https://elevenlabs.io/app/settings/api-keys',
+    steps: [
+      ['Sign in to ElevenLabs. Music through the API may need a paid plan: check your plan first.', 'https://elevenlabs.io/app/subscription'],
+      ['Open Settings, API keys, press "Create API key" and copy it. If you restrict the key, give it access to Music.', 'https://elevenlabs.io/app/settings/api-keys'],
+      'Paste it here as the API key. The model can stay empty. The same key also works for the voice-over above.',
+    ],
+  },
+  stability: {
+    keyUrl: 'https://platform.stability.ai/account/keys',
+    steps: [
+      ['Sign in to the Stability AI platform.', 'https://platform.stability.ai/'],
+      ['Buy credits: every piece of music costs some (failed ones are not charged).', 'https://platform.stability.ai/account/credits'],
+      ['Open API keys, create a key and copy it.', 'https://platform.stability.ai/account/keys'],
+      'Paste it here as the API key. The model can stay empty.',
+    ],
+  },
+};
+
+// The chat agents: what is installed here, and how to get each one working. Signing in is done
+// in the CLI itself; Mini Canvas never sees or stores those credentials.
+const agentDefault = readAgentDefault();
+const agentGuides: Record<string, { docs: string; install: string[]; signIn: string; note: string }> = {
+  claude: {
+    docs: 'https://code.claude.com/docs/en/overview',
+    install: ['curl -fsSL https://claude.ai/install.sh | bash', 'npm install -g @anthropic-ai/claude-code'],
+    signIn: 'Run "claude" in a terminal and follow the sign-in it opens (or type /login inside it).',
+    note: 'Needs a Claude subscription or an Anthropic API account.',
+  },
+  codex: {
+    docs: 'https://learn.chatgpt.com/docs/codex/cli#getting-started',
+    install: ['curl -fsSL https://chatgpt.com/codex/install.sh | sh', 'npm install -g @openai/codex'],
+    signIn: 'Run "codex" in a terminal and choose "Sign in with ChatGPT" (or another sign-in it offers).',
+    note: 'Needs a ChatGPT plan that includes Codex, or an OpenAI API account.',
+  },
+  antigravity: {
+    docs: 'https://antigravity.google/docs/getting-started/?tab=cli',
+    install: ['curl -fsSL https://antigravity.google/cli/install.sh | bash'],
+    signIn: 'Run "agy" once in a terminal, answer its first questions and sign in with your Google account. Check it with "agy --version".',
+    note: 'It is installed as ~/.local/bin/agy: that folder must be on PATH.',
+  },
+};
+const agents = await Promise.all((await listAgents()).map(async (agent) => ({ ...agent, ...(await agentInstall(agent.id)), guide: agentGuides[agent.id]! })));
+const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa', 'Logat Sunda', 'Logat Batak', 'Logat Minang', 'Logat Bali', 'Logat Betawi', 'Melayu', 'American English', 'British English'];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="robots" content="noindex" />
+    <title>Settings · Mini Canvas</title>
+  </head>
+  <!-- ?embed: shown inside the start page (index.astro), which has its own menu: no top bar. -->
+  <body class={Astro.url.searchParams.has('embed') ? 'embed' : undefined}>
+    <header class="top">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
+          <rect width="28" height="28" rx="7" fill="var(--accent)"></rect>
+          <rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"></rect>
+          <rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"></rect>
+        </svg>
+        <span>Mini Canvas</span>
+      </a>
+      <span class="crumb">Settings</span>
+      <a class="back" href="/">Back to Mini Canvas</a>
+    </header>
+
+    <div class="layout">
+      <nav class="toc" aria-label="On this page">
+        <a href="#agents">AI agents</a>
+        <a href="#voice">Voice-over generator</a>
+        <a href="#music">Music generator</a>
+      </nav>
+
+      <main>
+        <h1>Settings</h1>
+        <p class="lead">The AI agents behind the Chat panel, and how Mini Canvas makes the sound of a video: the voice that reads a script, and the background music.</p>
+
+        <section id="agents">
+          <h2>AI agents</h2>
+          <p class="muted">The Chat panel hands your message to an agent program (CLI) installed on this computer. Each one signs in by itself, in a terminal: Mini Canvas does not ask for, see or store their accounts or keys.</p>
+
+          <ul class="agents">
+            {
+              agents.map((agent) => (
+                <li class="card agent">
+                  <div class="agent-head">
+                    <strong>{agent.label}</strong>
+                    <span class={agent.available ? 'state ok' : 'state off'}>{agent.available ? `Installed${agent.version ? ` · version ${agent.version}` : ''}` : 'Not installed'}</span>
+                  </div>
+                  {agent.path ? (
+                    <p class="muted small">Program: <code>{agent.path}</code>{agent.models.length > 0 ? ` · ${agent.models.length} models to choose from` : ''}</p>
+                  ) : (
+                    <p class="muted small">Looked for <code>{agent.command}</code> on PATH. If it is somewhere else, set <code>{agent.envVar}</code> in the <code>.env</code> file and restart Mini Canvas.</p>
+                  )}
+                  <details class="guide" open={!agent.available}>
+                    <summary>{agent.available ? 'Signing in, and reinstalling' : `How to install ${agent.label}`}</summary>
+                    <ol>
+                      <li>
+                        Install it, in a terminal on this computer (macOS or Linux):
+                        {agent.guide.install.map((command, i) => <>{i > 0 && <span class="or">or</span>}<pre><code>{command}</code></pre></>)}
+                      </li>
+                      <li>{agent.guide.signIn} {agent.guide.note}</li>
+                      <li>Reload this page: it should say "Installed". In the editor, choose the agent with the pill at the bottom of the Chat panel.</li>
+                    </ol>
+                    <a class="keylink" href={agent.guide.docs} target="_blank" rel="noopener noreferrer">Official guide for {agent.label}</a>
+                  </details>
+                </li>
+              ))
+            }
+          </ul>
+
+          <h3>Agent for new designs</h3>
+          <form id="agent-form" class="card" data-agents={JSON.stringify(agents.map((a) => ({ id: a.id, available: a.available, models: a.models })))} data-model={agentDefault.model ?? ''}>
+            <label class="field">
+              <span>Agent</span>
+              <select name="agent">
+                {agents.map((a) => <option value={a.id} selected={a.id === agentDefault.agent}>{a.label}{a.available ? '' : ' (not installed)'}</option>)}
+              </select>
+            </label>
+            <label class="field">
+              <span>Model</span>
+              <select name="model"></select>
+              <small>A new design starts with these. Every design keeps its own choice afterwards: change it with the pill in the Chat panel. Designs you already have are not changed.</small>
+            </label>
+            <div class="actions">
+              <button type="submit" class="primary">Save agent settings</button>
+              <span class="note" role="status"></span>
+            </div>
+          </form>
+        </section>
+
+        <section id="voice">
+          <h2>Voice-over generator</h2>
+          <p class="muted">Turns a written script into a voice-over. These are the general settings: every project uses them until it saves voice settings of its own.</p>
+
+          <form id="voice-form" class="card" data-defaults={JSON.stringify(PROVIDERS)} data-stored={api.provider}>
+            <label class="field">
+              <span>Dialect or way of speaking (optional)</span>
+              <input name="dialect" type="text" list="dialects" maxlength="120" autocomplete="off" value={voice.dialect} placeholder="e.g. Logat Jawa, Jakarta santai" />
+              <datalist id="dialects">{dialects.map((d) => <option value={d} />)}</datalist>
+              <small>The script writer follows it in its wording; a service that takes speaking instructions gets it too.</small>
+            </label>
+
+            <fieldset class="choice">
+              <legend>Make the voice-over</legend>
+              <label><input type="radio" name="engine" value="local" checked={voice.engine === 'local'} /> <span><strong>On this computer</strong> (free)</span></label>
+              <label><input type="radio" name="engine" value="api" checked={voice.engine === 'api'} /> <span><strong>With the API service</strong> (paid)</span></label>
+              <small>The Sound tab has one button, "Make the voice-over": it uses the one chosen here.</small>
+            </fieldset>
+
+            <fieldset data-engine="local" hidden={voice.engine !== 'local'}>
+              <legend>On this computer (free)</legend>
+              <p class={local.available ? 'state ok' : 'state off'}>{local.available ? 'Ready.' : `Off: ${local.reason}`}</p>
+              <p class="muted small">Needs at least: {local.requirements}.<br />This computer: {local.device}.</p>
+              <label class="field">
+                <span>Voice</span>
+                <select name="localVoice" disabled={local.voices.length === 0}>
+                  {local.voices.length === 0 && <option value="">No voice installed</option>}
+                  {local.voices.map((name) => <option value={name} selected={name === localVoice}>{name}</option>)}
+                </select>
+              </label>
+            </fieldset>
+
+            <fieldset data-engine="api" hidden={voice.engine !== 'api'}>
+              <legend>API (paid)</legend>
+              <p class={api.ready ? 'state ok' : 'state off'}>{api.ready ? `Ready: ${api.providerLabel}, key ${api.keyHint}.` : `Off: ${api.reason}`}</p>
+              <p class="muted small">The script is sent to this service and billed to your account there.</p>
+              <label class="field">
+                <span>Service</span>
+                <select name="provider">
+                  {Object.entries(PROVIDERS).map(([id, p]) => <option value={id} selected={id === api.provider}>{p.label}</option>)}
+                </select>
+              </label>
+              <div class="guides" data-guides="voice">
+                {
+                  Object.entries(voiceGuides).map(([id, guide]) => (
+                    <details class="guide" data-guide={id}>
+                      <summary>How to get the API key of {PROVIDERS[id as keyof typeof PROVIDERS].label}</summary>
+                      <ol>
+                        {guide.steps.map((step) => (
+                          <li>{typeof step === 'string' ? step : <>{step[0]} <a href={step[1]} target="_blank" rel="noopener noreferrer">Open the page</a></>}</li>
+                        ))}
+                      </ol>
+                      <a class="keylink" href={guide.keyUrl} target="_blank" rel="noopener noreferrer">Create the API key</a>
+                    </details>
+                  ))
+                }
+              </div>
+              <label class="field">
+                <span>API key</span>
+                <input name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder={api.hasKey ? `Stored (${api.keyHint}): leave empty to keep it` : 'Paste the key'} />
+              </label>
+              <label class="field"><span>Voice (name or id at the service)</span><input name="voice" type="text" autocomplete="off" spellcheck="false" value={api.voice} /></label>
+              <label class="field"><span>Model</span><input name="model" type="text" autocomplete="off" spellcheck="false" value={api.model} /></label>
+              <label class="field"><span>Service address (only for a compatible service)</span><input name="apiUrl" type="text" autocomplete="off" spellcheck="false" value={api.apiUrl} /></label>
+              {api.hasKey && <button type="button" id="key-remove" class="link">Remove the stored key</button>}
+            </fieldset>
+
+            <div class="actions">
+              <button type="submit" class="primary">Save voice settings</button>
+              <span class="note" role="status"></span>
+            </div>
+          </form>
+
+          {
+            ownProjects.length > 0 && (
+              <>
+                <h3>Projects with their own voice settings</h3>
+                <p class="muted">These do not follow the settings above. Change theirs in the editor (Sound, then Voice settings for this project), or put them back on the general settings.</p>
+                <ul class="own">
+                  {ownProjects.map((p) => (
+                    <li>
+                      <span>{p.name}</span>
+                      <button type="button" class="link" data-forget={p.id}>Use the general settings</button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )
+          }
+        </section>
+
+        <section id="music">
+          <h2>Music generator</h2>
+          <p class="muted">Makes background music as long as the video. On this computer it is composed from simple synthesized instruments, in time with the scenes: free, offline, nothing to install. A paid service makes real-sounding music from a description of the mood instead.</p>
+
+          <form id="music-form" class="card" data-defaults={JSON.stringify(MUSIC_PROVIDERS)} data-stored={music.provider}>
+            <label class="field">
+              <span>Mood to start from</span>
+              <select name="mood">
+                {MOOD_IDS.map((id) => <option value={id} selected={id === music.mood}>{MOODS[id]}: {moodHint[id]}</option>)}
+              </select>
+              <small>Offered first in the Sound tab, and used by the chat agent when you ask for music without naming a mood.</small>
+            </label>
+            <label class="field">
+              <span>Volume of newly made music: <output id="music-volume-out">{Math.round(music.volume * 100)}</output>%</span>
+              <input name="volume" type="range" min="0" max="100" step="5" value={Math.round(music.volume * 100)} />
+              <small>Used when the video has no music yet; after that the video keeps its own volume. Under a voice-over the music is turned down further by itself.</small>
+            </label>
+            <fieldset class="choice">
+              <legend>Make the music</legend>
+              <label><input type="radio" name="engine" value="local" checked={music.engine === 'local'} /> <span><strong>On this computer</strong> (free, in time with the scenes)</span></label>
+              <label><input type="radio" name="engine" value="api" checked={music.engine === 'api'} /> <span><strong>With the API service</strong> (paid, real-sounding)</span></label>
+              <small>The Sound tab has one button, "Make music for this video": it uses the one chosen here. So does the chat agent.</small>
+            </fieldset>
+
+            <fieldset data-engine="local" hidden={music.engine !== 'local'}>
+              <legend>On this computer (free)</legend>
+              <p class="state ok">Ready.</p>
+              <p class="muted small">Nothing to set up. The tempo is fitted to the changes of scene, and every change gets a small accent.</p>
+            </fieldset>
+
+            <fieldset data-engine="api" hidden={music.engine !== 'api'}>
+              <legend>API (paid)</legend>
+              <p class={music.api.ready ? 'state ok' : 'state off'}>{music.api.ready ? `Ready: ${music.api.providerLabel}, key ${music.api.keyHint}.` : `Off: ${music.api.reason}`}</p>
+              <p class="muted small">A description of the mood and the length of the video is sent to this service and billed to your account there. The result is cut to the length of the video; it does not follow the changes of scene.</p>
+              <label class="field">
+                <span>Service</span>
+                <select name="provider">
+                  {Object.entries(MUSIC_PROVIDERS).map(([id, p]) => <option value={id} selected={id === music.provider}>{p.label} (up to {Math.floor(p.max / 60)}:{String(p.max % 60).padStart(2, '0')})</option>)}
+                </select>
+              </label>
+              <div class="guides" data-guides="music">
+                {
+                  Object.entries(musicGuides).map(([id, guide]) => (
+                    <details class="guide" data-guide={id}>
+                      <summary>How to get the API key of {MUSIC_PROVIDERS[id as keyof typeof MUSIC_PROVIDERS].label}</summary>
+                      <ol>
+                        {guide.steps.map((step) => (
+                          <li>{typeof step === 'string' ? step : <>{step[0]} <a href={step[1]} target="_blank" rel="noopener noreferrer">Open the page</a></>}</li>
+                        ))}
+                      </ol>
+                      <a class="keylink" href={guide.keyUrl} target="_blank" rel="noopener noreferrer">Create the API key</a>
+                    </details>
+                  ))
+                }
+              </div>
+              <label class="field">
+                <span>API key</span>
+                <input name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder={music.api.hasKey ? `Stored (${music.api.keyHint}): leave empty to keep it` : 'Paste the key'} />
+              </label>
+              <label class="field"><span>Model</span><input name="model" type="text" autocomplete="off" spellcheck="false" value={music.model} /></label>
+              <label class="field">
+                <span>Style (optional)</span>
+                <input name="style" type="text" maxlength="300" autocomplete="off" value={music.style} placeholder="e.g. acoustic guitar, lo-fi, gamelan" />
+                <small>Added to the description of every piece of music asked from the service.</small>
+              </label>
+              {music.api.hasKey && <button type="button" id="music-key-remove" class="link">Remove the stored key</button>}
+            </fieldset>
+
+            <div class="actions">
+              <button type="submit" class="primary">Save music settings</button>
+              <span class="note" role="status"></span>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      async function post(url: string, body: Record<string, unknown>): Promise<{ ok: boolean; error: string }> {
+        try {
+          const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          return { ok: res.ok, error: data.error ?? 'It could not be saved.' };
+        } catch {
+          return { ok: false, error: 'Mini Canvas could not be reached.' };
+        }
+      }
+
+      function wire(form: HTMLFormElement, send: () => Promise<{ ok: boolean; error: string }>, reload: boolean): void {
+        const note = form.querySelector<HTMLElement>('.note')!;
+        const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          button.disabled = true;
+          note.textContent = 'Saving…';
+          note.classList.remove('failed');
+          const { ok, error } = await send();
+          button.disabled = false;
+          note.textContent = ok ? 'Saved.' : error;
+          note.classList.toggle('failed', !ok);
+          // The states ("Ready", the key hint) are drawn by the server.
+          if (ok && reload) location.reload();
+        });
+      }
+
+      // ---------- Agents ----------
+      const agentForm = document.querySelector<HTMLFormElement>('#agent-form')!;
+      const agentSelect = agentForm.querySelector<HTMLSelectElement>('[name=agent]')!;
+      const modelSelect = agentForm.querySelector<HTMLSelectElement>('[name=model]')!;
+      const agentList = JSON.parse(agentForm.dataset.agents ?? '[]') as { id: string; models: { id: string; label: string }[] }[];
+
+      /** The models of the chosen agent; `keep` = the model to select if it is one of them. */
+      function fillModels(keep: string): void {
+        const models = agentList.find((a) => a.id === agentSelect.value)?.models ?? [];
+        // A stored model that the CLI no longer lists is still shown, so saving does not silently drop it.
+        const listed = keep && !models.some((m) => m.id === keep) ? [{ id: keep, label: keep }, ...models] : models;
+        modelSelect.replaceChildren(new Option("The agent's own default", ''), ...listed.map((m) => new Option(m.label, m.id)));
+        modelSelect.value = keep;
+      }
+      agentSelect.addEventListener('change', () => fillModels(''));
+      fillModels(agentForm.dataset.model ?? '');
+      wire(agentForm, () => post('/api/agents', { agent: agentSelect.value, model: modelSelect.value || null }), false);
+
+      // ---------- Voice ----------
+      const voiceForm = document.querySelector<HTMLFormElement>('#voice-form')!;
+      const field = <T extends HTMLElement>(name: string) => voiceForm.querySelector<T>(`[name=${name}]`)!;
+      const provider = field<HTMLSelectElement>('provider');
+      const defaults = JSON.parse(voiceForm.dataset.defaults ?? '{}') as Record<string, { url: string; model: string; voice: string }>;
+      const stored = voiceForm.dataset.stored;
+
+      /** Show what the chosen service uses when a field is left empty; another service starts empty. */
+      function showProvider(changed: boolean): void {
+        const now = defaults[provider.value];
+        for (const [name, hint] of [['voice', now?.voice], ['model', now?.model], ['apiUrl', now?.url]] as const) {
+          const input = field<HTMLInputElement>(name);
+          if (changed) input.value = '';
+          input.placeholder = hint ? `Default: ${hint}` : '';
+        }
+        field<HTMLElement>('model').closest('label')!.hidden = provider.value === 'google';
+        if (changed && provider.value !== stored) field<HTMLInputElement>('apiKey').placeholder = 'Paste the key of this service';
+      }
+      /** Show only the key guide of the chosen service. */
+      function showGuide(kind: string, chosen: string): void {
+        for (const guide of document.querySelectorAll<HTMLElement>(`[data-guides=${kind}] .guide`)) guide.hidden = guide.dataset.guide !== chosen;
+      }
+      /** Only the settings of the chosen way of making it are on the page. */
+      function showEngine(form: HTMLFormElement): void {
+        const show = (): void => {
+          const chosen = form.querySelector<HTMLInputElement>('[name=engine]:checked')?.value ?? 'local';
+          for (const part of form.querySelectorAll<HTMLElement>('fieldset[data-engine]')) part.hidden = part.dataset.engine !== chosen;
+        };
+        for (const radio of form.querySelectorAll('[name=engine]')) radio.addEventListener('change', show);
+        show();
+      }
+      showEngine(voiceForm);
+      showEngine(document.querySelector<HTMLFormElement>('#music-form')!);
+      provider.addEventListener('change', () => showGuide('voice', provider.value));
+      showGuide('voice', provider.value);
+      provider.addEventListener('change', () => showProvider(true));
+      showProvider(false);
+
+      const voiceChange = (): Record<string, unknown> => {
+        const value = (name: string) => field<HTMLInputElement>(name).value.trim();
+        const key = value('apiKey');
+        return {
+          action: 'settings',
+          scope: 'general',
+          engine: voiceForm.querySelector<HTMLInputElement>('[name=engine]:checked')?.value ?? 'local',
+          dialect: value('dialect'),
+          ...(field<HTMLSelectElement>('localVoice').disabled ? {} : { localVoice: value('localVoice') }),
+          provider: provider.value,
+          voice: value('voice'),
+          model: value('model'),
+          apiUrl: value('apiUrl'),
+          ...(key ? { apiKey: key } : {}),
+        };
+      };
+      wire(voiceForm, () => post('/api/tts', voiceChange()), true);
+      document.querySelector('#key-remove')?.addEventListener('click', async () => {
+        if (!window.confirm('Remove the stored API key?')) return;
+        if ((await post('/api/tts', { action: 'settings', scope: 'general', apiKey: '' })).ok) location.reload();
+      });
+      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-forget]')) {
+        button.addEventListener('click', async () => {
+          if (!window.confirm("Drop this project's own voice settings (its API key included) and use the general ones?")) return;
+          if ((await post('/api/tts', { action: 'forget', projectId: button.dataset.forget })).ok) location.reload();
+        });
+      }
+
+      // ---------- Music ----------
+      const musicForm = document.querySelector<HTMLFormElement>('#music-form')!;
+      const volume = musicForm.querySelector<HTMLInputElement>('[name=volume]')!;
+      volume.addEventListener('input', () => (document.querySelector('#music-volume-out')!.textContent = volume.value));
+      const musicField = <T extends HTMLElement>(name: string) => musicForm.querySelector<T>(`[name=${name}]`)!;
+      const musicProvider = musicField<HTMLSelectElement>('provider');
+      const musicDefaults = JSON.parse(musicForm.dataset.defaults ?? '{}') as Record<string, { model: string }>;
+      function showMusicProvider(changed: boolean): void {
+        const model = musicField<HTMLInputElement>('model');
+        if (changed) model.value = '';
+        model.placeholder = `Default: ${musicDefaults[musicProvider.value]?.model ?? ''}`;
+        if (changed && musicProvider.value !== musicForm.dataset.stored) musicField<HTMLInputElement>('apiKey').placeholder = 'Paste the key of this service';
+      }
+      musicProvider.addEventListener('change', () => showGuide('music', musicProvider.value));
+      showGuide('music', musicProvider.value);
+      musicProvider.addEventListener('change', () => showMusicProvider(true));
+      showMusicProvider(false);
+      wire(
+        musicForm,
+        () => {
+          const key = musicField<HTMLInputElement>('apiKey').value.trim();
+          return post('/api/music', {
+            action: 'settings',
+            engine: musicForm.querySelector<HTMLInputElement>('[name=engine]:checked')?.value ?? 'local',
+            mood: musicField<HTMLSelectElement>('mood').value,
+            volume: Number(volume.value) / 100,
+            provider: musicProvider.value,
+            model: musicField<HTMLInputElement>('model').value.trim(),
+            style: musicField<HTMLInputElement>('style').value.trim(),
+            ...(key ? { apiKey: key } : {}),
+          });
+        },
+        true,
+      );
+      document.querySelector('#music-key-remove')?.addEventListener('click', async () => {
+        if (!window.confirm('Remove the stored API key?')) return;
+        if ((await post('/api/music', { action: 'settings', apiKey: '' })).ok) location.reload();
+      });
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --bg: #f4f4f1;
+    --panel: #ffffff;
+    --line: #e2e1dc;
+    --text: #1f1f1c;
+    --muted: #77756d;
+    --accent: #2f5fd0;
+    --danger: #c0392b;
+    --ok: #1e7e45;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--text);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a;
+      --panel: #1f2023;
+      --line: #33353a;
+      --text: #ececea;
+      --muted: #9a9aa0;
+      --accent: #6b93f5;
+      --danger: #f08a7c;
+      --ok: #6cc48d;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 72px;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+  }
+
+  .top {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 20px;
+    background: #18181b;
+    color: #f4f4f5;
+  }
+
+  body.embed .top {
+    display: none;
+  }
+
+  body.embed .toc {
+    top: 24px;
+  }
+
+  body.embed {
+    scroll-padding-top: 16px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: inherit;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .crumb {
+    padding-left: 12px;
+    border-left: 1px solid rgb(255 255 255 / 0.2);
+    color: #a1a1aa;
+  }
+
+  .back {
+    margin-left: auto;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: #fff;
+    color: #18181b;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 640px);
+    gap: 40px;
+    max-width: 940px;
+    margin: 0 auto;
+    padding: 32px 24px 80px;
+  }
+
+  .toc {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+    display: grid;
+    gap: 2px;
+    font-size: 14px;
+  }
+
+  .toc a {
+    padding: 6px 10px;
+    border-radius: 6px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .toc a:hover {
+    background: var(--panel);
+    color: var(--text);
+  }
+
+  h1 {
+    margin: 0 0 12px;
+    font-size: 30px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  .lead {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 17px;
+  }
+
+  section {
+    padding-top: 28px;
+  }
+
+  h2 {
+    margin: 0 0 8px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    font-size: 21px;
+    letter-spacing: -0.01em;
+  }
+
+  h3 {
+    margin: 28px 0 6px;
+    font-size: 16px;
+  }
+
+  p {
+    margin: 0 0 12px;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  .small,
+  small {
+    font-size: 13px;
+  }
+
+  small {
+    color: var(--muted);
+  }
+
+  .card {
+    display: grid;
+    gap: 16px;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+
+  fieldset {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    margin: 0;
+    padding: 14px 16px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  fieldset p {
+    margin: 0;
+  }
+
+  legend {
+    padding: 0 6px;
+    font-weight: 600;
+  }
+
+  .choice {
+    gap: 8px;
+  }
+
+  .choice label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .choice input {
+    accent-color: var(--accent);
+  }
+
+  .field {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  fieldset[hidden],
+  .field[hidden] {
+    display: none;
+  }
+
+  .field > span {
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  input[type='text'],
+  input[type='password'],
+  select {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+  }
+
+  input[type='range'] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+
+  .state {
+    font-weight: 600;
+  }
+
+  .state.ok {
+    color: var(--ok);
+  }
+
+  .state.off {
+    color: var(--muted);
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .primary {
+    padding: 8px 16px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .primary:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .note {
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  .note.failed {
+    color: var(--danger);
+  }
+
+  .link {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 14px;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .agents {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .agent {
+    gap: 8px;
+  }
+
+  .agent p {
+    margin: 0;
+  }
+
+  .agent-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 16px;
+  }
+
+  .agent-head .state {
+    font-size: 14px;
+  }
+
+  code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--bg);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  pre {
+    margin: 6px 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    overflow-x: auto;
+  }
+
+  pre code {
+    padding: 0;
+    background: none;
+    overflow-wrap: normal;
+  }
+
+  .or {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .guide {
+    padding: 10px 14px;
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    font-size: 14px;
+  }
+
+  .guide[hidden] {
+    display: none;
+  }
+
+  .guide summary {
+    color: var(--accent);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .guide ol {
+    display: grid;
+    gap: 6px;
+    margin: 10px 0 12px;
+    padding-left: 20px;
+  }
+
+  .guide a {
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .guide .keylink {
+    display: inline-block;
+    padding: 6px 12px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .own {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .own li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+
+  @media (max-width: 760px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .toc {
+      position: static;
+      display: flex;
+      flex-wrap: wrap;
+    }
+  }
+</style>

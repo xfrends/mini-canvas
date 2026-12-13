@@ -4,7 +4,7 @@
  *
  * POST body (all optional):
  *   title            design title
- *   preset           "thumbnail" | "ig-feed" | "ig-reels"
+ *   preset           "thumbnail" | "ig-feed" | "ig-reels" | "youtube"
  *   designSystem     { name, colors: { background, text, primary, secondary, accent }, fontFamily?, notes? }
  *   designSystemUrl  website address; its colors and fonts are guessed from that site
  * With neither designSystem nor designSystemUrl, the default neutral design system is used.

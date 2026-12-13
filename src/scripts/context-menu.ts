@@ -1,0 +1,128 @@
+/**
+ * The right-click menu of an element: on the canvas, on its row in the Layers panel and on its
+ * row in the timeline (which adds "Add keyframe here"). Right-clicking an empty part of the
+ * canvas offers Paste. Everything in it is also reachable elsewhere (keys, the quick bar, the
+ * Layers panel); the menu puts it where the pointer already is.
+ */
+import { getState } from './canvas-view.ts';
+import {
+  commitSelected,
+  copySelected,
+  deleteSelected,
+  duplicateSelected,
+  elementAtEvent,
+  getSelected,
+  hasClipboard,
+  pasteClipboard,
+  reorderSelected,
+  restackSelected,
+  selectElement,
+  toggleLock,
+} from './editor.ts';
+
+export interface MenuItem {
+  label: string;
+  /** The key that does the same, shown at the right. */
+  keys?: string;
+  disabled?: boolean;
+  run: () => void;
+}
+
+const menu = document.querySelector<HTMLElement>('#ctx-menu')!;
+const svg = document.querySelector<SVGSVGElement>('#canvas')!;
+
+/** Show `groups` (separated by lines) at the pointer. */
+function open(event: MouseEvent, groups: MenuItem[][]): void {
+  event.preventDefault();
+  if (menu.matches(':popover-open')) menu.hidePopover();
+  const nodes: HTMLElement[] = [];
+  for (const group of groups.filter((g) => g.length > 0)) {
+    if (nodes.length > 0) {
+      const line = document.createElement('hr');
+      line.className = 'pop-sep';
+      nodes.push(line);
+    }
+    for (const item of group) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'menu-item ctx-item';
+      button.setAttribute('role', 'menuitem');
+      button.disabled = Boolean(item.disabled);
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      button.append(label);
+      if (item.keys) {
+        const keys = document.createElement('kbd');
+        keys.textContent = item.keys;
+        button.append(keys);
+      }
+      button.addEventListener('click', () => {
+        menu.hidePopover();
+        item.run();
+      });
+      nodes.push(button);
+    }
+  }
+  menu.replaceChildren(...nodes);
+  menu.showPopover();
+  // Keep the whole menu on screen.
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(4, Math.min(event.clientX, window.innerWidth - width - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(event.clientY, window.innerHeight - height - 4))}px`;
+}
+
+const paste = (): MenuItem => ({ label: 'Paste', keys: 'Ctrl+V', disabled: !hasClipboard(), run: () => void pasteClipboard() });
+
+/** Select element `id` and show its menu; `extra` items go with the video ones. */
+export function openElementMenu(event: MouseEvent, id: string, extra: MenuItem[] = []): void {
+  selectElement(id);
+  const el = getSelected();
+  const state = getState();
+  if (!el || !state) return;
+  const list = state.slides[state.activeSlide - 1]?.elements ?? [];
+  const index = list.findIndex((e) => e.id === id);
+  const connector = el.type === 'connector';
+  const locked = Boolean(el.locked);
+
+  const video: MenuItem[] = [];
+  if (document.body.dataset.mode === 'video' && !connector) video.push(...extra);
+  if (document.body.dataset.mode === 'video' && !connector && el.type !== 'video') {
+    video.push({
+      label: el.pinned ? 'Let the camera move it' : 'Pin: keep still when the camera moves',
+      run: () => void commitSelected({ pinned: !el.pinned }),
+    });
+    video.push({
+      label: 'Motion settings…',
+      run: () => {
+        document.dispatchEvent(new CustomEvent('mini-canvas:open-panel'));
+        document.querySelector('#motion-section')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      },
+    });
+  }
+
+  open(event, [
+    [
+      { label: 'Copy', keys: 'Ctrl+C', run: () => void copySelected() },
+      paste(),
+      { label: 'Duplicate', keys: 'Ctrl+D', disabled: connector, run: () => void duplicateSelected() },
+      { label: 'Delete', keys: 'Del', disabled: locked, run: () => void deleteSelected() },
+    ],
+    [
+      { label: 'Bring to front', disabled: index === list.length - 1, run: () => void restackSelected('front') },
+      { label: 'Bring forward', disabled: index === list.length - 1, run: () => void reorderSelected('forward') },
+      { label: 'Send backward', disabled: index === 0, run: () => void reorderSelected('backward') },
+      { label: 'Send to back', disabled: index === 0, run: () => void restackSelected('back') },
+    ],
+    connector ? [] : [{ label: locked ? 'Unlock' : 'Lock in place', run: () => void toggleLock() }],
+    video,
+  ]);
+}
+
+export function initContextMenu(): void {
+  svg.addEventListener('contextmenu', (event) => {
+    const el = elementAtEvent(event);
+    if (el) return openElementMenu(event, el.id);
+    selectElement(null);
+    open(event, [[paste()]]);
+  });
+}

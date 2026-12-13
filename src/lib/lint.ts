@@ -117,6 +117,13 @@ const SOLID = new Set(['rect', 'circle', 'triangle', 'polygon']);
 const contains = (box: Box, px: number, py: number) =>
   px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + box.height;
 
+/** False if, in the video, one element has left before the other appears (see scripts/animation.ts). */
+function onScreenTogether(a: CanvasElement, b: CanvasElement): boolean {
+  const from = (el: CanvasElement) => (el.animIn !== 'none' ? el.animStart : 0);
+  const until = (el: CanvasElement) => (el.animEnd > 0 ? el.animEnd : Infinity);
+  return from(a) < until(b) && from(b) < until(a);
+}
+
 function overlapArea(a: Box, b: Box): number {
   const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
@@ -137,7 +144,7 @@ function backdrop(el: CanvasElement, slide: Slide, canvasColor: string): { color
   const below = slide.elements.slice(0, slide.elements.indexOf(el)).reverse();
   for (const other of below) {
     if (!contains(other, cx, cy)) continue;
-    if (other.type === 'image') return { color: null }; // a photo: cannot be judged from here
+    if (other.type === 'image' || other.type === 'video') return { color: null }; // a photo: cannot be judged from here
     if (SOLID.has(other.type) && (other.opacity ?? 1) >= 0.6) return { color: other.fill };
   }
   return { color: canvasColor };
@@ -219,6 +226,8 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
   for (let i = 0; i < texts.length; i++) {
     for (let j = i + 1; j < texts.length; j++) {
       const [a, b] = [texts[i]!, texts[j]!];
+      // In a video, one text may replace another in the same place: fine if they never meet.
+      if (!onScreenTogether(a, b)) continue;
       const [boxA, boxB] = [inkBox(a, fits.get(a)!), inkBox(b, fits.get(b)!)];
       const shared = overlapArea(boxA, boxB);
       if (shared > 0.12 * Math.min(boxA.width * boxA.height, boxB.width * boxB.height)) {
@@ -232,7 +241,7 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
     const palette = new Set(Object.values(canvas.designSystem.colors).map(normalize));
     const stray = new Map<string, CanvasElement[]>();
     for (const el of slide.elements) {
-      if (el.type === 'image' || palette.has(normalize(el.fill))) continue;
+      if (el.type === 'image' || el.type === 'video' || palette.has(normalize(el.fill))) continue;
       stray.set(normalize(el.fill), [...(stray.get(normalize(el.fill)) ?? []), el]);
     }
     for (const [color, elements] of stray) {
