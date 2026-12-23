@@ -14,172 +14,278 @@
 <meta property="og:image" content="https://mini-canvas.frendi.web.id/screenshots/ui-chat.png">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="en_US">
+<meta name="theme-color" content="#1c1b1c">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../style.css">
+<script src="../site.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#top"><span class="mark" aria-hidden="true"></span>Mini Canvas</a>
+    <a class="brand" href="./"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#618ecc"/><rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"/><rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"/></svg>Mini Canvas</a>
     <nav>
-      <a href="#results">Results</a>
-      <a href="#video">Video</a>
-      <a href="#how">How it works</a>
-      <a href="#features">Features</a>
-      <a href="#start">Quick start</a>
-      <span class="lang" role="group" aria-label="Choose language"><a class="lang-link" href="../" lang="id" hreflang="id">ID</a><span aria-current="true">EN</span></span>
-      <a class="btn" href="https://github.com/xfrends/mini-canvas">GitHub</a>
+      <a class="nl" href="#results">Results</a><a class="nl" href="#features">Features</a><a class="nl" href="#video">Video</a><a class="nl" href="#faq">FAQ</a>
+      <span class="lang" role="group" aria-label="Choose language"><a href="../" lang="id" hreflang="id">ID</a><span aria-current="true">EN</span></span>
+      <a class="gh" href="https://github.com/xfrends/mini-canvas" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <a class="btn sm" href="#install"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>Install</a>
     </nav>
   </div>
 </header>
 
-<main id="top">
-  <div class="hero wrap">
-    <span class="eyebrow">Open source · runs on your computer</span>
-    <h1>Type a request.<br>Your AI agent designs the slides.</h1>
-    <p class="lead">Mini Canvas is a local web app with a chat panel on the left and a canvas on the right. The agent CLI you already use builds the design, from slides and carousels to Reels and Shorts, and everything it makes stays editable.</p>
-    <div class="cta">
-      <a class="btn" href="https://github.com/xfrends/mini-canvas">Get the code on GitHub</a>
-      <a class="btn ghost" href="#start">Quick start</a>
-    </div>
-    <div class="demo" role="img" aria-label="The real Mini Canvas interface, one screen after another: the start page with projects and designs, the editor with the agent chat beside the canvas, the Uploads menu with the References, Assets and Raw video folders, then the video editor with its Sound tab and timeline">
-      <div class="demo-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:4321</span></div>
-      <div class="demo-screen" aria-hidden="true">
-        <img src="../screenshots/hero-1.webp" width="1600" height="1000" alt="">
-        <img src="../screenshots/hero-2.webp" width="1600" height="1000" alt="">
-        <img src="../screenshots/hero-3.webp" width="1600" height="1000" alt="">
-        <img src="../screenshots/hero-4.webp" width="1600" height="1000" alt="">
-        <span class="demo-cursor"></span>
+<main id="main">
+  <div class="panels">
+    <section class="panel hero">
+      <div class="text">
+        <h1>Type a request.<br>Your AI agent designs it.</h1>
+        <p class="lede">Mini Canvas is a web app on your own computer: chat on the left, canvas on the right. The AI agent you already use makes the slides, carousels, and short videos, and everything it makes stays editable.</p>
+        <div class="cta">
+          <a class="btn" href="#install"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>How to install</a>
+          <a class="btn ghost" href="https://github.com/xfrends/mini-canvas">View on GitHub</a>
+        </div>
+        <p class="meta">Free and open source · Claude Code, Codex, or Antigravity</p>
       </div>
-      <ol class="demo-steps" aria-hidden="true">
-        <li>Pick a project</li>
-        <li>Chat with the agent</li>
-        <li>Bring your material</li>
-        <li>Time the video</li>
-      </ol>
-    </div>
-  </div>
+      <div class="scene" aria-hidden="true">
+        <div class="paper"></div>
+        <svg class="demo" viewBox="0 0 600 560">
+          <g class="h-slide">
+            <text x="292" y="56" fill="#8a827e" font-size="14">IG Feed · 1080 × 1440</text>
+            <rect x="292" y="70" width="306" height="408" rx="10" fill="#f6f2ee"/>
+            <g class="h-title" fill="#2a2627" font-family="Host Grotesk, Inter, sans-serif" font-size="46" font-weight="500" letter-spacing="-1.2"><text x="316" y="132">Iced coffee</text><text x="316" y="180">this morning</text></g>
+            <g class="h-image">
+              <circle cx="445" cy="306" r="92" fill="#c9dbf3"/>
+              <path d="M462 246 478 196" stroke="#2f62a8" stroke-width="9" stroke-linecap="round"/>
+              <path d="M398 244h94l-11 124a12 12 0 0 1-12 11h-48a12 12 0 0 1-12-11z" fill="#fff"/>
+              <path d="M401 280h88l-8 88a12 12 0 0 1-12 11h-48a12 12 0 0 1-12-11z" fill="#b98a62"/>
+              <path d="M401 280c16-12 28 10 44 0s28-10 44 0l-2 24c-16 12-26-8-42 2s-28 8-42-2z" fill="#ead7c3"/>
+              <rect x="414" y="312" width="24" height="24" rx="5" fill="#fff" opacity=".45" transform="rotate(-12 426 324)"/><rect x="448" y="326" width="24" height="24" rx="5" fill="#fff" opacity=".35" transform="rotate(14 460 338)"/>
+              <rect x="390" y="236" width="110" height="14" rx="7" fill="#618ecc"/>
+            </g>
+            <g class="h-button"><rect x="316" y="416" width="168" height="42" rx="21" fill="#2f62a8"/><text x="400" y="442" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">Order now</text></g>
+            <rect class="h-scan" x="292" y="70" width="306" height="4" rx="2" fill="#618ecc"/>
+            <g class="h-select" fill="#fff" stroke="#2f62a8" stroke-width="2.5"><rect x="306" y="88" width="278" height="106" fill="none"/><path d="M301 83h10v10h-10zM579 83h10v10h-10zM301 189h10v10h-10zM579 189h10v10h-10z"/></g>
+            <path class="h-cursor" d="M0 0v23l6-5.500 4.200 9.500 4.600-2-4.200-9.300 8.400-.7z" fill="#161516" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+          </g>
+          <g font-size="16">
+            <rect x="8" y="38" width="250" height="506" rx="22" fill="#000" opacity=".35"/>
+            <rect x="0" y="28" width="250" height="506" rx="22" fill="#2a2728" stroke="#403b3b"/>
+            <circle cx="28" cy="58" r="5" fill="#618ecc"/><text x="42" y="64" fill="#f1eeeb" font-weight="500">Chat</text><path d="M0 86h250" stroke="#403b3b"/>
+            <g class="h-ask1"><rect x="36" y="102" width="200" height="60" rx="14" fill="#618ecc"/><text x="52" y="127" fill="#161516">Make an iced coffee</text><text x="52" y="149" fill="#161516">promo for Instagram</text></g>
+            <g class="h-tool1"><circle cx="32" cy="185" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check1" d="m28 185 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="190" fill="#aaa5a2">Add title</text></g><g class="h-tool2"><circle cx="32" cy="213" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check2" d="m28 213 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="218" fill="#aaa5a2">Add image</text></g><g class="h-tool3"><circle cx="32" cy="241" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check3" d="m28 241 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="246" fill="#aaa5a2">Add button</text></g><g class="h-tool4"><circle cx="32" cy="269" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check4" d="m28 269 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="274" fill="#aaa5a2">Check slide</text></g>
+            <g class="h-ask2"><rect x="36" y="300" width="200" height="40" rx="14" fill="#618ecc"/><text x="52" y="326" fill="#161516">Make the title bigger</text></g>
+            <g class="h-tool5"><circle cx="32" cy="365" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check5" d="m28 365 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="370" fill="#aaa5a2">Enlarge title</text></g>
+            <g class="h-done"><rect x="16" y="388" width="190" height="40" rx="14" fill="#3a3637"/><text x="30" y="414" fill="#f1eeeb">Done and checked.</text></g>
+            <rect x="14" y="474" width="222" height="46" rx="12" fill="#161516"/>
+            <text class="h-ph" x="28" y="503" fill="#8a827e">Type a request</text>
+            <text class="h-type1" x="28" y="503" fill="#f1eeeb">Make an iced coffee</text><text class="h-type2" x="28" y="503" fill="#f1eeeb">Make the title bigger</text>
+            <g class="h-send"><circle cx="214" cy="497" r="14" fill="#618ecc"/><path d="M214 503v-12m-5 5 5-5 5 5" fill="none" stroke="#161516" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+          </g>
+        </svg>
+      </div>
+    </section>
 
-  <section id="results" class="soft">
-    <div class="wrap">
+    <section class="panel" id="results">
       <h2>Made by the agent from a chat prompt</h2>
       <p class="sub">Both designs below came out of a chat with the agent and were exported as PNG. The slide text is in Indonesian, the language the prompt was written in.</p>
-
-      <div class="strip-title">Slide deck <span>7 slides · 1200 × 675</span></div>
-      <div class="strip" tabindex="0" aria-label="Slide deck, 7 slides">
-        <img src="../slides/deck-1.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 1: cover">
-        <img src="../slides/deck-2.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 2: the problem">
-        <img src="../slides/deck-3.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 3: flow diagram from chat to canvas">
-        <img src="../slides/deck-4.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 4: features and elements">
-        <img src="../slides/deck-5.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 5: canvas sizes and export">
-        <img src="../slides/deck-6.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 6: API for integrations">
-        <img src="../slides/deck-7.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 7: closing call to action">
-      </div>
-
-      <div class="strip-title">Instagram feed carousel <span>6 slides · 1080 × 1440</span></div>
-      <div class="strip tall" tabindex="0" aria-label="Instagram feed carousel, 6 slides">
-        <img src="../slides/feed-1.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 1: cover">
-        <img src="../slides/feed-2.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 2: the problem">
-        <img src="../slides/feed-3.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 3: the solution">
-        <img src="../slides/feed-4.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 4: three things you can make">
-        <img src="../slides/feed-5.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 5: edit by hand and export">
-        <img src="../slides/feed-6.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 6: closing call to action">
-      </div>
-    </div>
-  </section>
-
-  <section id="video">
-    <div class="wrap">
-      <h2>A video editor of its own</h2>
-      <p class="sub">Choose Reels / Shorts or YouTube when you create a design and it opens in the video editor: scene by scene on a timeline, with motion, sound, and subtitles, then download an MP4.</p>
-      <div class="split">
-        <video controls playsinline preload="none" poster="../videos/reel-fitur-video.jpg" width="1080" height="1920" aria-label="A 36-second reel introducing the video features of Mini Canvas (text in Indonesian)">
-          <source src="../videos/reel-fitur-video.mp4" type="video/mp4">
-        </video>
-        <div>
-          <p class="note">The 36-second reel beside this text was built and exported entirely with Mini Canvas. Its text is in Indonesian.</p>
-          <ul class="points">
-            <li><b>Animation per element.</b> Fade, rise, drop, slide, pop, or text that appears word by word, each with its own start and end time.</li>
-            <li><b>Timeline.</b> Every element has its own bar: drag it to set when the element appears and leaves, drag a scene's edge to change its length. Move the playhead and the canvas shows the video at that second.</li>
-            <li><b>Keyframes and camera.</b> An element can move, grow, or turn during its scene, and the camera can zoom in on one part and come back.</li>
-            <li><b>Video clips.</b> Upload clips in the Uploads menu, put text and shapes over them, and use transitions between scenes.</li>
-            <li><b>Voice-over from a script.</b> The agent writes the script from what the video shows, and the voice is made on your computer (Piper, free) or through a paid API. You can also choose your own recording from Uploads.</li>
-            <li><b>Background music made for the video.</b> Music is composed as long as the video and in time with its changes of scene, right on your computer, or made by a paid music service. It is turned down by itself while the voice-over plays.</li>
-            <li><b>Subtitles and automatic cuts.</b> Speech in a clip or the voice-over is transcribed (on your computer with Whisper, or through an API) and shown as subtitles that can highlight the word being said; a clip's pauses can be cut out with one click.</li>
-            <li><b>Editing raw footage by chat.</b> <span class="tag">experimental</span> Put the clip in the Raw video folder, a style example in References, and supporting pictures in Assets. The agent reads the transcript, cuts the clip, and adds subtitles, a title, emphasis text, and those pictures.</li>
-          </ul>
+      <div class="sliders">
+        <div class="slider" role="group" aria-label="Slide deck">
+          <div class="slider-head"><div><h3>Slide deck</h3><p>7 slides · 1200 × 675</p></div>
+            <div class="slider-nav" hidden><span class="count"></span><button type="button" class="prev" aria-label="Previous slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6"/></svg></button><button type="button" class="next" aria-label="Next slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></div>
+          <div class="slides" tabindex="0">
+            <img src="../slides/deck-1.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 1: cover">
+            <img src="../slides/deck-2.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 2: the problem">
+            <img src="../slides/deck-3.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 3: flow diagram from chat to canvas">
+            <img src="../slides/deck-4.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 4: features and elements">
+            <img src="../slides/deck-5.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 5: canvas sizes and export">
+            <img src="../slides/deck-6.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 6: API for integrations">
+            <img src="../slides/deck-7.png" width="1200" height="675" loading="lazy" alt="Slide deck slide 7: closing call to action">
+          </div>
+        </div>
+        <div class="slider two" role="group" aria-label="Instagram feed carousel">
+          <div class="slider-head"><div><h3>Instagram feed carousel</h3><p>6 slides · 1080 × 1440</p></div>
+            <div class="slider-nav" hidden><span class="count"></span><button type="button" class="prev" aria-label="Previous slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6"/></svg></button><button type="button" class="next" aria-label="Next slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></div>
+          <div class="slides" tabindex="0">
+            <img src="../slides/feed-1.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 1: cover">
+            <img src="../slides/feed-2.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 2: the problem">
+            <img src="../slides/feed-3.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 3: the solution">
+            <img src="../slides/feed-4.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 4: three things you can make">
+            <img src="../slides/feed-5.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 5: edit by hand and export">
+            <img src="../slides/feed-6.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 6: closing call to action">
+          </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="how">
-    <div class="wrap">
-      <h2>How it works</h2>
-      <p class="sub">No new AI account and no cloud service: Mini Canvas hands your chat to an agent CLI that is already installed and signed in on your machine.</p>
-      <ol class="steps">
-        <li><h3>You chat</h3><p>Describe the slide, poster, carousel, or video you want in the chat panel, in your own language. Style examples and material go in the Uploads menu.</p></li>
-        <li><h3>The agent designs</h3><p>Claude Code, Codex, or Antigravity edits the canvas through a small MCP server in the repo: it follows your references, uses your material, and checks each slide before moving on.</p></li>
-        <li><h3>You refine and export</h3><p>Adjust anything by hand, then download PNGs, a PowerPoint file, or an MP4, or share the result with a link.</p></li>
-      </ol>
-    </div>
-  </section>
+    <section class="panel" id="features">
+      <h2>From one chat request to a design you can use</h2>
+      <div class="cards">
+        <a class="card-link" href="#results"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-back" x="112" y="22" width="140" height="104" rx="13"/><rect class="a-body" x="68" y="48" width="160" height="118" rx="14"/><path class="a-line" d="M88 76h62"/><path class="a-cut" d="M88 96h48M88 112h40"/><rect class="a-dot" x="162" y="92" width="48" height="54" rx="9"/><path class="a-tick" d="M176 134v-10M186 134v-24M196 134v-16"/></svg><h3>Slides and carousels</h3><p>Slides, posters, and Instagram feeds. The agent checks each slide before starting the next.</p><span class="arrow">See the results<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+        <a class="card-link" href="#video"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-body" x="112" y="16" width="96" height="112" rx="14"/><circle class="a-dot" cx="160" cy="72" r="24"/><path class="a-tick" d="m154 62 15 10-15 10z"/><rect class="a-body" x="60" y="142" width="200" height="30" rx="9"/><path class="a-cut" d="M78 157h34M190 157h50"/><rect class="a-dot" x="122" y="149" width="56" height="16" rx="5"/></svg><h3>Short videos</h3><p>Reels, Shorts, and YouTube with animation, sound, and subtitles on a timeline.</p><span class="arrow">Video features<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+        <a class="card-link" href="#edit"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-body" x="72" y="24" width="176" height="142" rx="14"/><path class="a-cut" d="M94 50h50M94 146h70"/><rect class="a-ghost" x="100" y="70" width="104" height="56" rx="4"/><rect class="a-dot" x="110" y="80" width="84" height="36" rx="6"/><path class="a-cursor" d="m198 112 34 16-15 5-6 15z"/></svg><h3>Editable by hand</h3><p>Text, shapes, tables, and charts stay real elements. Select one and change it yourself.</p><span class="arrow">See how<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+        <a class="card-link" href="#how"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-body" x="100" y="24" width="120" height="96" rx="14"/><path class="a-cut" d="M120 50h50M120 66h34"/><path class="a-line" d="M160 84v56m-11-11 11 11 11-11"/><rect class="a-body" x="58" y="148" width="60" height="26" rx="8"/><rect class="a-dot" x="130" y="148" width="60" height="26" rx="8"/><rect class="a-body" x="202" y="148" width="60" height="26" rx="8"/><path class="a-cut" d="M74 161h28M218 161h28"/><path class="a-tick" d="M147 161h26"/></svg><h3>Export and share</h3><p>Download PNG, ZIP, an editable PowerPoint file, or MP4. Or share a link.</p><span class="arrow">How it works<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+      </div>
+    </section>
 
-  <section id="features" class="soft">
-    <div class="wrap">
-      <h2>What you get</h2>
-      <p class="sub">A small editor with enough tools to finish the job yourself when the agent gets it almost right.</p>
-      <div class="grid">
-        <div><h3>Four canvas sizes</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, and YouTube 1920 × 1080. You choose slides or video when you create a design, and each has its own editor: a slide strip for images and carousels, a timeline for video.</p></div>
-        <div><h3>Real elements, not a flat image</h3><p>Text, shapes, lines and arrows, tables, charts, flowcharts, network diagrams, icons, and images, each one selectable.</p></div>
-        <div><h3>Editable by hand</h3><p>Select any element and change it in the toolbar or in the Properties and Layers panel.</p></div>
+    <section class="panel split" id="app">
+      <div class="text">
+        <h2>Not quite right? Just say so</h2>
+        <p class="lede">Write the change you want as you would in any chat. The agent edits the design right on the canvas and tells you what it did.</p>
+      </div>
+      <img src="../screenshots/hero-2.webp" width="1600" height="1000" loading="lazy" alt="Chat panel on the left with a carousel request and the agent’s replies, and the cover slide on the canvas (text in Indonesian)">
+    </section>
+
+    <section class="panel split flip" id="edit">
+      <div class="text">
+        <h2>Or adjust it yourself</h2>
+        <p class="lede">Click any element to move it, change its color, or rewrite its text. You can add shapes, lines, and flowcharts yourself, too.</p>
+      </div>
+      <img src="../screenshots/edit.webp" width="1600" height="1000" loading="lazy" alt="Elements panel on the left, a flowchart box selected on the canvas, and its settings on the right">
+    </section>
+
+    <section class="panel split" id="uploads">
+      <div class="text">
+        <h2>Designs that use your material</h2>
+        <p class="lede">Put style examples in References, logos and photos in Assets, and footage in Raw video. The agent knows what is in each folder and how to use it.</p>
+      </div>
+      <img src="../screenshots/hero-3.webp" width="1600" height="1000" loading="lazy" alt="Uploads menu with the References, Assets, and Raw video folders beside a Reels canvas">
+    </section>
+
+    <section class="panel split flip tint" id="video">
+      <div class="text">
+        <h2>It makes videos, too</h2>
+        <p class="lede">Choose Reels, Shorts, or YouTube when you create a design, arrange the scenes, and download an MP4.</p>
+        <p class="lede">This 36-second reel was built and exported entirely with Mini Canvas. Its text is in Indonesian.</p>
+      </div>
+      <figure><video controls playsinline preload="none" poster="../videos/reel-fitur-video.jpg" width="1080" height="1920" aria-label="A 36-second reel introducing the video features of Mini Canvas (text in Indonesian)">
+          <source src="../videos/reel-fitur-video.mp4" type="video/mp4">
+        </video></figure>
+    </section>
+
+    <section class="panel split" id="timeline">
+      <div class="text">
+        <h2>Set the timing on a timeline</h2>
+        <p class="lede">Every element has its own bar. Drag it to choose when the element appears and leaves, and the canvas shows the result right away.</p>
+      </div>
+      <img src="../screenshots/hero-4.webp" width="1600" height="1000" loading="lazy" alt="Video editor with a Reels canvas in the middle and a timeline with a bar for each element below it">
+    </section>
+
+    <section class="panel" id="motion">
+      <h2>Motion, subtitles, and cuts in one place</h2>
+      <div class="clips">
+        <article><div class="clip"><video muted loop playsinline preload="none" poster="../videos/clip-animation.jpg" width="720" height="720" aria-label="Element animation: boxes and text appear one by one (text in Indonesian)"><source src="../videos/clip-animation.mp4" type="video/mp4"></video><button type="button" data-pause="Pause video" data-play="Play video" aria-label="Play video" hidden><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button></div>
+          <h3>Elements that move</h3><p>Fade, rise, pop, slide, or text word by word. The camera can zoom, too.</p></article>
+        <article><div class="clip"><video muted loop playsinline preload="none" poster="../videos/clip-subtitles.jpg" width="720" height="720" aria-label="Subtitles follow the speech after a pause is cut out (text in Indonesian)"><source src="../videos/clip-subtitles.mp4" type="video/mp4"></video><button type="button" data-pause="Pause video" data-play="Play video" aria-label="Play video" hidden><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button></div>
+          <h3>Subtitles from speech</h3><p>Speech becomes text automatically, and one click removes the pauses in a clip.</p></article>
+        <article><div class="clip"><video muted loop playsinline preload="none" poster="../videos/clip-ai-edit.jpg" width="720" height="720" aria-label="Text in Indonesian: upload raw video, AI does the editing"><source src="../videos/clip-ai-edit.mp4" type="video/mp4"></video><button type="button" data-pause="Pause video" data-play="Play video" aria-label="Play video" hidden><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button></div>
+          <h3>Raw footage, edited by the agent</h3><p>The agent cuts the clip, then adds subtitles and a title. Still experimental.</p></article>
+      </div>
+    </section>
+
+    <section class="panel split flip" id="sound">
+      <div class="text">
+        <h2>Voice and music included</h2>
+        <p class="lede">The agent writes a script from what the video shows, then the voice-over and background music are made for free on your computer. Have your own recording? Pick it from Uploads.</p>
+      </div>
+      <div class="shots"><img src="../screenshots/sound-voice.webp" width="494" height="678" loading="lazy" alt="Voice-over panel with a script field and a button that makes the voice"><img src="../screenshots/sound-music.webp" width="494" height="524" loading="lazy" alt="Music panel with a list of music to use"></div>
+    </section>
+
+    <section class="panel" id="more">
+      <h2>What else you get</h2>
+      <div class="more">
         <div><h3>A design system per design</h3><p>Colors, font, and style notes the agent follows. It can be picked up automatically from a website.</p></div>
-        <div><h3>Export and share</h3><p>Download one slide as PNG, all slides as a ZIP, an editable PowerPoint file, or an MP4 video. Or share the design with a link.</p></div>
-        <div><h3>Projects and a start page</h3><p>Designs are grouped in projects, for example one client or one campaign. The start page shows them all as picture cards, with search and a list of recent work.</p></div>
-        <div><h3>An upload library with folders</h3><p>Images, video, and music live in three folders: <b>References</b> for examples the agent follows, <b>Assets</b> for the material it uses, and <b>Raw video</b> for footage to edit. You can make your own folders inside them.</p></div>
-        <div><h3>Settings in one place</h3><p>Which AI agents are installed, with install and sign-in guides, the agent new designs start with, and the choice between this computer and a paid API for the voice-over and the music, with a guide to getting each API key.</p></div>
-        <div><h3>Optional sign-in</h3><p>Set a username and password in <code>.env</code> to open the app through your own domain; without them it can only be opened from your computer.</p></div>
-        <div><h3>An API for other apps</h3><p><code>/api/v1</code> lets tools such as n8n create designs, send chat, and download the results.</p></div>
+        <div><h3>Four canvas sizes</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, and YouTube 1920 × 1080.</p></div>
+        <div><h3>Diagrams and charts</h3><p>Flowcharts, network diagrams, tables, charts, and icons, each one selectable.</p></div>
+        <div><h3>Projects</h3><p>Designs are grouped, for example by client or by campaign.</p></div>
+        <div><h3>Optional sign-in</h3><p>Set a username and password in <code>.env</code> to open the app through your own domain.</p></div>
+        <div><h3>An API for other apps</h3><p><code>/api/v1</code> lets tools such as n8n create designs and download the results.</p></div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="tour">
-    <div class="wrap">
-      <h2>A look around the app</h2>
-      <p class="sub">Begin on the start page, pick a project, and you are in the editor. Its left menu switches between Chat, Elements, Uploads, Text, and Designs, plus Scene and Sound in the video editor; the canvas sits in the middle, with the slide strip (slide designs) or the timeline (videos) below.</p>
-      <div class="tour">
-        <figure class="wide"><img src="../screenshots/ui-home.png" width="2160" height="1350" loading="lazy" alt="Start page: search and the list of projects on the left, recent designs as picture cards on the right"><figcaption><b>Start page.</b> Projects on the left, designs as cards on the right. Click a card to open that design; the cards can be shown as a list instead.</figcaption></figure>
-        <figure><img src="../screenshots/ui-uploads.png" width="2160" height="1350" loading="lazy" alt="Uploads menu with the References, Assets and Raw video folders holding images, music and a clip, beside a Reels canvas"><figcaption><b>Uploads.</b> Images, video, and music in the References, Assets, and Raw video folders. The agent knows what is in each and how to use it.</figcaption></figure>
-        <figure><img src="../screenshots/ui-chat.png" width="2160" height="1350" loading="lazy" alt="Chat panel with a conversation next to the canvas"><figcaption><b>Chat.</b> Ask for a change and the agent replies with what it did.</figcaption></figure>
-        <figure class="wide"><img src="../screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Video editor: the Sound tab with Voice-over and Music sections on the left, a Reels canvas in the middle, and a timeline with Subtitles, Voice-over and Music rows below it"><figcaption><b>Video editor.</b> The Sound tab makes or chooses the voice-over and the music; the timeline under the canvas holds every element as a bar, with Subtitles, Voice-over, and Music as the last rows.</figcaption></figure>
-        <figure><img src="../screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Elements panel with shapes and lines, a flowchart node selected on the canvas"><figcaption><b>Elements.</b> Shapes, lines, and flowchart or network items to add by hand.</figcaption></figure>
-        <figure><img src="../screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Text panel with heading presets, a slide title selected on the canvas"><figcaption><b>Text.</b> Heading and body presets, with font, size, and style in the toolbar.</figcaption></figure>
-        <figure><img src="../screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Designs panel listing the designs of the project, each with a picture of its first slide"><figcaption><b>Designs.</b> The designs of the open project, each with its own canvas, slides, and design system.</figcaption></figure>
+    <section class="panel" id="how">
+      <h2>How it works</h2>
+      <p class="sub">No new AI account: Mini Canvas hands your chat to the agent already installed and signed in on your computer.</p>
+      <div class="flow">
+        <div class="node"><b>Mini Canvas in your browser</b>chat panel, canvas, timeline, and material folders</div>
+        <div class="node core"><b>The AI agent on your computer</b>edits the canvas through a small MCP server, then checks the result</div>
+        <div class="outs"><div class="out"><code>PNG / ZIP</code><span><b>Images</b> · one slide or all of them</span></div><div class="out"><code>PPTX</code><span><b>PowerPoint</b> · still editable</span></div><div class="out"><code>MP4</code><span><b>Video</b> · Reels, Shorts, and YouTube</span></div><div class="out"><code>Link</code><span><b>Share page</b> · for other people to view</span></div></div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="start" class="soft">
-    <div class="wrap">
-      <h2>Quick start</h2>
-      <p class="sub">The app listens on <code>127.0.0.1</code> only, and your designs are stored in the project's <code>data/</code> folder.</p>
-<pre><span class="c"># get the code</span>
-git clone https://github.com/xfrends/mini-canvas.git
+    <section class="panel" id="install">
+      <div class="setup">
+      <div class="setup-text">
+        <h2>Install it in four steps</h2>
+        <p class="lede">Open a terminal and run the commands below in order. They are for Linux and macOS; on Windows, run them inside <a href="https://learn.microsoft.com/windows/wsl/install">WSL</a>.</p>
+      </div>
+      <div>
+      <ol class="steps">
+        <li><h3>Get Node.js and Git ready</h3><p>Check whether you already have both. Node.js must be version <b>22.23.4 or newer</b>.</p><div class="code"><pre tabindex="0">node -v
+git --version</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div><p>Missing or too old? Download them from <a href="https://nodejs.org/en/download">nodejs.org</a> and <a href="https://git-scm.com/downloads">git-scm.com</a>.</p></li>
+        <li><h3>Install one AI agent and sign in</h3><p>The agent does the designing. Pick just one. If yours is already installed and signed in, skip this step.</p>
+          <div class="agents"><div class="show-tabs" role="tablist" aria-label="Choose an agent" hidden><button type="button" role="tab" id="tab-claude" aria-controls="agent-claude">Claude Code</button><button type="button" role="tab" id="tab-codex" aria-controls="agent-codex">Codex</button><button type="button" role="tab" id="tab-agy" aria-controls="agent-agy">Antigravity</button></div>
+          <div class="agent" id="agent-claude"><h4>Claude Code</h4><div class="code"><pre tabindex="0">curl -fsSL https://claude.ai/install.sh | bash</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div><p><b>Sign in:</b> <code>claude</code>. Follow the sign-in it opens. Needs a Claude subscription or an Anthropic API account. <a href="https://code.claude.com/docs/en/overview">Official guide</a></p></div>
+          <div class="agent" id="agent-codex"><h4>Codex</h4><div class="code"><pre tabindex="0">curl -fsSL https://chatgpt.com/codex/install.sh | sh</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div><p><b>Sign in:</b> <code>codex</code>. Choose “Sign in with ChatGPT”. Needs a ChatGPT plan that includes Codex, or an OpenAI API account. <a href="https://learn.chatgpt.com/docs/codex/cli#getting-started">Official guide</a></p></div>
+          <div class="agent" id="agent-agy"><h4>Antigravity</h4><div class="code"><pre tabindex="0">curl -fsSL https://antigravity.google/cli/install.sh | bash</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div><p><b>Sign in:</b> <code>agy</code>. Answer its first questions, then sign in with your Google account. <a href="https://antigravity.google/docs/getting-started/?tab=cli">Official guide</a></p></div>
+          </div></li>
+        <li><h3>Get Mini Canvas</h3><p>Download the code, go into its folder, and install the packages it needs.</p><div class="code"><pre tabindex="0">git clone https://github.com/xfrends/mini-canvas.git
 cd mini-canvas
+npm install</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div><p>You only need to run <code>npm install</code> once.</p></li>
+        <li><h3>Start it and open it</h3><p>Start the app, then open <a href="http://127.0.0.1:4321">http://127.0.0.1:4321</a> in your browser.</p><div class="code"><pre tabindex="0">npm run dev</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div><p>The first load can take about half a minute. Keep the terminal open while you use the app; press <code>Ctrl+C</code> to stop it.</p></li>
+      </ol>
+        <p class="after"><b>Is it open?</b> Press <b>New project</b>, then <b>New design</b>, choose a size, and write your first request in the Chat panel. Next time, just go into the <code>mini-canvas</code> folder and run <code>npm run dev</code> again.</p>
+      </div>
+      </div>
+      <details>
+        <summary>Extras for video: ffmpeg, Whisper, and Piper</summary>
+        <p>Skip this if you only make slides and carousels. Run the commands from the <code>mini-canvas</code> folder.</p>
+        <div class="extras">
+          <div><h4>ffmpeg <span class="tag">Required</span></h4><p>For uploading clips and downloading MP4s. On macOS: <code>brew install ffmpeg</code>.</p><div class="code"><pre tabindex="0">sudo apt install ffmpeg</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div></div>
+          <div><h4>Whisper <span class="tag">Optional</span></h4><p>Subtitles and automatic cuts, processed on your computer. Downloads a model of about 570 MB and needs a C++ compiler.</p><div class="code"><pre tabindex="0">bash scripts/install-whisper.sh</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div></div>
+          <div><h4>Piper <span class="tag">Optional</span></h4><p>Voice-over from a script, with Indonesian and English voices, made on your computer.</p><div class="code"><pre tabindex="0">bash scripts/install-piper.sh</pre><button type="button" class="copy" data-done="Copied" data-failed="Press Ctrl+C">Copy</button></div></div>
+        </div>
+      </details>
+    </section>
 
-<span class="c"># install and run</span>
-npm install
-npm run dev        <span class="c"># open http://127.0.0.1:4321</span></pre>
-      <p class="need">You need Node.js 22 or newer and the Claude Code CLI installed and signed in. Codex and Antigravity can be used as the agent too. Video needs <code>ffmpeg</code>; subtitles and automatic cuts use local Whisper (<code>scripts/install-whisper.sh</code>) or a transcription API; the local voice-over uses Piper (<code>scripts/install-piper.sh</code>). Background music needs nothing installed. The <a href="https://github.com/xfrends/mini-canvas#readme">README</a> covers production mode, sign-in, and the API.</p>
+    <section class="panel" id="limits">
+      <h2>Limits worth knowing</h2>
+      <ul class="limits"><li>The app’s interface is in English. Chat and design content can be in your own language.</li><li>The AI agent needs an internet connection and uses your account’s quota.</li><li>This guide is for Linux and macOS. On Windows, use WSL.</li><li>Subtitles with Whisper on a laptop without a GPU can take longer than the clip itself.</li><li>Music made on your computer uses simple synthesized instruments.</li><li>Editing raw footage by chat is still experimental.</li></ul>
+    </section>
+
+    <section class="panel faq" id="faq">
+      <div><h2>Common questions</h2><p class="lede">Can’t find the answer? Open an <a href="https://github.com/xfrends/mini-canvas/issues">issue</a> on GitHub.</p></div>
+      <div>
+        <details><summary>Is Mini Canvas free?</summary><p>Yes, it is free and open source under the Apache License 2.0. What may cost money is the AI agent, depending on your plan there, and the optional API services for voice or music.</p></details>
+        <details><summary>Are my designs sent to a Mini Canvas server?</summary><p>No, Mini Canvas has no server. Designs are stored in the <code>data/</code> folder on your computer. Your chat, and the designs or files the agent reads, are processed by the AI provider you choose.</p></details>
+        <details><summary>The agent says “not installed”</summary><p>Mini Canvas only finds agents that are on your <code>PATH</code>. Open a new terminal and try running <code>claude</code>, <code>codex</code>, or <code>agy</code>. Once that works, restart Mini Canvas from that terminal. The Settings menu shows the status.</p></details>
+        <details><summary>127.0.0.1:4321 does not open</summary><p>Make sure <code>npm run dev</code> is still running. If another app is using port 4321, Mini Canvas moves to the next port; open the address shown in the terminal.</p></details>
+        <details><summary>How to update to the latest version</summary><p>Stop the app, then run <code>git pull</code> and <code>npm install</code> in the <code>mini-canvas</code> folder. Your designs are in the <code>data/</code> folder and are not changed.</p></details>
+        <details><summary>Running it on a server or your own domain</summary><p>There is a production mode, sign-in, and an API. The <a href="https://github.com/xfrends/mini-canvas#readme">README</a> has the steps.</p></details>
+      </div>
+    </section>
+  </div>
+
+  <section class="night cta-band">
+    <div class="wrap">
+      <h2>Ready to try it?</h2>
+      <p>Install it once, then ask for your first slide in the chat.</p>
+      <a class="btn btn-dl" href="#install"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span><b>Install Mini Canvas</b><small>Linux and macOS · free</small></span></a>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span>Mini Canvas by <a href="https://frendi.web.id">Frendi Triarista</a></span>
-    <span>Open source under the <a href="https://github.com/xfrends/mini-canvas/blob/main/LICENSE">Apache License 2.0</a>. Forks must keep the credit in <a href="https://github.com/xfrends/mini-canvas/blob/main/NOTICE">NOTICE</a>.</span>
+    <div class="foot">
+      <div><a class="brand" href="./"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#618ecc"/><rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"/><rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"/></svg>Mini Canvas</a><p>Slides, carousels, and short videos made by the AI agent on your own computer. Free and open source.</p></div>
+      <div><h4>Product</h4><ul><li><a href="#install">Install</a></li><li><a href="#results">Results</a></li><li><a href="#features">Features</a></li><li><a href="#video">Video</a></li><li><a href="#faq">FAQ</a></li></ul></div>
+      <div><h4>Source</h4><ul><li><a href="https://github.com/xfrends/mini-canvas">Source code</a></li><li><a href="https://github.com/xfrends/mini-canvas#readme">Full guide (README)</a></li><li><a href="https://github.com/xfrends/mini-canvas/issues">Report a bug</a></li></ul></div>
+    </div>
+    <div class="legal">
+      <span>Mini Canvas by <a href="https://frendi.web.id">Frendi Triarista</a></span>
+      <span>Open source under the <a href="https://github.com/xfrends/mini-canvas/blob/main/LICENSE">Apache License 2.0</a>. Forks must keep the credit in <a href="https://github.com/xfrends/mini-canvas/blob/main/NOTICE">NOTICE</a>.</span>
+    </div>
   </div>
 </footer>
 
