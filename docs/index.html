@@ -14,172 +14,278 @@
 <meta property="og:image" content="https://mini-canvas.frendi.web.id/screenshots/ui-chat.png">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="id_ID">
+<meta name="theme-color" content="#1c1b1c">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#main">Langsung ke isi</a>
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#top"><span class="mark" aria-hidden="true"></span>Mini Canvas</a>
+    <a class="brand" href="./"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#618ecc"/><rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"/><rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"/></svg>Mini Canvas</a>
     <nav>
-      <a href="#results">Hasil</a>
-      <a href="#video">Video</a>
-      <a href="#how">Cara kerja</a>
-      <a href="#features">Fitur</a>
-      <a href="#start">Mulai</a>
-      <span class="lang" role="group" aria-label="Pilih bahasa"><span aria-current="true">ID</span><a class="lang-link" href="en/" lang="en" hreflang="en">EN</a></span>
-      <a class="btn" href="https://github.com/xfrends/mini-canvas">GitHub</a>
+      <a class="nl" href="#results">Hasil</a><a class="nl" href="#features">Fitur</a><a class="nl" href="#video">Video</a><a class="nl" href="#faq">FAQ</a>
+      <span class="lang" role="group" aria-label="Pilih bahasa"><span aria-current="true">ID</span><a href="en/" lang="en" hreflang="en">EN</a></span>
+      <a class="gh" href="https://github.com/xfrends/mini-canvas" aria-label="Kode sumber di GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <a class="btn sm" href="#install"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>Cara instal</a>
     </nav>
   </div>
 </header>
 
-<main id="top">
-  <div class="hero wrap">
-    <span class="eyebrow">Open source · jalan di komputermu</span>
-    <h1>Ketik permintaan.<br>Agent AI yang mendesain.</h1>
-    <p class="lead">Mini Canvas adalah aplikasi web lokal dengan panel chat di kiri dan kanvas di kanan. Agent CLI yang sudah kamu pakai yang membuat desainnya, dari slide dan carousel sampai video Reels dan Shorts, dan semua hasilnya tetap bisa diedit.</p>
-    <div class="cta">
-      <a class="btn" href="https://github.com/xfrends/mini-canvas">Ambil kodenya di GitHub</a>
-      <a class="btn ghost" href="#start">Mulai cepat</a>
-    </div>
-    <div class="demo" role="img" aria-label="Tampilan asli Mini Canvas, bergantian: halaman awal berisi project dan desain, editor dengan chat agent di samping kanvas, menu Uploads dengan folder References, Assets dan Raw video, lalu editor video dengan tab Sound dan timeline">
-      <div class="demo-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:4321</span></div>
-      <div class="demo-screen" aria-hidden="true">
-        <img src="screenshots/hero-1.webp" width="1600" height="1000" alt="">
-        <img src="screenshots/hero-2.webp" width="1600" height="1000" alt="">
-        <img src="screenshots/hero-3.webp" width="1600" height="1000" alt="">
-        <img src="screenshots/hero-4.webp" width="1600" height="1000" alt="">
-        <span class="demo-cursor"></span>
+<main id="main">
+  <div class="panels">
+    <section class="panel hero">
+      <div class="text">
+        <h1>Ketik permintaan.<br>Agent AI yang mendesain.</h1>
+        <p class="lede">Mini Canvas adalah aplikasi web di komputermu sendiri: chat di kiri, kanvas di kanan. Agent AI yang sudah kamu pakai membuat slide, carousel, dan video pendeknya, dan semua hasilnya tetap bisa kamu edit.</p>
+        <div class="cta">
+          <a class="btn" href="#install"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>Cara instal</a>
+          <a class="btn ghost" href="https://github.com/xfrends/mini-canvas">Lihat di GitHub</a>
+        </div>
+        <p class="meta">Gratis dan open source · Claude Code, Codex, atau Antigravity</p>
       </div>
-      <ol class="demo-steps" aria-hidden="true">
-        <li>Pilih project</li>
-        <li>Chat dengan agent</li>
-        <li>Siapkan bahan</li>
-        <li>Atur video</li>
-      </ol>
-    </div>
-  </div>
+      <div class="scene" aria-hidden="true">
+        <div class="paper"></div>
+        <svg class="demo" viewBox="0 0 600 560">
+          <g class="h-slide">
+            <text x="292" y="56" fill="#8a827e" font-size="14">IG Feed · 1080 × 1440</text>
+            <rect x="292" y="70" width="306" height="408" rx="10" fill="#f6f2ee"/>
+            <g class="h-title" fill="#2a2627" font-family="Host Grotesk, Inter, sans-serif" font-size="46" font-weight="500" letter-spacing="-1.2"><text x="316" y="132">Kopi susu</text><text x="316" y="180">pagi ini</text></g>
+            <g class="h-image">
+              <circle cx="445" cy="306" r="92" fill="#c9dbf3"/>
+              <path d="M462 246 478 196" stroke="#2f62a8" stroke-width="9" stroke-linecap="round"/>
+              <path d="M398 244h94l-11 124a12 12 0 0 1-12 11h-48a12 12 0 0 1-12-11z" fill="#fff"/>
+              <path d="M401 280h88l-8 88a12 12 0 0 1-12 11h-48a12 12 0 0 1-12-11z" fill="#b98a62"/>
+              <path d="M401 280c16-12 28 10 44 0s28-10 44 0l-2 24c-16 12-26-8-42 2s-28 8-42-2z" fill="#ead7c3"/>
+              <rect x="414" y="312" width="24" height="24" rx="5" fill="#fff" opacity=".45" transform="rotate(-12 426 324)"/><rect x="448" y="326" width="24" height="24" rx="5" fill="#fff" opacity=".35" transform="rotate(14 460 338)"/>
+              <rect x="390" y="236" width="110" height="14" rx="7" fill="#618ecc"/>
+            </g>
+            <g class="h-button"><rect x="316" y="416" width="168" height="42" rx="21" fill="#2f62a8"/><text x="400" y="442" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">Pesan sekarang</text></g>
+            <rect class="h-scan" x="292" y="70" width="306" height="4" rx="2" fill="#618ecc"/>
+            <g class="h-select" fill="#fff" stroke="#2f62a8" stroke-width="2.5"><rect x="306" y="88" width="278" height="106" fill="none"/><path d="M301 83h10v10h-10zM579 83h10v10h-10zM301 189h10v10h-10zM579 189h10v10h-10z"/></g>
+            <path class="h-cursor" d="M0 0v23l6-5.500 4.200 9.500 4.600-2-4.200-9.300 8.400-.7z" fill="#161516" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+          </g>
+          <g font-size="16">
+            <rect x="8" y="38" width="250" height="506" rx="22" fill="#000" opacity=".35"/>
+            <rect x="0" y="28" width="250" height="506" rx="22" fill="#2a2728" stroke="#403b3b"/>
+            <circle cx="28" cy="58" r="5" fill="#618ecc"/><text x="42" y="64" fill="#f1eeeb" font-weight="500">Chat</text><path d="M0 86h250" stroke="#403b3b"/>
+            <g class="h-ask1"><rect x="36" y="102" width="200" height="60" rx="14" fill="#618ecc"/><text x="52" y="127" fill="#161516">Buat promo kopi susu</text><text x="52" y="149" fill="#161516">untuk Instagram</text></g>
+            <g class="h-tool1"><circle cx="32" cy="185" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check1" d="m28 185 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="190" fill="#aaa5a2">Tambah judul</text></g><g class="h-tool2"><circle cx="32" cy="213" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check2" d="m28 213 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="218" fill="#aaa5a2">Tambah gambar</text></g><g class="h-tool3"><circle cx="32" cy="241" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check3" d="m28 241 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="246" fill="#aaa5a2">Tambah tombol</text></g><g class="h-tool4"><circle cx="32" cy="269" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check4" d="m28 269 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="274" fill="#aaa5a2">Cek slide</text></g>
+            <g class="h-ask2"><rect x="36" y="300" width="200" height="40" rx="14" fill="#618ecc"/><text x="52" y="326" fill="#161516">Judulnya lebih besar</text></g>
+            <g class="h-tool5"><circle cx="32" cy="365" r="9" fill="#1e2b3e" stroke="#3d5578" stroke-width="1.5"/><path class="h-check5" d="m28 365 3 3 6-6" fill="none" stroke="#8db2e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="50" y="370" fill="#aaa5a2">Perbesar judul</text></g>
+            <g class="h-done"><rect x="16" y="388" width="190" height="40" rx="14" fill="#3a3637"/><text x="30" y="414" fill="#f1eeeb">Selesai, sudah dicek.</text></g>
+            <rect x="14" y="474" width="222" height="46" rx="12" fill="#161516"/>
+            <text class="h-ph" x="28" y="503" fill="#8a827e">Ketik permintaan</text>
+            <text class="h-type1" x="28" y="503" fill="#f1eeeb">Buat promo kopi susu</text><text class="h-type2" x="28" y="503" fill="#f1eeeb">Judulnya lebih besar</text>
+            <g class="h-send"><circle cx="214" cy="497" r="14" fill="#618ecc"/><path d="M214 503v-12m-5 5 5-5 5 5" fill="none" stroke="#161516" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+          </g>
+        </svg>
+      </div>
+    </section>
 
-  <section id="results" class="soft">
-    <div class="wrap">
+    <section class="panel" id="results">
       <h2>Dibuat agent dari sebuah permintaan di chat</h2>
       <p class="sub">Kedua desain di bawah ini lahir dari chat dengan agent, lalu diekspor sebagai PNG.</p>
-
-      <div class="strip-title">Deck slide <span>7 slide · 1200 × 675</span></div>
-      <div class="strip" tabindex="0" aria-label="Deck slide, 7 slide">
-        <img src="slides/deck-1.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 1: cover">
-        <img src="slides/deck-2.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 2: masalahnya">
-        <img src="slides/deck-3.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 3: diagram alur dari chat sampai kanvas">
-        <img src="slides/deck-4.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 4: fitur dan elemen">
-        <img src="slides/deck-5.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 5: ukuran kanvas dan ekspor">
-        <img src="slides/deck-6.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 6: API untuk integrasi">
-        <img src="slides/deck-7.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 7: penutup dan ajakan mencoba">
-      </div>
-
-      <div class="strip-title">Carousel feed Instagram <span>6 slide · 1080 × 1440</span></div>
-      <div class="strip tall" tabindex="0" aria-label="Carousel feed Instagram, 6 slide">
-        <img src="slides/feed-1.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 1: cover">
-        <img src="slides/feed-2.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 2: masalahnya">
-        <img src="slides/feed-3.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 3: solusinya">
-        <img src="slides/feed-4.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 4: tiga hal yang bisa dibuat">
-        <img src="slides/feed-5.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 5: edit manual dan ekspor">
-        <img src="slides/feed-6.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 6: penutup dan ajakan mencoba">
-      </div>
-    </div>
-  </section>
-
-  <section id="video">
-    <div class="wrap">
-      <h2>Editor video sendiri</h2>
-      <p class="sub">Pilih Reels / Shorts atau YouTube saat membuat desain, dan ia terbuka di editor video: adegan demi adegan di timeline, lengkap dengan gerak, suara, dan subtitle, lalu unduh sebagai MP4.</p>
-      <div class="split">
-        <video controls playsinline preload="none" poster="videos/reel-fitur-video.jpg" width="1080" height="1920" aria-label="Reels 36 detik yang memperkenalkan fitur video Mini Canvas">
-          <source src="videos/reel-fitur-video.mp4" type="video/mp4">
-        </video>
-        <div>
-          <p class="note">Reels 36 detik di samping dibuat dan diekspor seluruhnya dengan Mini Canvas.</p>
-          <ul class="points">
-            <li><b>Animasi tiap elemen.</b> Fade, naik, turun, geser, pop, atau teks yang muncul kata per kata, masing-masing dengan waktu mulai dan selesai sendiri.</li>
-            <li><b>Timeline.</b> Tiap elemen punya bar sendiri: tarik bar untuk mengatur kapan ia muncul dan hilang, tarik tepi adegan untuk mengubah durasinya. Geser playhead dan kanvas menampilkan video pada detik itu.</li>
-            <li><b>Keyframe dan kamera.</b> Elemen bisa bergerak, membesar, atau berputar di tengah adegan, dan kamera bisa zoom ke satu bagian lalu kembali.</li>
-            <li><b>Klip video.</b> Unggah klip di menu Uploads, taruh teks dan bentuk di atasnya, dan beri transisi antar adegan.</li>
-            <li><b>Voice-over dari naskah.</b> Agent menulis naskahnya dari isi video, lalu suaranya dibuat di komputermu (Piper, gratis) atau lewat API berbayar. Rekaman sendiri juga bisa dipilih dari Uploads.</li>
-            <li><b>Musik latar buatan sendiri.</b> Musik disusun sepanjang video dan mengikuti pergantian adegannya, langsung di komputermu, atau dibuat layanan musik berbayar. Volumenya turun sendiri saat voice-over berbunyi.</li>
-            <li><b>Subtitle dan potong otomatis.</b> Ucapan di klip dan voice-over ditranskripsi (di komputermu dengan Whisper, atau lewat API), ditampilkan sebagai subtitle yang bisa menyorot kata yang sedang diucapkan, dan jeda di klip bisa dibuang sekali klik.</li>
-            <li><b>Edit video mentah lewat chat.</b> <span class="tag">eksperimental</span> Taruh klipnya di folder Raw video, contoh gayanya di References, dan gambar pendukung di Assets. Agent membaca transkrip, memotong klip, lalu menambahkan subtitle, judul, teks penekanan, dan gambar pendukungnya.</li>
-          </ul>
+      <div class="sliders">
+        <div class="slider" role="group" aria-label="Deck slide">
+          <div class="slider-head"><div><h3>Deck slide</h3><p>7 slide · 1200 × 675</p></div>
+            <div class="slider-nav" hidden><span class="count"></span><button type="button" class="prev" aria-label="Slide sebelumnya"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6"/></svg></button><button type="button" class="next" aria-label="Slide berikutnya"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></div>
+          <div class="slides" tabindex="0">
+            <img src="slides/deck-1.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 1: cover">
+            <img src="slides/deck-2.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 2: masalahnya">
+            <img src="slides/deck-3.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 3: diagram alur dari chat sampai kanvas">
+            <img src="slides/deck-4.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 4: fitur dan elemen">
+            <img src="slides/deck-5.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 5: ukuran kanvas dan ekspor">
+            <img src="slides/deck-6.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 6: API untuk integrasi">
+            <img src="slides/deck-7.png" width="1200" height="675" loading="lazy" alt="Deck slide slide 7: penutup dan ajakan mencoba">
+          </div>
+        </div>
+        <div class="slider two" role="group" aria-label="Carousel feed Instagram">
+          <div class="slider-head"><div><h3>Carousel feed Instagram</h3><p>6 slide · 1080 × 1440</p></div>
+            <div class="slider-nav" hidden><span class="count"></span><button type="button" class="prev" aria-label="Slide sebelumnya"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6"/></svg></button><button type="button" class="next" aria-label="Slide berikutnya"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></div>
+          <div class="slides" tabindex="0">
+            <img src="slides/feed-1.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 1: cover">
+            <img src="slides/feed-2.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 2: masalahnya">
+            <img src="slides/feed-3.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 3: solusinya">
+            <img src="slides/feed-4.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 4: tiga hal yang bisa dibuat">
+            <img src="slides/feed-5.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 5: edit manual dan ekspor">
+            <img src="slides/feed-6.png" width="1080" height="1440" loading="lazy" alt="Carousel slide 6: penutup dan ajakan mencoba">
+          </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="how">
-    <div class="wrap">
-      <h2>Cara kerja</h2>
-      <p class="sub">Tanpa akun AI baru dan tanpa layanan cloud: Mini Canvas meneruskan chat-mu ke agent CLI yang sudah terpasang dan sudah login di komputermu.</p>
-      <ol class="steps">
-        <li><h3>Kamu chat</h3><p>Jelaskan slide, poster, carousel, atau video yang kamu mau di panel chat, dengan bahasamu sendiri. Contoh gaya dan bahannya cukup ditaruh di menu Uploads.</p></li>
-        <li><h3>Agent mendesain</h3><p>Claude Code, Codex, atau Antigravity mengedit kanvas lewat server MCP kecil di repo ini: mengikuti referensimu, memakai bahanmu, dan memeriksa tiap slide sebelum lanjut.</p></li>
-        <li><h3>Kamu rapikan dan ekspor</h3><p>Ubah apa pun secara manual, lalu unduh PNG, PowerPoint, atau MP4, atau bagikan hasilnya lewat link.</p></li>
-      </ol>
-    </div>
-  </section>
+    <section class="panel" id="features">
+      <h2>Dari satu permintaan di chat sampai desain yang siap dipakai</h2>
+      <div class="cards">
+        <a class="card-link" href="#results"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-back" x="112" y="22" width="140" height="104" rx="13"/><rect class="a-body" x="68" y="48" width="160" height="118" rx="14"/><path class="a-line" d="M88 76h62"/><path class="a-cut" d="M88 96h48M88 112h40"/><rect class="a-dot" x="162" y="92" width="48" height="54" rx="9"/><path class="a-tick" d="M176 134v-10M186 134v-24M196 134v-16"/></svg><h3>Slide dan carousel</h3><p>Slide, poster, dan feed Instagram. Agent memeriksa tiap slide sebelum lanjut ke berikutnya.</p><span class="arrow">Lihat hasilnya<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+        <a class="card-link" href="#video"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-body" x="112" y="16" width="96" height="112" rx="14"/><circle class="a-dot" cx="160" cy="72" r="24"/><path class="a-tick" d="m154 62 15 10-15 10z"/><rect class="a-body" x="60" y="142" width="200" height="30" rx="9"/><path class="a-cut" d="M78 157h34M190 157h50"/><rect class="a-dot" x="122" y="149" width="56" height="16" rx="5"/></svg><h3>Video pendek</h3><p>Reels, Shorts, dan YouTube dengan animasi, suara, dan subtitle di atas timeline.</p><span class="arrow">Fitur video<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+        <a class="card-link" href="#edit"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-body" x="72" y="24" width="176" height="142" rx="14"/><path class="a-cut" d="M94 50h50M94 146h70"/><rect class="a-ghost" x="100" y="70" width="104" height="56" rx="4"/><rect class="a-dot" x="110" y="80" width="84" height="36" rx="6"/><path class="a-cursor" d="m198 112 34 16-15 5-6 15z"/></svg><h3>Bisa diedit manual</h3><p>Teks, bentuk, tabel, dan grafik tetap elemen sungguhan. Pilih satu, lalu ubah sendiri.</p><span class="arrow">Lihat caranya<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+        <a class="card-link" href="#how"><svg viewBox="0 0 320 190" aria-hidden="true"><rect class="a-body" x="100" y="24" width="120" height="96" rx="14"/><path class="a-cut" d="M120 50h50M120 66h34"/><path class="a-line" d="M160 84v56m-11-11 11 11 11-11"/><rect class="a-body" x="58" y="148" width="60" height="26" rx="8"/><rect class="a-dot" x="130" y="148" width="60" height="26" rx="8"/><rect class="a-body" x="202" y="148" width="60" height="26" rx="8"/><path class="a-cut" d="M74 161h28M218 161h28"/><path class="a-tick" d="M147 161h26"/></svg><h3>Ekspor dan bagikan</h3><p>Unduh PNG, ZIP, PowerPoint yang tetap bisa diedit, atau MP4. Bisa juga lewat link.</p><span class="arrow">Cara kerjanya<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+      </div>
+    </section>
 
-  <section id="features" class="soft">
-    <div class="wrap">
-      <h2>Yang kamu dapat</h2>
-      <p class="sub">Editor kecil dengan alat yang cukup untuk menuntaskan sendiri saat hasil agent sudah hampir pas.</p>
-      <div class="grid">
-        <div><h3>Empat ukuran kanvas</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, dan YouTube 1920 × 1080. Slide dan video dipilih saat membuat desain dan punya editor masing-masing: deretan slide untuk gambar dan carousel, timeline untuk video.</p></div>
-        <div><h3>Elemen sungguhan, bukan gambar mati</h3><p>Teks, bentuk, garis dan panah, tabel, grafik, flowchart, diagram jaringan, ikon, dan gambar. Semuanya bisa dipilih satu per satu.</p></div>
-        <div><h3>Bisa diedit manual</h3><p>Pilih elemen mana pun, lalu ubah lewat toolbar atau panel Properties dan Layers.</p></div>
+    <section class="panel split" id="app">
+      <div class="text">
+        <h2>Kurang pas? Tinggal bilang</h2>
+        <p class="lede">Tulis perubahan yang kamu mau seperti sedang chat biasa. Agent mengubah desainnya langsung di kanvas dan menjelaskan apa yang ia kerjakan.</p>
+      </div>
+      <img src="screenshots/hero-2.webp" width="1600" height="1000" loading="lazy" alt="Panel chat di kiri berisi permintaan carousel dan balasan agent, dengan slide cover di kanvas">
+    </section>
+
+    <section class="panel split flip" id="edit">
+      <div class="text">
+        <h2>Atau rapikan sendiri</h2>
+        <p class="lede">Klik elemen mana pun untuk menggeser, mengganti warna, atau mengubah teksnya. Bentuk, garis, dan bagan alur juga bisa kamu tambahkan sendiri.</p>
+      </div>
+      <img src="screenshots/edit.webp" width="1600" height="1000" loading="lazy" alt="Panel Elements di kiri, dengan satu kotak bagan alur terpilih di kanvas dan pengaturannya di kanan">
+    </section>
+
+    <section class="panel split" id="uploads">
+      <div class="text">
+        <h2>Desainnya memakai bahanmu</h2>
+        <p class="lede">Taruh contoh gaya di References, logo dan foto di Assets, dan rekaman di Raw video. Agent tahu isi tiap folder dan cara memakainya.</p>
+      </div>
+      <img src="screenshots/hero-3.webp" width="1600" height="1000" loading="lazy" alt="Menu Uploads dengan folder References, Assets, dan Raw video di samping kanvas Reels">
+    </section>
+
+    <section class="panel split flip tint" id="video">
+      <div class="text">
+        <h2>Bisa bikin video juga</h2>
+        <p class="lede">Pilih Reels, Shorts, atau YouTube saat membuat desain, susun adegannya, lalu unduh sebagai MP4.</p>
+        <p class="lede">Reels 36 detik ini dibuat dan diekspor seluruhnya dengan Mini Canvas.</p>
+      </div>
+      <figure><video controls playsinline preload="none" poster="videos/reel-fitur-video.jpg" width="1080" height="1920" aria-label="Reels 36 detik yang memperkenalkan fitur video Mini Canvas">
+          <source src="videos/reel-fitur-video.mp4" type="video/mp4">
+        </video></figure>
+    </section>
+
+    <section class="panel split" id="timeline">
+      <div class="text">
+        <h2>Atur waktunya di timeline</h2>
+        <p class="lede">Setiap elemen punya bar sendiri. Tarik untuk menentukan kapan ia muncul dan hilang, dan kanvas langsung menampilkan hasilnya.</p>
+      </div>
+      <img src="screenshots/hero-4.webp" width="1600" height="1000" loading="lazy" alt="Editor video dengan kanvas Reels di tengah dan timeline berisi bar tiap elemen di bawahnya">
+    </section>
+
+    <section class="panel" id="motion">
+      <h2>Gerak, subtitle, dan potongan dalam satu tempat</h2>
+      <div class="clips">
+        <article><div class="clip"><video muted loop playsinline preload="none" poster="videos/clip-animation.jpg" width="720" height="720" aria-label="Animasi elemen: kotak dan teks muncul satu per satu"><source src="videos/clip-animation.mp4" type="video/mp4"></video><button type="button" data-pause="Jeda video" data-play="Putar video" aria-label="Putar video" hidden><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button></div>
+          <h3>Elemen yang bergerak</h3><p>Fade, naik, pop, geser, atau teks kata per kata. Kamera juga bisa zoom.</p></article>
+        <article><div class="clip"><video muted loop playsinline preload="none" poster="videos/clip-subtitles.jpg" width="720" height="720" aria-label="Subtitle muncul mengikuti ucapan setelah jeda dipotong"><source src="videos/clip-subtitles.mp4" type="video/mp4"></video><button type="button" data-pause="Jeda video" data-play="Putar video" aria-label="Putar video" hidden><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button></div>
+          <h3>Subtitle dari ucapan</h3><p>Ucapan jadi teks otomatis, dan jeda di klip bisa dibuang sekali klik.</p></article>
+        <article><div class="clip"><video muted loop playsinline preload="none" poster="videos/clip-ai-edit.jpg" width="720" height="720" aria-label="Teks: upload raw video, AI yang edit"><source src="videos/clip-ai-edit.mp4" type="video/mp4"></video><button type="button" data-pause="Jeda video" data-play="Putar video" aria-label="Putar video" hidden><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button></div>
+          <h3>Video mentah, agent yang edit</h3><p>Agent memotong klip, lalu menambah subtitle dan judul. Masih eksperimental.</p></article>
+      </div>
+    </section>
+
+    <section class="panel split flip" id="sound">
+      <div class="text">
+        <h2>Suara dan musiknya sekalian</h2>
+        <p class="lede">Agent menulis naskah dari isi video, lalu voice-over dan musik latarnya dibuat gratis di komputermu. Punya rekaman sendiri? Pilih saja dari Uploads.</p>
+      </div>
+      <div class="shots"><img src="screenshots/sound-voice.webp" width="494" height="678" loading="lazy" alt="Panel Voice-over dengan kolom naskah dan tombol untuk membuat suara"><img src="screenshots/sound-music.webp" width="494" height="524" loading="lazy" alt="Panel Music dengan daftar musik yang bisa dipakai"></div>
+    </section>
+
+    <section class="panel" id="more">
+      <h2>Yang juga kamu dapat</h2>
+      <div class="more">
         <div><h3>Design system per desain</h3><p>Warna, font, dan catatan gaya yang diikuti agent. Bisa diambil otomatis dari sebuah website.</p></div>
-        <div><h3>Ekspor dan bagikan</h3><p>Unduh satu slide sebagai PNG, semua slide sebagai ZIP, PowerPoint yang tetap bisa diedit, atau video MP4. Bisa juga dibagikan lewat link.</p></div>
-        <div><h3>Project dan halaman awal</h3><p>Desain dikelompokkan per project, misalnya per klien atau kampanye. Halaman awal menampilkan semuanya sebagai kartu bergambar, lengkap dengan pencarian dan daftar terbaru.</p></div>
-        <div><h3>Pustaka upload berfolder</h3><p>Gambar, video, dan musik disimpan di tiga folder: <b>References</b> untuk contoh yang diikuti agent, <b>Assets</b> untuk bahan yang dipakai, dan <b>Raw video</b> untuk klip mentah. Kamu bisa membuat folder sendiri di dalamnya.</p></div>
-        <div><h3>Settings di satu tempat</h3><p>Status agent AI yang terpasang beserta panduan pasang dan login, agent bawaan untuk desain baru, serta pilihan lokal atau API berbayar untuk voice-over dan musik, lengkap dengan panduan mendapatkan API key.</p></div>
-        <div><h3>Login opsional</h3><p>Isi username dan password di <code>.env</code> bila aplikasinya ingin dibuka lewat domain sendiri; tanpa itu ia hanya bisa dibuka dari komputermu.</p></div>
-        <div><h3>API untuk aplikasi lain</h3><p><code>/api/v1</code> memungkinkan alat seperti n8n membuat desain, mengirim chat, dan mengunduh hasilnya.</p></div>
+        <div><h3>Empat ukuran kanvas</h3><p>Slide 1200 × 675, IG Feed 1080 × 1440, Reels / Shorts 1080 × 1920, dan YouTube 1920 × 1080.</p></div>
+        <div><h3>Diagram dan grafik</h3><p>Flowchart, diagram jaringan, tabel, grafik, dan ikon yang bisa dipilih satu per satu.</p></div>
+        <div><h3>Project</h3><p>Desain dikelompokkan, misalnya per klien atau per kampanye.</p></div>
+        <div><h3>Login opsional</h3><p>Isi username dan password di <code>.env</code> bila aplikasinya ingin dibuka lewat domain sendiri.</p></div>
+        <div><h3>API untuk aplikasi lain</h3><p><code>/api/v1</code> memungkinkan alat seperti n8n membuat desain dan mengunduh hasilnya.</p></div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="tour">
-    <div class="wrap">
-      <h2>Melihat isi aplikasinya</h2>
-      <p class="sub">Mulai dari halaman awal, pilih project, lalu masuk ke editor. Menu kirinya berpindah antara Chat, Elements, Uploads, Text, dan Designs, ditambah Scene dan Sound di editor video; kanvas ada di tengah, dengan deretan slide (desain slide) atau timeline (video) di bawahnya.</p>
-      <div class="tour">
-        <figure class="wide"><img src="screenshots/ui-home.png" width="2160" height="1350" loading="lazy" alt="Halaman awal: pencarian dan daftar project di kiri, desain terbaru sebagai kartu bergambar di kanan"><figcaption><b>Halaman awal.</b> Project di kiri, desain sebagai kartu di kanan. Klik kartu untuk langsung membuka desainnya; tampilan bisa diganti jadi daftar.</figcaption></figure>
-        <figure><img src="screenshots/ui-uploads.png" width="2160" height="1350" loading="lazy" alt="Menu Uploads dengan folder References, Assets dan Raw video berisi gambar, musik dan klip, di samping kanvas Reels"><figcaption><b>Uploads.</b> Gambar, video, dan musik dalam folder References, Assets, dan Raw video. Agent tahu isi tiap folder dan cara memakainya.</figcaption></figure>
-        <figure><img src="screenshots/ui-chat.png" width="2160" height="1350" loading="lazy" alt="Panel Chat berisi percakapan di samping kanvas"><figcaption><b>Chat.</b> Minta perubahan, dan agent membalas dengan apa yang ia kerjakan.</figcaption></figure>
-        <figure class="wide"><img src="screenshots/ui-video.png" width="2160" height="1350" loading="lazy" alt="Editor video: tab Sound dengan bagian Voice-over dan Music di kiri, kanvas Reels di tengah, dan timeline dengan baris Subtitles, Voice-over dan Music di bawahnya"><figcaption><b>Editor video.</b> Tab Sound membuat atau memilih voice-over dan musik; timeline di bawah kanvas memuat tiap elemen sebagai bar, dengan Subtitles, Voice-over, dan Music di baris terakhir.</figcaption></figure>
-        <figure><img src="screenshots/ui-elements.png" width="2160" height="1350" loading="lazy" alt="Panel Elements berisi bentuk dan garis, dengan node flowchart terpilih di kanvas"><figcaption><b>Elements.</b> Bentuk, garis, serta item flowchart dan jaringan untuk ditambahkan manual.</figcaption></figure>
-        <figure><img src="screenshots/ui-text.png" width="2160" height="1350" loading="lazy" alt="Panel Text berisi preset heading, dengan judul slide terpilih di kanvas"><figcaption><b>Text.</b> Preset heading dan body, dengan pengaturan font, ukuran, dan gaya di toolbar.</figcaption></figure>
-        <figure><img src="screenshots/ui-designs.png" width="2160" height="1350" loading="lazy" alt="Panel Designs yang menampilkan desain dalam project, masing-masing dengan gambar slide pertamanya"><figcaption><b>Designs.</b> Desain dalam project yang sedang dibuka, masing-masing dengan kanvas, slide, dan design system-nya sendiri.</figcaption></figure>
+    <section class="panel" id="how">
+      <h2>Cara kerja</h2>
+      <p class="sub">Tanpa akun AI baru: Mini Canvas meneruskan chat-mu ke agent yang sudah terpasang dan login di komputermu.</p>
+      <div class="flow">
+        <div class="node"><b>Mini Canvas di browser</b>panel chat, kanvas, timeline, dan folder bahan</div>
+        <div class="node core"><b>Agent AI di komputermu</b>mengedit kanvas lewat server MCP kecil, lalu memeriksa hasilnya</div>
+        <div class="outs"><div class="out"><code>PNG / ZIP</code><span><b>Gambar</b> · satu slide atau semuanya</span></div><div class="out"><code>PPTX</code><span><b>PowerPoint</b> · tetap bisa diedit</span></div><div class="out"><code>MP4</code><span><b>Video</b> · Reels, Shorts, dan YouTube</span></div><div class="out"><code>Link</code><span><b>Halaman berbagi</b> · untuk dilihat orang lain</span></div></div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="start" class="soft">
-    <div class="wrap">
-      <h2>Mulai cepat</h2>
-      <p class="sub">Aplikasi hanya mendengarkan di <code>127.0.0.1</code>, dan desainmu tersimpan di folder <code>data/</code> milik proyek.</p>
-<pre><span class="c"># ambil kodenya</span>
-git clone https://github.com/xfrends/mini-canvas.git
+    <section class="panel" id="install">
+      <div class="setup">
+      <div class="setup-text">
+        <h2>Pasang dalam empat langkah</h2>
+        <p class="lede">Buka terminal, lalu jalankan perintah di bawah ini berurutan. Perintahnya untuk Linux dan macOS; di Windows, jalankan di dalam <a href="https://learn.microsoft.com/windows/wsl/install">WSL</a>.</p>
+      </div>
+      <div>
+      <ol class="steps">
+        <li><h3>Siapkan Node.js dan Git</h3><p>Cek dulu apakah keduanya sudah ada. Node.js harus versi <b>22.23.4 atau lebih baru</b>.</p><div class="code"><pre tabindex="0">node -v
+git --version</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div><p>Belum ada atau versinya lama? Unduh dari <a href="https://nodejs.org/en/download">nodejs.org</a> dan <a href="https://git-scm.com/downloads">git-scm.com</a>.</p></li>
+        <li><h3>Pasang satu agent AI, lalu login</h3><p>Agent inilah yang mendesain. Cukup pilih satu. Kalau sudah terpasang dan login, lewati langkah ini.</p>
+          <div class="agents"><div class="show-tabs" role="tablist" aria-label="Pilih agent" hidden><button type="button" role="tab" id="tab-claude" aria-controls="agent-claude">Claude Code</button><button type="button" role="tab" id="tab-codex" aria-controls="agent-codex">Codex</button><button type="button" role="tab" id="tab-agy" aria-controls="agent-agy">Antigravity</button></div>
+          <div class="agent" id="agent-claude"><h4>Claude Code</h4><div class="code"><pre tabindex="0">curl -fsSL https://claude.ai/install.sh | bash</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div><p><b>Login:</b> <code>claude</code>. Ikuti proses login yang terbuka. Perlu langganan Claude atau akun API Anthropic. <a href="https://code.claude.com/docs/en/overview">Panduan resmi</a></p></div>
+          <div class="agent" id="agent-codex"><h4>Codex</h4><div class="code"><pre tabindex="0">curl -fsSL https://chatgpt.com/codex/install.sh | sh</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div><p><b>Login:</b> <code>codex</code>. Pilih “Sign in with ChatGPT”. Perlu paket ChatGPT yang mencakup Codex, atau akun API OpenAI. <a href="https://learn.chatgpt.com/docs/codex/cli#getting-started">Panduan resmi</a></p></div>
+          <div class="agent" id="agent-agy"><h4>Antigravity</h4><div class="code"><pre tabindex="0">curl -fsSL https://antigravity.google/cli/install.sh | bash</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div><p><b>Login:</b> <code>agy</code>. Jawab pertanyaan awalnya, lalu login dengan akun Google. <a href="https://antigravity.google/docs/getting-started/?tab=cli">Panduan resmi</a></p></div>
+          </div></li>
+        <li><h3>Ambil Mini Canvas</h3><p>Unduh kodenya, masuk ke foldernya, lalu pasang paket yang dibutuhkan.</p><div class="code"><pre tabindex="0">git clone https://github.com/xfrends/mini-canvas.git
 cd mini-canvas
+npm install</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div><p><code>npm install</code> cukup dijalankan sekali.</p></li>
+        <li><h3>Jalankan dan buka</h3><p>Nyalakan aplikasinya, lalu buka <a href="http://127.0.0.1:4321">http://127.0.0.1:4321</a> di browser.</p><div class="code"><pre tabindex="0">npm run dev</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div><p>Pemuatan pertama bisa makan waktu sekitar setengah menit. Biarkan terminalnya terbuka selama dipakai; tekan <code>Ctrl+C</code> untuk berhenti.</p></li>
+      </ol>
+        <p class="after"><b>Sudah terbuka?</b> Tekan <b>New project</b>, lalu <b>New design</b>, pilih ukurannya, dan tulis permintaan pertamamu di panel Chat. Lain kali cukup masuk ke folder <code>mini-canvas</code> dan jalankan <code>npm run dev</code> lagi.</p>
+      </div>
+      </div>
+      <details>
+        <summary>Tambahan untuk video: ffmpeg, Whisper, dan Piper</summary>
+        <p>Lewati bagian ini kalau hanya membuat slide dan carousel. Jalankan perintahnya dari folder <code>mini-canvas</code>.</p>
+        <div class="extras">
+          <div><h4>ffmpeg <span class="tag">Perlu</span></h4><p>Untuk mengunggah klip dan mengunduh MP4. Di macOS: <code>brew install ffmpeg</code>.</p><div class="code"><pre tabindex="0">sudo apt install ffmpeg</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div></div>
+          <div><h4>Whisper <span class="tag">Opsional</span></h4><p>Subtitle dan potong otomatis, diproses di komputermu. Mengunduh model sekitar 570 MB dan memerlukan compiler C++.</p><div class="code"><pre tabindex="0">bash scripts/install-whisper.sh</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div></div>
+          <div><h4>Piper <span class="tag">Opsional</span></h4><p>Voice-over dari naskah, suara Indonesia dan Inggris, dibuat di komputermu.</p><div class="code"><pre tabindex="0">bash scripts/install-piper.sh</pre><button type="button" class="copy" data-done="Tersalin" data-failed="Tekan Ctrl+C">Salin</button></div></div>
+        </div>
+      </details>
+    </section>
 
-<span class="c"># pasang dan jalankan</span>
-npm install
-npm run dev        <span class="c"># buka http://127.0.0.1:4321</span></pre>
-      <p class="need">Butuh Node.js 22 atau lebih baru, serta Claude Code CLI yang sudah terpasang dan login. Codex dan Antigravity juga bisa dipakai sebagai agent. Untuk video perlu <code>ffmpeg</code>; subtitle dan potong otomatis memakai Whisper lokal (<code>scripts/install-whisper.sh</code>) atau API transkripsi; voice-over lokal memakai Piper (<code>scripts/install-piper.sh</code>). Musik latar tidak perlu dipasang apa-apa. <a href="https://github.com/xfrends/mini-canvas#readme">README</a> (berbahasa Inggris) menjelaskan mode produksi, login, dan API.</p>
+    <section class="panel" id="limits">
+      <h2>Batasan yang perlu diketahui</h2>
+      <ul class="limits"><li>Tampilan aplikasinya berbahasa Inggris. Chat dan isi desain bisa memakai bahasamu sendiri.</li><li>Agent AI butuh internet dan memakai kuota akunmu.</li><li>Panduan ini untuk Linux dan macOS. Di Windows, gunakan WSL.</li><li>Subtitle dengan Whisper di laptop tanpa GPU bisa lebih lama daripada durasi klipnya.</li><li>Musik yang dibuat di komputer memakai instrumen sintetis sederhana.</li><li>Mengedit video mentah lewat chat masih eksperimental.</li></ul>
+    </section>
+
+    <section class="panel faq" id="faq">
+      <div><h2>Pertanyaan umum</h2><p class="lede">Tidak menemukan jawabannya? Buka <a href="https://github.com/xfrends/mini-canvas/issues">Issues</a> di GitHub.</p></div>
+      <div>
+        <details><summary>Apakah Mini Canvas gratis?</summary><p>Ya, gratis dan open source dengan lisensi Apache 2.0. Yang mungkin berbayar adalah agent AI-nya, sesuai paket akunmu di sana, dan layanan API opsional untuk suara atau musik.</p></details>
+        <details><summary>Apakah desain saya dikirim ke server Mini Canvas?</summary><p>Tidak, Mini Canvas tidak punya server. Desain disimpan di folder <code>data/</code> di komputermu. Isi chat, dan desain atau file yang dibaca agent, diproses oleh penyedia AI yang kamu pilih.</p></details>
+        <details><summary>Agent-nya tertulis “not installed”</summary><p>Mini Canvas hanya menemukan agent yang ada di <code>PATH</code>. Buka terminal baru dan coba jalankan <code>claude</code>, <code>codex</code>, atau <code>agy</code>. Kalau sudah bisa, jalankan ulang Mini Canvas dari terminal itu. Statusnya terlihat di menu Settings.</p></details>
+        <details><summary>Halaman 127.0.0.1:4321 tidak terbuka</summary><p>Pastikan <code>npm run dev</code> masih berjalan. Kalau port 4321 sedang dipakai aplikasi lain, Mini Canvas pindah ke port berikutnya; buka alamat yang tertulis di terminal.</p></details>
+        <details><summary>Cara memperbarui ke versi terbaru</summary><p>Hentikan aplikasinya, lalu jalankan <code>git pull</code> dan <code>npm install</code> di folder <code>mini-canvas</code>. Desainmu ada di folder <code>data/</code> dan tidak ikut berubah.</p></details>
+        <details><summary>Memasang di server atau domain sendiri</summary><p>Ada mode produksi, login, dan API. Langkahnya dijelaskan di <a href="https://github.com/xfrends/mini-canvas#readme">README</a> (berbahasa Inggris).</p></details>
+      </div>
+    </section>
+  </div>
+
+  <section class="night cta-band">
+    <div class="wrap">
+      <h2>Siap mencoba?</h2>
+      <p>Pasang sekali, lalu minta slide pertamamu lewat chat.</p>
+      <a class="btn btn-dl" href="#install"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span><b>Pasang Mini Canvas</b><small>Linux dan macOS · gratis</small></span></a>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span>Mini Canvas oleh <a href="https://frendi.web.id">Frendi Triarista</a></span>
-    <span>Open source dengan <a href="https://github.com/xfrends/mini-canvas/blob/main/LICENSE">lisensi Apache 2.0</a>. Fork wajib mempertahankan kredit di <a href="https://github.com/xfrends/mini-canvas/blob/main/NOTICE">NOTICE</a>.</span>
+    <div class="foot">
+      <div><a class="brand" href="./"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#618ecc"/><rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"/><rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"/></svg>Mini Canvas</a><p>Slide, carousel, dan video pendek yang dibuat agent AI di komputermu sendiri. Gratis dan open source.</p></div>
+      <div><h4>Produk</h4><ul><li><a href="#install">Cara instal</a></li><li><a href="#results">Hasil</a></li><li><a href="#features">Fitur</a></li><li><a href="#video">Video</a></li><li><a href="#faq">FAQ</a></li></ul></div>
+      <div><h4>Sumber</h4><ul><li><a href="https://github.com/xfrends/mini-canvas">Kode sumber</a></li><li><a href="https://github.com/xfrends/mini-canvas#readme">Panduan lengkap (README)</a></li><li><a href="https://github.com/xfrends/mini-canvas/issues">Laporkan bug</a></li></ul></div>
+    </div>
+    <div class="legal">
+      <span>Mini Canvas oleh <a href="https://frendi.web.id">Frendi Triarista</a></span>
+      <span>Open source dengan <a href="https://github.com/xfrends/mini-canvas/blob/main/LICENSE">lisensi Apache 2.0</a>. Fork wajib mempertahankan kredit di <a href="https://github.com/xfrends/mini-canvas/blob/main/NOTICE">NOTICE</a>.</span>
+    </div>
   </div>
 </footer>
 
