@@ -12,8 +12,8 @@
  *   { action: "move_element", id, index }            Layers panel: move to a specific stack position
  *   { action: "set_design_system", designSystem }    set/replace the active design's design system
  *   { action: "set_scene", slide, duration?, transition?, camera? }  video: a slide's seconds on screen / transition in / camera keyframes
- *   { action: "set_music", music }                    video: background music { src, volume, name }, or null to remove
- *   { action: "set_voice", voice }                    video: voice-over { src, volume, name, start, duck }, or null to remove
+ *   { action: "set_music", music }                    video: background music: its clips [{ id, src, volume, name, start, offset, length, fadeIn, fadeOut, loop }], one clip, or null = none
+ *   { action: "set_voice", voice }                    video: voice-over: its clips [{ id, src, volume, name, start, offset, length, duck, duckLevel, fadeIn, fadeOut }], one clip, or null = none
  *   { action: "set_captions", captions }              video: subtitles { size, position, color, maxWords, plate, highlight, highlightColor }, or null = off
  *   { action: "cut_clip", id, pause?, fill? }          video: cut a clip into scenes at the speaker's pauses (needs its transcript)
  *   { action: "split", at, slide?, id? }               video: split element `id` at second `at` of its scene; without `id` (or for a video clip) split the scene there, which cuts its clips
@@ -103,8 +103,8 @@ const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('split'), at: z.number().min(0).max(600), slide: slideNumberSchema.optional(), id: elementId.optional() }),
   z.object({ action: z.literal('undo') }),
   z.object({ action: z.literal('redo') }),
-  z.object({ action: z.literal('set_music'), music: musicSchema.nullable() }),
-  z.object({ action: z.literal('set_voice'), voice: voiceSchema.nullable() }),
+  z.object({ action: z.literal('set_music'), music: z.union([musicSchema, z.array(musicSchema).max(50)]).nullable() }),
+  z.object({ action: z.literal('set_voice'), voice: z.union([voiceSchema, z.array(voiceSchema).max(50)]).nullable() }),
   z.object({ action: z.literal('set_captions'), captions: captionsSchema.nullable() }),
   z.object({ action: z.literal('cut_clip'), id: elementId, pause: z.number().min(0.2).max(5).optional(), fill: z.boolean().optional() }),
 ]);

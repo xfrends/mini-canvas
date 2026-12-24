@@ -162,7 +162,8 @@ Astro.response.headers.set('cache-control', 'no-store');
   figcaption {
     display: flex;
     justify-content: space-between;
-    padding: 8px 2px 0;
+    align-items: center;
+    padding: 6px 2px 0;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
@@ -171,6 +172,10 @@ Astro.response.headers.set('cache-control', 'no-store');
     color: var(--accent);
     font-weight: 600;
     text-decoration: none;
+  }
+
+  figcaption a {
+    padding: 4px 0;
   }
 
   a:hover {

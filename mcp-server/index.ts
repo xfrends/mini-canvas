@@ -29,6 +29,9 @@ import {
   readCanvas,
   setActiveSlide,
   captionsSchema,
+  musicSchema,
+  voiceSchema,
+  newMusicId,
   cameraSchema,
   type CameraKey,
   setCanvasSize,
@@ -46,6 +49,8 @@ import {
   type CanvasElement,
   type Transition,
 } from '../src/lib/canvas.ts';
+import { musicSpan } from '../src/scripts/audio-mix.ts';
+import type { Word } from '../src/scripts/captions.ts';
 import { cutClipElement } from '../src/lib/auto-edit.ts';
 import { phrasesOf } from '../src/scripts/captions.ts';
 import { readTranscript, startTranscript, transcriptStatus, writeTranscript } from '../src/lib/transcribe.ts';
@@ -132,8 +137,8 @@ server.registerTool(
         height: c.height,
         activeSlide: c.activeSlide,
         slideCount: c.slides.length,
-        music: c.music ? { name: c.music.name, src: c.music.src, volume: c.music.volume, seconds: c.music.duration } : null,
-        voiceOver: c.voice ? { name: c.voice.name, src: c.voice.src, volume: c.voice.volume, startsAt: c.voice.start, seconds: c.voice.duration, lowersMusic: c.voice.duck } : null,
+        music: c.music.map((m, i) => ({ clip: i + 1, name: m.name, src: m.src, volume: m.volume, startsAt: m.start, fromSecondOfFile: m.offset, seconds: m.length || 'to the end', fileSeconds: m.duration, loop: m.loop })),
+        voiceOver: c.voice.map((v, i) => ({ clip: i + 1, name: v.name, src: v.src, volume: v.volume, startsAt: v.start, fromSecondOfFile: v.offset, seconds: v.length || 'to the end of its file', fileSeconds: v.duration, lowersMusic: v.duck })),
         captions: c.captions,
         designSystem: c.designSystem,
       };
@@ -356,12 +361,24 @@ server.registerTool(
   handle(async ({ slide, whole, voiceOver }: { slide?: number; whole?: boolean; voiceOver?: boolean }) => {
     const c = await readCanvas();
     if (voiceOver) {
-      if (!c.voice) throw new CanvasError('This video has no voice-over. The user adds one in the Sound tab.');
-      const status = await waitForTranscript(c.voice.src, 45);
-      if (status.status !== 'done' || !status.transcript) {
-        return { voiceOver: { status: status.status, progress: Math.round(status.progress * 100) + '%', error: status.error } };
+      if (c.voice.length === 0) throw new CanvasError('This video has no voice-over. The user adds one in the Sound tab.');
+      // Every clip of the voice-over gives the words of its own part of its file, at its second of the video.
+      const words: Word[] = [];
+      let language = '';
+      for (const v of c.voice) {
+        const status = await waitForTranscript(v.src, 45);
+        if (status.status !== 'done' || !status.transcript) {
+          return { voiceOver: { status: status.status, progress: Math.round(status.progress * 100) + '%', error: status.error } };
+        }
+        language ||= status.transcript.language;
+        const until = v.length > 0 ? v.offset + v.length : Infinity;
+        const shift = v.start - v.offset;
+        for (const w of status.transcript.words) {
+          const middle = (w.start + w.end) / 2;
+          if (middle >= v.offset && middle < until) words.push({ ...w, start: w.start + shift, end: w.end + shift });
+        }
       }
-      const at = c.voice.start;
+      words.sort((a, b) => a.start - b.start);
       let start = 0;
       const slides = c.slides.map((s, i) => {
         const row = { slide: i + 1, startsAt: r2(start), duration: s.duration };
@@ -371,11 +388,10 @@ server.registerTool(
       return {
         voiceOver: {
           status: 'done',
-          language: status.transcript.language,
+          language,
           times: 'video',
-          startsAt: at,
-          phrases: phrasesOf(status.transcript.words, 12).map((p) => [r2(p.start + at), r2(p.end + at), p.text]),
-          words: status.transcript.words.map((w) => [r2(w.start + at), w.text]),
+          phrases: phrasesOf(words, 12).map((p) => [r2(p.start), r2(p.end), p.text]),
+          words: words.map((w) => [r2(w.start), w.text]),
         },
         slides,
       };
@@ -516,37 +532,103 @@ server.registerTool(
     const using = engine ?? settings.engine;
     const made = using === 'api' ? { ...(await generateMusicApi(c, mood ?? settings.mood)), bpm: undefined } : await generateMusic(c, mood ?? settings.mood);
     await placeUpload(made.src, 'asset');
-    const music = { src: made.src, name: made.name, duration: made.duration, volume: volume ?? c.music?.volume ?? settings.volume };
+    // A new tune for the whole video takes the place of all the music, keeping how the first clip came in and went out.
+    const first = c.music[0];
+    const music = { fadeIn: first?.fadeIn ?? 0, fadeOut: first?.fadeOut ?? 1, src: made.src, name: made.name, duration: made.duration, volume: volume ?? first?.volume ?? settings.volume };
     await setMusic(music);
     return { music, mood: mood ?? settings.mood, engine: using, ...(made.bpm ? { beatsPerMinute: made.bpm } : {}) };
   }),
 );
 
+type Canvas = Awaited<ReturnType<typeof readCanvas>>;
+/** The music or the voice-over after a set_sound call on it (see its description). */
+async function changeClips<T extends 'music' | 'voice'>(
+  c: Canvas,
+  track: T,
+  a: { volume?: number; start?: number; loop?: boolean; clip?: number; add?: boolean; offset?: number; length?: number; splitAt?: number; remove?: boolean },
+  file: { src: string; name: string; duration: number } | undefined,
+  fades: Record<string, unknown>,
+): Promise<Canvas[T]> {
+  type Clip = Canvas['music'][number] & Canvas['voice'][number];
+  const music = [...c[track]] as Clip[];
+  const what = track === 'music' ? 'music' : 'voice-over';
+  const listed = track === 'music' ? 'music' : 'voiceOver';
+  const index = a.clip !== undefined ? a.clip - 1 : -1;
+  if (a.clip !== undefined && !music[index]) throw new CanvasError(`There is no ${what} clip ${a.clip}: the video has ${music.length} (see \`${listed}\` in get_canvas).`);
+  const timing = {
+    ...(a.volume !== undefined ? { volume: a.volume } : {}),
+    ...(a.start !== undefined ? { start: a.start } : {}),
+    ...(a.offset !== undefined ? { offset: a.offset } : {}),
+    ...(a.length !== undefined ? { length: a.length } : {}),
+    ...(a.loop !== undefined && track === 'music' ? { loop: a.loop } : {}),
+    ...fades,
+  };
+  const done = (clips: object[]) => clips as Canvas[T];
+  if (a.remove) return done(index >= 0 ? music.filter((_, i) => i !== index) : []);
+  if (a.splitAt !== undefined) {
+    if (index < 0) throw new CanvasError(`Give \`clip\`: the ${what} clip to split.`);
+    const clip = music[index]!;
+    const total = c.slides.reduce((sum, s) => sum + s.duration, 0);
+    const { from, until } = musicSpan(clip, total);
+    if (a.splitAt <= from + 0.05 || a.splitAt >= until - 0.05) throw new CanvasError(`The ${what} clip ${a.clip} plays from second ${from.toFixed(2)} to ${until.toFixed(2)}: split it inside that.`);
+    const first = a.splitAt - from;
+    const offset = clip.offset + first;
+    const second = { ...clip, id: newMusicId(), start: a.splitAt, offset: clip.loop && clip.duration > 0 ? offset % clip.duration : offset, length: clip.length > 0 ? Math.max(0.1, clip.length - first) : 0, fadeIn: 0 };
+    music.splice(index, 1, { ...clip, length: first, fadeOut: 0 }, second);
+    return done(music);
+  }
+  if (index >= 0) {
+    music[index] = { ...music[index]!, ...(file ? { ...file, offset: 0 } : {}), ...timing };
+    return done(music);
+  }
+  if (!file) {
+    if (music.length === 0) throw new CanvasError(`This video has no ${what} yet: give \`src\` of a sound file from list_uploads.`);
+    if (music.length > 1) throw new CanvasError(`The video has several ${what} clips: give \`clip\` to say which to change.`);
+    music[0] = { ...music[0]!, ...timing };
+    return done(music);
+  }
+  const last = music.at(-1);
+  const looks = track === 'music' ? { volume: last?.volume ?? 0.8 } : { volume: last?.volume ?? 1, duck: last?.duck ?? true, ...(last ? { duckLevel: last.duckLevel } : {}) };
+  const added = (track === 'music' ? musicSchema : voiceSchema).parse({ ...looks, ...file, ...timing });
+  return done(a.add ? [...music, added] : [added]);
+}
+
 server.registerTool(
   'set_sound',
   {
     description:
-      'The two sound tracks of the video besides the clips\' own sound: `track` "music" (background music, from the start, ' +
-      'fades out at the end) or "voice" (the voice-over: plays once from `start`). Give `src` of a sound file from list_uploads ' +
-      'to use that file; leave `src` out to change the track that is there (`volume` 0..1; for the voice also `start` = second ' +
-      'of the video it begins at, and `lowerMusic` = turn the music down while it plays). `remove: true` takes the track off the ' +
-      'video (the file stays in the uploads). You cannot record a voice; for music without a file use make_music. ' +
-      'Change the sound only when the user asks for it.',
+      'The sound of the video besides the clips\' own sound: `track` "voice" (the voice-over) or "music" (background music). ' +
+      'Both are made of clips like layers: get_canvas lists them in `voiceOver` and `music`, numbered from 1. ' +
+      'Give `src` of a sound file from list_uploads to use that file; leave `src` out to change what is there. ' +
+      'Both: `volume` 0..1, `fadeIn`/`fadeOut` = seconds it takes to come up and go down at its own start and end. ' +
+      '`clip` = which clip to change (number); with `src` and no `clip` the file becomes the only clip of the track, with `add: true` it is added as another clip. ' +
+      '`start` = second of the video the clip begins at, `offset` = second of its file it plays from, `length` = seconds it plays (0 = to the end of the video, or of its file), ' +
+      '`splitAt` = cut clip `clip` in two at that second of the video (to change, move or remove one part). ' +
+      'Music also `loop` = its file again from the start when it ends before the clip. Voice also `lowerMusic` = turn the music down while that clip plays, `musicUnderVoice` = how loud the music stays then (0..1, default 0.3). ' +
+      '`remove: true` takes clip `clip`, or the whole track, off the video (the file stays in the uploads). ' +
+      'You cannot record a voice; for music without a file use make_music. Change the sound only when the user asks for it.',
     inputSchema: {
       track: z.enum(['music', 'voice']),
       src: z.string().optional().describe('A sound file from list_uploads (its `src`)'),
       volume: z.number().min(0).max(1).optional(),
-      start: z.number().min(0).max(36000).optional().describe('Voice only: second of the video at which it starts'),
-      lowerMusic: z.boolean().optional().describe('Voice only: turn the music down while the voice plays'),
+      start: z.number().min(0).max(36000).optional().describe('Second of the video at which the clip starts'),
+      lowerMusic: z.boolean().optional().describe('Voice only: turn the music down while this clip plays'),
+      musicUnderVoice: z.number().min(0).max(1).optional().describe('Voice only: how loud the music stays under the voice (0..1, default 0.3)'),
+      fadeIn: z.number().min(0).max(10).optional().describe('Seconds it takes to come up (0 = at once)'),
+      fadeOut: z.number().min(0).max(10).optional().describe('Seconds it takes to go down at its end'),
+      loop: z.boolean().optional().describe('Music only: play its file again from the start when it ends before the clip does'),
+      clip: z.number().int().min(1).optional().describe('The clip to change, split or remove (1 = first in get_canvas `music` or `voiceOver`)'),
+      add: z.boolean().optional().describe('Add `src` as another clip instead of replacing the track'),
+      offset: z.number().min(0).max(36000).optional().describe('Second of its file the clip plays from'),
+      length: z.number().min(0).max(36000).optional().describe('Seconds the clip plays (0 = to the end of the video, or of its file)'),
+      splitAt: z.number().min(0).max(36000).optional().describe('Cut clip `clip` in two at this second of the video'),
       remove: z.boolean().optional(),
     },
   },
-  handle(async ({ track, src, volume, start, lowerMusic, remove }: { track: 'music' | 'voice'; src?: string; volume?: number; start?: number; lowerMusic?: boolean; remove?: boolean }) => {
+  handle(async (args: { track: 'music' | 'voice'; src?: string; volume?: number; start?: number; lowerMusic?: boolean; musicUnderVoice?: number; fadeIn?: number; fadeOut?: number; loop?: boolean; clip?: number; add?: boolean; offset?: number; length?: number; splitAt?: number; remove?: boolean }) => {
+    const { track, src, lowerMusic, musicUnderVoice, fadeIn, fadeOut } = args;
+    const fades = { ...(fadeIn !== undefined ? { fadeIn } : {}), ...(fadeOut !== undefined ? { fadeOut } : {}) };
     const c = await readCanvas();
-    if (remove) {
-      await (track === 'music' ? setMusic(null) : setVoice(null));
-      return { [track]: null };
-    }
     let file: { src: string; name: string; duration: number } | undefined;
     if (src) {
       const item = (await listLibrary()).items.find((i) => i.kind === 'audio' && i.src === src);
@@ -554,21 +636,17 @@ server.registerTool(
       file = { src: item.src, name: item.audio?.name ?? '', duration: item.audio?.duration ?? 0 };
     }
     if (track === 'music') {
-      if (!file && !c.music) throw new CanvasError('This video has no music yet: give `src` of a sound file from list_uploads.');
-      const music = { ...(c.music ?? { volume: 0.8 }), ...(file ?? {}), ...(volume !== undefined ? { volume } : {}) } as NonNullable<typeof c.music>;
+      const music = await changeClips(c, 'music', args, file, fades);
       await setMusic(music);
-      return { music };
+      return { music: music.map((m, i) => ({ clip: i + 1, ...m })) };
     }
-    if (!file && !c.voice) throw new CanvasError('This video has no voice-over yet: give `src` of a sound file from list_uploads.');
-    const voice = {
-      ...(c.voice ?? { volume: 1, start: 0, duck: true }),
-      ...(file ?? {}),
-      ...(volume !== undefined ? { volume } : {}),
-      ...(start !== undefined ? { start } : {}),
+    const voiceLooks = {
       ...(lowerMusic !== undefined ? { duck: lowerMusic } : {}),
-    } as NonNullable<typeof c.voice>;
+      ...(musicUnderVoice !== undefined ? { duckLevel: musicUnderVoice } : {}),
+    };
+    const voice = await changeClips(c, 'voice', args, file, { ...fades, ...voiceLooks });
     await setVoice(voice);
-    return { voiceOver: voice };
+    return { voiceOver: voice.map((v, i) => ({ clip: i + 1, ...v })) };
   }),
 );
 
@@ -582,6 +660,7 @@ server.registerTool(
       '(0.74 = lower third), `maxWords` = most words at once (3-4 for vertical video), `plate` = dark plate behind the words, ' +
       '`x` = the center of the line sideways as a share of the width (0.5 = the middle, the default; change it only when asked). ' +
       '`highlight` = how the word being said is marked ("none", "color" = in `highlightColor`, "box" = a box in `highlightColor` behind it). ' +
+      '`color` = color of the words, `font` = "sans" | "serif" | "mono", `bold`, `uppercase`, `plateColor` and `plateOpacity` (0..1) = the plate. ' +
       'The voice-over is subtitled too once it has a transcript (get_transcript with voiceOver: true makes it). ' +
       'Keep your own text and pictures out of the band the subtitles use.',
     inputSchema: { captions: captionsSchema.nullable() },
@@ -607,23 +686,26 @@ server.registerTool(
   handle(async ({ elementId, voiceOver, replace }: { elementId?: string; voiceOver?: boolean; replace: { from: string; to: string }[] }) => {
     const c = await readCanvas();
     const found = voiceOver ? null : c.slides.flatMap((s) => s.elements).find((e) => e.id === elementId);
-    if (voiceOver && !c.voice) throw new CanvasError('This video has no voice-over.');
+    if (voiceOver && c.voice.length === 0) throw new CanvasError('This video has no voice-over.');
     if (!voiceOver && (!found || found.type !== 'video' || !found.video)) throw new CanvasError(`Element "${elementId}" is not a video clip.`);
-    const clip = { video: voiceOver ? c.voice!.src : found!.video };
-    const transcript = await readTranscript(clip.video);
-    if (!transcript) throw new CanvasError('There is no transcript yet. Call get_transcript first.');
+    // The voice-over: every file its clips play.
+    const files = voiceOver ? [...new Set(c.voice.map((v) => v.src))] : [found!.video];
     const bare = (text: string) => text.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
     let changed = 0;
-    const words = transcript.words.flatMap((word) => {
-      const rule = replace.find((r) => bare(r.from) === bare(word.text));
-      if (!rule) return [word];
-      changed += 1;
-      if (!rule.to.trim()) return [];
-      // Punctuation around the word is kept.
-      const [, lead = '', , tail = ''] = word.text.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u) ?? [];
-      return [{ ...word, text: lead + rule.to.trim() + tail }];
-    });
-    await writeTranscript(clip.video, words);
+    for (const file of files) {
+      const transcript = await readTranscript(file);
+      if (!transcript) throw new CanvasError('There is no transcript yet. Call get_transcript first.');
+      const words = transcript.words.flatMap((word) => {
+        const rule = replace.find((r) => bare(r.from) === bare(word.text));
+        if (!rule) return [word];
+        changed += 1;
+        if (!rule.to.trim()) return [];
+        // Punctuation around the word is kept.
+        const [, lead = '', , tail = ''] = word.text.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u) ?? [];
+        return [{ ...word, text: lead + rule.to.trim() + tail }];
+      });
+      await writeTranscript(file, words);
+    }
     return { changedWords: changed };
   }),
 );
@@ -632,8 +714,8 @@ server.registerTool(
   'list_uploads',
   {
     description:
-      'The pictures, video clips and sound files the user has uploaded for this project, plus the ones shared by all ' +
-      'their projects (`shared: true`, e.g. a logo), with the folder each is in (a sound file ' +
+      'The pictures, video clips and sound files the user has uploaded for this design, plus the ones shared by all ' +
+      'designs of its project (`shared: true`, e.g. a logo), with the folder each is in (a sound file ' +
       'becomes the music or the voice-over of the video with set_sound, by its `src`). Top folders: "References" ' +
       '(material to look at and work from: examples of a style, briefs, screenshots; do not place these in the design ' +
       'unless asked), "Assets" (pictures and clips meant to be used in designs), "Raw video" (raw clips to edit). The ' +
@@ -662,7 +744,7 @@ server.registerTool(
             : { kind: 'image', ...mark, folder: path(item.folder), src: item.src },
       )
       .filter((f) => !wanted || f.folder.toLowerCase().startsWith(wanted));
-    return { project: library.project.name, folders: [...new Set([...library.roots.map((r) => r.name), ...library.folders.map((f) => path(f.id))])], files };
+    return { project: library.project.name, design: library.design.title, folders: [...new Set([...library.roots.map((r) => r.name), ...library.folders.map((f) => path(f.id))])], files };
   }),
 );
 

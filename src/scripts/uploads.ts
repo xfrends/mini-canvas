@@ -1,8 +1,8 @@
 /**
  * Uploads menu: the library of uploaded images, video clips and music, in folders.
  *
- * Two tabs at the top: the files of the project being worked on, and "Shared" (files every project
- * sees, e.g. a logo). Each has the same top folders and its own folders inside them. A file moves
+ * Two tabs at the top: the files of the design being worked on, and "Shared" (files every design
+ * of the project sees, e.g. a logo). Each has the same top folders and its own folders inside them. A file moves
  * between the two with its menu, or by dragging it onto the other tab.
  *
  * Three top folders are fixed (References, Assets, Raw video); the user makes, renames and
@@ -13,8 +13,10 @@
  * or with the small menu in its corner.
  */
 import { onCanvasChange } from './canvas-view.ts';
-import { addImageElement } from './editor.ts';
-import { addClip, removeSound, uploadClip, useMusic, useVoice, type ClipInfo } from './video.ts';
+import { postAction } from './canvas-view.ts';
+import { openMenuAt, type MenuItem } from './context-menu.ts';
+import { addImageBackground, addImageElement } from './editor.ts';
+import { addClip, uploadClip, useMusic, useVoice, type ClipInfo } from './video.ts';
 
 interface Root {
   id: string;
@@ -31,7 +33,7 @@ interface Item {
   kind: 'image' | 'video' | 'audio';
   src: string;
   folder: string;
-  /** true = every project sees it; false = it belongs to this project. */
+  /** true = every design of the project sees it; false = it belongs to this design. */
   shared: boolean;
   video?: ClipInfo;
   audio?: { name: string; duration: number };
@@ -39,6 +41,7 @@ interface Item {
 interface Library {
   roots: Root[];
   project: { id: string; name: string };
+  design: { id: string; title: string };
   folders: Folder[];
   items: Item[];
 }
@@ -57,11 +60,12 @@ const scopeTabs = [...document.querySelectorAll<HTMLButtonElement>('.upload-scop
 
 let library: Library | null = null;
 let target = 'asset';
-/** Which tab is open: the project's files, or the ones shared by all projects. */
+/** Which tab is open: the design's files, or the ones shared by the designs of the project. */
 let sharedTab = false;
 let closed = new Set<string>();
 let videoCanvas = false;
 /** The music the design uses now, to mark it in the list. */
+/** The sounds on the video now: a new one may be a file the list does not have yet. */
 let musicInUse = '';
 let voiceInUse = '';
 /** One player for listening to music in the list. */
@@ -130,7 +134,7 @@ function placesFor(item: Item): { id: string; label: string }[] {
       if (folder.parent === root.id && folder.shared === item.shared) places.push({ id: folder.id, label: `${root.name} / ${folder.name}` });
     }
   }
-  places.push(item.shared ? { id: TO_PROJECT, label: '→ This project only' } : { id: TO_SHARED, label: '→ Shared (all projects)' });
+  places.push(item.shared ? { id: TO_PROJECT, label: '→ This design only' } : { id: TO_SHARED, label: '→ Shared (all designs in this project)' });
   return places;
 }
 
@@ -202,6 +206,38 @@ async function addToCanvas(item: Item): Promise<void> {
   await addImageElement(item.src, width, height);
 }
 
+const failed = (err: unknown) => window.alert(String((err as Error)?.message ?? err));
+
+/** What can be done with a picture or a clip: shown when its thumbnail is clicked. */
+function fileMenu(item: Item, at: HTMLElement): void {
+  const video = document.body.dataset.mode === 'video';
+  const slide = video ? 'scene' : 'slide';
+  const run = (task: () => Promise<unknown>) => () => void task().catch(failed);
+  /** A new slide (scene) at the end, which becomes the open one, then `task` on it. */
+  const onNewSlide = (task: () => Promise<unknown>) => run(async () => {
+    if (await postAction({ action: 'add_slide' })) await task();
+  });
+  const use: MenuItem[] = item.video
+    ? [
+        { label: `Add to this ${slide}`, run: run(() => addClip(item.video!)) },
+        { label: 'Add to fill the frame', run: run(() => addClip(item.video!, true)) },
+        { label: `Add as a new ${slide}`, run: onNewSlide(() => addClip(item.video!, true)) },
+      ]
+    : [
+        { label: `Add to this ${slide}`, run: run(() => addToCanvas(item)) },
+        { label: 'Use as the background', run: run(() => addImageBackground(item.src)) },
+        { label: `Add on a new ${slide}`, run: onNewSlide(() => addToCanvas(item)) },
+      ];
+  const look: MenuItem[] = [{ label: item.video ? 'Play in a new tab' : 'Open in a new tab', run: () => void window.open(item.video?.video ?? item.src, '_blank', 'noopener') }];
+  const move: MenuItem[] = [
+    item.shared
+      ? { label: 'Move to this design only', run: () => moveTo(keyOf(item), rootIdOf(item.folder), false) }
+      : { label: 'Share with all designs in this project', run: () => moveTo(keyOf(item), rootIdOf(item.folder), true) },
+  ];
+  const box = at.getBoundingClientRect();
+  openMenuAt(box.left, box.bottom + 4, [use, look, move]);
+}
+
 function thumbnail(item: Item): HTMLElement {
   const cell = document.createElement('div');
   cell.className = 'upload-cell';
@@ -209,7 +245,8 @@ function thumbnail(item: Item): HTMLElement {
   const thumb = document.createElement('button');
   thumb.type = 'button';
   thumb.className = item.video ? 'upload-thumb video-thumb' : 'upload-thumb';
-  thumb.title = item.video?.name ? `${item.video.name}: add to the active slide` : 'Add to the active slide';
+  thumb.title = item.video?.name ? `${item.video.name}: click for what to do with it` : 'Click for what to do with it';
+  thumb.setAttribute('aria-haspopup', 'menu');
   const img = document.createElement('img');
   img.src = item.src;
   img.alt = item.video ? item.video.name || 'Uploaded video clip' : 'Uploaded image';
@@ -220,7 +257,10 @@ function thumbnail(item: Item): HTMLElement {
     length.textContent = clock(item.video.duration);
     thumb.append(length);
   }
-  thumb.addEventListener('click', () => void addToCanvas(item).catch((err) => window.alert(String(err.message ?? err))));
+  thumb.addEventListener('click', (event) => {
+    event.stopPropagation(); // the click that opens the menu must not close it again
+    fileMenu(item, thumb);
+  });
   dragSource(thumb, item);
   cell.append(thumb, moveMenu(item));
   return cell;
@@ -258,13 +298,14 @@ function dragSource(node: HTMLElement, item: Item): void {
   });
 }
 
-/** A sound file: listen to it, then use it as the video's music or as its voice-over. */
+/**
+ * A sound file: listen to it, then put it on the video as its music or its voice-over. The list
+ * is of files that can be used, not of what is on the video: the sound in use is seen and changed
+ * (volume, start, taken off) from its row in the timeline.
+ */
 function musicRow(item: Item, only?: 'music' | 'voice'): HTMLElement {
   const row = document.createElement('div');
   row.className = 'music-item';
-  const asMusic = item.src === musicInUse;
-  const asVoice = item.src === voiceInUse;
-  if (asMusic || asVoice) row.classList.add('used');
   const playing = !player.paused && player.src.endsWith(item.src);
 
   const listen = toolButton(playing ? 'pause' : 'play', playing ? 'Stop' : 'Listen', () => {
@@ -288,29 +329,25 @@ function musicRow(item: Item, only?: 'music' | 'voice'): HTMLElement {
   title.append(label, meta);
   if (!only) dragSource(title, item);
 
-  // One button per sound track of the video; pressing the one in use takes the sound off again.
-  const track = (text: string, which: 'music' | 'voice', used: boolean) => {
+  // One button per sound track of the video: it adds the file there as a clip.
+  const track = (text: string, which: 'music' | 'voice') => {
     const pick = document.createElement('button');
     pick.type = 'button';
     pick.className = 'sound-pick';
     pick.textContent = text;
-    pick.setAttribute('aria-pressed', String(used));
     const what = which === 'music' ? "the video's music" : "the video's voice-over";
-    pick.title = used ? `This is ${what}. Press to take it off.` : `Use as ${what}`;
+    pick.title = `Add to ${what}, at the playhead. Its settings are in the timeline.`;
     pick.addEventListener('click', () => {
-      if (used) void removeSound(which);
-      else if (which === 'music') void useMusic(item.src, name, duration);
+      if (which === 'music') void useMusic(item.src, name, duration);
       else void useVoice(item.src, name, duration);
     });
     return pick;
   };
 
   if (only) {
-    const used = only === 'music' ? asMusic : asVoice;
-    row.classList.toggle('used', used);
     title.classList.add('plain');
-    row.append(listen, title, track(used ? 'In use' : 'Use', only, used));
-  } else row.append(listen, title, track('Music', 'music', asMusic), track('Voice', 'voice', asVoice), moveMenu(item));
+    row.append(listen, title, track('Use', only));
+  } else row.append(listen, title, track('Music', 'music'), track('Voice', 'voice'), moveMenu(item));
   return row;
 }
 
@@ -486,11 +523,11 @@ const ROOT_HINT: Record<string, string> = {
   raw: 'Raw video to be edited into a reel or a short.',
 };
 
-/** Files of every project: the same top folders, with a hint of what belongs there. */
+/** Files of every design in the project: the same top folders, with a hint of what belongs there. */
 const SHARED_HINT: Record<string, string> = {
-  reference: 'Examples to follow in every project, e.g. your brand guide.',
-  asset: 'Files every project uses, e.g. your logo. Upload here, or move a file here with its menu.',
-  raw: 'Raw video every project may use.',
+  reference: 'Examples to follow in every design of this project, e.g. your brand guide.',
+  asset: 'Files every design of this project uses, e.g. your logo. Upload here, or move a file here with its menu.',
+  raw: 'Raw video every design of this project may use.',
 };
 
 function renderScopeTabs(): void {
@@ -501,10 +538,7 @@ function renderScopeTabs(): void {
     tab.tabIndex = shared === sharedTab ? 0 : -1;
     const count = library.items.filter((item) => item.shared === shared).length;
     tab.querySelector('small')!.textContent = String(count);
-    if (!shared) {
-      tab.querySelector('span')!.textContent = library.project.name;
-      tab.title = `Files of the project "${library.project.name}"`;
-    }
+    if (shared) tab.title = `Files every design of the project "${library.project.name}" sees`;
   }
 }
 
@@ -524,31 +558,12 @@ function render(): void {
 
 type Track = 'voice' | 'music';
 const TRACKS: Track[] = ['voice', 'music'];
-const trackTabs = (track: Track) => [...document.querySelectorAll<HTMLButtonElement>(`.sound-tabs[data-track=${track}] [role=tab]`)];
-/** Tracks whose tab the user (or the first look at the Uploads) has already chosen. */
-const tabChosen = new Set<Track>();
-
-/** Every sound file of the Uploads, the one in use first, to choose the voice-over or the music from. */
+/** Every sound file of the Uploads, newest first, to choose the voice-over or the music from. */
 function renderSoundPick(): void {
   const sounds = (library?.items ?? []).filter((item) => item.kind === 'audio');
   for (const track of TRACKS) {
-    const inUse = track === 'music' ? musicInUse : voiceInUse;
-    const sorted = [...sounds].sort((a, b) => Number(b.src === inUse) - Number(a.src === inUse));
     document.querySelector<HTMLElement>(`#${track}-pick-none`)!.hidden = sounds.length > 0;
-    document.querySelector<HTMLElement>(`#${track}-pick-list`)!.replaceChildren(...sorted.map((item) => musicRow(item, track)));
-    // Sound files already there (uploaded or made earlier): choosing one comes first; otherwise making one.
-    if (library && !tabChosen.has(track)) showSoundTab(track, sounds.length > 0 ? 'pick' : 'make');
-  }
-}
-
-/** Show Generate or From uploads of a track. */
-function showSoundTab(track: Track, which: 'make' | 'pick'): void {
-  tabChosen.add(track);
-  for (const tab of trackTabs(track)) {
-    const on = tab.id === `${track}-tab-${which}`;
-    tab.setAttribute('aria-selected', String(on));
-    tab.tabIndex = on ? 0 : -1;
-    document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = !on;
+    document.querySelector<HTMLElement>(`#${track}-pick-list`)!.replaceChildren(...sounds.map((item) => musicRow(item, track)));
   }
 }
 
@@ -581,21 +596,6 @@ function initSoundPick(): void {
   }
   document.querySelector('.rail-btn[data-tab="sound"]')?.addEventListener('click', () => void load());
   for (const track of TRACKS) {
-    const tabs = trackTabs(track);
-    const which = (tab: HTMLElement) => (tab.id.endsWith('-pick') ? 'pick' : 'make');
-    for (const [index, tab] of tabs.entries()) {
-      tab.addEventListener('click', () => {
-        showSoundTab(track, which(tab));
-        if (which(tab) === 'pick') void load();
-      });
-      tab.addEventListener('keydown', (event) => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-        showSoundTab(track, which(next));
-        next.focus();
-      });
-    }
-
     // A file uploaded here goes into Assets and is used on this track right away.
     const upload = document.querySelector<HTMLInputElement>(`#${track}-upload`)!;
     const label = document.querySelector<HTMLElement>(`#${track}-upload-label`)!;
@@ -664,8 +664,8 @@ export function initUploads(): void {
   const idle = buttonLabel.textContent;
   onCanvasChange((state) => {
     const now = state.preset === 'youtube' || state.preset === 'ig-reels';
-    const music = state.music?.src ?? '';
-    const voice = state.voice?.src ?? '';
+    const music = state.music.map((clip) => clip.src).join('|');
+    const voice = state.voice.map((clip) => clip.src).join('|');
     if (now === videoCanvas && music === musicInUse && voice === voiceInUse) return;
     videoCanvas = now;
     musicInUse = music;
@@ -673,12 +673,14 @@ export function initUploads(): void {
     render();
     // A sound just made (voice-over from a script, generated music) is a new file of the Uploads.
     const known = new Set((library?.items ?? []).map((item) => item.src));
-    if ((music && !known.has(music)) || (voice && !known.has(voice))) void load();
+    if ([...state.music, ...state.voice].some((clip) => !known.has(clip.src))) void load();
   });
   initSoundPick();
   void load();
   // The agent and the chat add files too: refresh whenever the menu is opened.
   document.querySelector('.rail-btn[data-tab="uploads"]')?.addEventListener('click', () => void load());
+  // Another design opened: its own files.
+  document.addEventListener('mini-canvas:design-changed', () => void load());
 
   for (const tab of scopeTabs) {
     const shared = tab.dataset.scope === 'shared';

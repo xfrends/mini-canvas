@@ -146,6 +146,24 @@ export interface DesignSystem {
   fontFamily: CanvasElement['fontFamily'];
   notes: string;
 }
+export interface MusicClip {
+  id: string;
+  src: string;
+  volume: number;
+  name: string;
+  duration: number;
+  start: number;
+  offset: number;
+  length: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  loop?: boolean;
+}
+/** A clip of the voice-over: timed like a music clip; it turns the music down to `duckLevel` while it plays when it `duck`s. */
+export interface VoiceClip extends Omit<MusicClip, 'loop'> {
+  duck: boolean;
+  duckLevel?: number;
+}
 export interface CanvasState {
   preset: string;
   width: number;
@@ -153,10 +171,14 @@ export interface CanvasState {
   activeSlide: number; // 1-based
   slides: Slide[];
   designSystem: DesignSystem | null;
-  /** Background music of the video, or null. */
-  music: { src: string; volume: number; name: string; duration: number } | null;
-  /** Voice-over of the video (its own track, apart from the music), or null. */
-  voice: { src: string; volume: number; name: string; duration: number; start: number; duck: boolean } | null;
+  /**
+   * Background music of the video: its clips, each a layer that plays from second `start` of the
+   * video, reading its file from `offset`, for `length` seconds (0 = to the end). Fades in
+   * seconds; `loop` = its file again from the start when it ends before the clip does.
+   */
+  music: MusicClip[];
+  /** Voice-over of the video (its own track, apart from the music), or null. `duckLevel` = how loud the music stays under it. */
+  voice: VoiceClip[];
   /** Subtitles of the video (see captions.ts), or null. */
   captions: {
     size: number;
@@ -168,6 +190,12 @@ export interface CanvasState {
     highlightColor?: string;
     /** Center of the line sideways, as a share of the canvas width (0.5 = the middle). */
     x?: number;
+    font?: 'sans' | 'serif' | 'mono';
+    /** Left out = bold when the spoken word is marked. */
+    bold?: boolean;
+    uppercase?: boolean;
+    plateColor?: string;
+    plateOpacity?: number;
   } | null;
 }
 

@@ -12,17 +12,22 @@
  *   the Scene tab for the camera); double-click a row to add a keyframe at that moment.
  * - The names of the Camera, Subtitles and sound rows open the tab where they are set up.
  * - Click the ruler to preview the video from that moment.
+ * - View: "Scene" spreads the open scene over the width of the rows; "Full" shows every scene
+ *   over the whole video: the camera, the elements by layer (row 1 = the top layer of each scene)
+ *   and the subtitles, each scene in its own stretch, and the sound. Only the open scene is edited:
+ *   a click on another one opens it first.
  *
  * All of it edits the same fields as the Scene tab and the Properties panel (`duration` of a slide; `animIn`,
  * `animStart`, `animDuration`, `animEnd` of an element), so both stay in step.
  */
-import { openElementMenu } from './context-menu.ts';
+import { openElementMenu, openMenuAt } from './context-menu.ts';
+import { musicSpan } from './audio-mix.ts';
 import { timeWindow, type AnimIn } from './animation.ts';
 import { scenePhrases, type Word } from './captions.ts';
 import { getRenderedCanvas, holdUpdates, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
 import { getSelectedId, onSelectionChange, selectElement } from './editor.ts';
 import { layerName } from './layers.ts';
-import { closePreview, fetchSpeech, isPlaying, openPreview, scrubTo } from './video.ts';
+import { closePreview, deleteSoundClip, fetchSpeech, inspectSound, isPlaying, openPreview, scrubTo, selectedSoundClip, splitSoundClip, updateSoundClip, type Track } from './video.ts';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -52,6 +57,141 @@ const ENTRANCES: [AnimIn, string][] = [
   ['pop', 'Pop'],
   ['words', 'Word by word'],
 ];
+
+const VIEW_KEY = 'mini-canvas:timelineView';
+/** How the rows are laid out: over the open scene only, or over the whole video. */
+let view: 'scene' | 'full' = localStorage.getItem(VIEW_KEY) === 'full' ? 'full' : 'scene';
+const full = () => view === 'full';
+const viewButtons = [...document.querySelectorAll<HTMLButtonElement>('#tl-view [data-view]')];
+
+/** The scene (index from 0) that second `t` of the video falls in, and the second it starts at. */
+function sceneAtTime(state: CanvasState, t: number): { index: number; start: number } {
+  let start = 0;
+  for (let i = 0; i < state.slides.length; i++) {
+    const length = state.slides[i]!.duration;
+    if (t < start + length || i === state.slides.length - 1) return { index: i, start };
+    start += length;
+  }
+  return { index: 0, start: 0 };
+}
+
+/** Second of the video where the active scene starts, and the whole length. */
+function sceneSpan(state: CanvasState): { start: number; total: number } {
+  const total = state.slides.reduce((sum, slide) => sum + slide.duration, 0);
+  const start = state.slides.slice(0, state.activeSlide - 1).reduce((sum, s) => sum + s.duration, 0);
+  return { start, total };
+}
+
+/** Open the scene that second `t` of the video falls in, with the playhead at that moment. */
+function openSceneAt(t: number): void {
+  const state = getRenderedCanvas()?.state;
+  if (!state) return;
+  const at = sceneAtTime(state, t);
+  const local = Math.round((t - at.start) * 20) / 20;
+  if (at.index + 1 === state.activeSlide) {
+    playhead = local;
+    placePlayhead();
+    return;
+  }
+  void postAction({ action: 'select_slide', slide: at.index + 1 }).then(() => {
+    playheadScene = activeSlide()?.id ?? '';
+    playhead = local;
+    placePlayhead();
+  });
+}
+
+/** Second of the video where each scene starts. */
+function sceneStarts(state: CanvasState): number[] {
+  let at = 0;
+  return state.slides.map((slide) => {
+    const start = at;
+    at += slide.duration;
+    return start;
+  });
+}
+
+/**
+ * Full view: one lane as wide as the whole video, holding a lane per scene (each drawn for its
+ * scene, so everything inside works as in the scene view) in that scene's stretch. A scene that
+ * is not open only opens on the first click: what is edited is always the open scene.
+ */
+function spread(row: HTMLElement, lanes: (HTMLElement | null)[], state: CanvasState, total: number): HTMLElement {
+  const starts = sceneStarts(state);
+  const whole = div('tl-lane tl-whole');
+  whole.title = 'Click a scene to open it';
+  lanes.forEach((lane, i) => {
+    if (!lane) return;
+    const slide = state.slides[i]!;
+    lane.classList.add('tl-span');
+    lane.style.left = percent(starts[i]!, total);
+    lane.style.width = percent(slide.duration, total);
+    if (i + 1 !== state.activeSlide) {
+      lane.classList.add('tl-other');
+      lane.title = `Scene ${i + 1}: click to open it`;
+      for (const type of ['pointerdown', 'click', 'dblclick', 'contextmenu']) {
+        lane.addEventListener(
+          type,
+          (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            if (type !== 'pointerdown') return;
+            const box = lane.getBoundingClientRect();
+            openSceneAt(starts[i]! + Math.max(0, Math.min(0.999, ((event as PointerEvent).clientX - box.left) / box.width)) * slide.duration);
+          },
+          true,
+        );
+      }
+    }
+    whole.append(lane);
+  });
+  whole.addEventListener('click', (event) => {
+    if (event.target !== whole) return;
+    const box = whole.getBoundingClientRect();
+    openSceneAt(((event.clientX - box.left) / box.width) * total);
+  });
+  row.querySelector(':scope > .tl-lane')?.remove();
+  row.append(whole);
+  return row;
+}
+
+const laneOf = (row: HTMLElement | null) => row?.querySelector<HTMLElement>(':scope > .tl-lane') ?? null;
+
+/**
+ * The rows of the full view: the camera, the elements of every scene by layer (row 1 = the top
+ * layer of each scene) and the subtitles, each over the whole video.
+ */
+function fullRows(state: CanvasState, total: number): HTMLElement[] {
+  const starts = sceneStarts(state);
+  const active = state.slides[state.activeSlide - 1]!;
+  const rows: HTMLElement[] = [];
+  rows.push(spread(cameraRow(state, active), state.slides.map((s, i) => laneOf(cameraRow(state, s, i + 1))), state, total));
+
+  const layers = Math.max(0, ...state.slides.map((s) => s.elements.length));
+  for (let k = 0; k < layers; k++) {
+    const own = [...active.elements].reverse()[k];
+    const row = div('tl-row' + (own && own.id === getSelectedId() ? ' selected' : ''));
+    const name = div('tl-name');
+    const text = document.createElement('button');
+    text.type = 'button';
+    text.className = 'tl-label';
+    text.textContent = own ? `${k + 1}. ${layerName(own)}` : `Layer ${k + 1}`;
+    text.title = `Layer ${k + 1} of every scene (1 = the top)${own ? `. In the open scene: ${layerName(own)}` : ''}`;
+    if (own) text.addEventListener('click', () => selectElement(own.id));
+    else text.classList.add('tl-plain');
+    name.append(text);
+    row.append(name, div('tl-lane'));
+    const lanes = state.slides.map((s) => {
+      const el = [...s.elements].reverse()[k];
+      if (!el) return null;
+      return laneOf(el.type === 'video' && el.video ? clipRow(el, s.duration) : trackRow(el, s.duration));
+    });
+    rows.push(spread(row, lanes, state, total));
+  }
+
+  const captions = captionRow(state, active, starts[state.activeSlide - 1]!);
+  if (captions) rows.push(spread(captions, state.slides.map((s, i) => laneOf(captionRow(state, s, starts[i]!))), state, total));
+  return rows;
+}
 
 /** True while a bar or edge is being dragged: the panel is not rebuilt under the pointer. */
 let dragging = false;
@@ -199,80 +339,153 @@ function addSceneButton(): HTMLElement {
 
 // ---------- Sound: voice-over and music ----------
 
+function soundRows(state: CanvasState, total: number, sceneStart: number, duration: number): HTMLElement[] {
+  const rows: HTMLElement[] = [];
+  const { voice, music } = state;
+  voice.forEach((clip, i) => rows.push(soundClipRow('voice', clip, i, voice.length, total, sceneStart, duration)));
+  music.forEach((clip, i) => rows.push(soundClipRow('music', clip, i, music.length, total, sceneStart, duration)));
+  return rows;
+}
+
 /**
- * One sound track as a row of the timeline, below the elements: the part of the sound that plays
- * in this scene. `from` and `length` are seconds of the whole video; `onMove` makes the bar
- * draggable (it gets the new start in the video).
+ * One clip of the music or of the voice-over as a row of its own, like an element: drag its bar to move it in the video, its
+ * ends to trim it, click it for its settings, right-click to split or delete it. The row shows the
+ * stretch of the video the lane covers: [sceneStart, sceneStart + duration).
  */
-function soundRow(kind: 'voice' | 'music', title: string, file: string, from: number, length: number, total: number, sceneStart: number, duration: number, onMove?: (start: number) => void): HTMLElement {
-  const row = div('tl-row tl-sound-row' + (inspected() === kind ? ' selected' : ''));
+function soundClipRow(
+  track: Track,
+  clip: { id: string; name: string; src: string; duration: number; start: number; offset: number; length: number; loop?: boolean },
+  index: number,
+  count: number,
+  total: number,
+  sceneStart: number,
+  duration: number,
+): HTMLElement {
+  const open = selectedSoundClip();
+  const selected = open?.track === track && open.id === clip.id;
+  const title = track === 'music' ? 'Music' : 'Voice-over';
+  const inspectMusic = (id: string) => inspectSound(track, id);
+  const updateMusicClip = (id: string, change: Record<string, unknown>) => updateSoundClip(track, id, change);
+  const splitMusicClip = (id: string, at: number) => splitSoundClip(track, id, at);
+  const deleteMusicClip = (id: string) => deleteSoundClip(track, id);
+  const row = div('tl-row tl-sound-row' + (selected ? ' selected' : ''));
   const name = div('tl-name');
   const text = document.createElement('button');
   text.type = 'button';
   text.className = 'tl-label';
-  text.textContent = title;
-  text.title = `${title}: ${file}. Its settings open in Properties`;
-  text.addEventListener('click', () => inspect(kind));
+  text.textContent = count > 1 ? `${title} ${index + 1}` : title;
+  text.title = `${clip.name || title}: its settings open in Properties`;
+  text.addEventListener('click', () => inspectMusic(clip.id));
   name.append(text);
 
   const lane = div('tl-lane tl-sound');
-  const bar = div(`tl-bar tl-${kind}`, file);
+  const bar = div(`tl-bar tl-${track}`);
+  const label0 = div('tl-bar-text', clip.name || title);
+  const startEdge = div('tl-edge tl-edge-start');
+  const endEdge = div('tl-edge');
+  startEdge.title = 'Drag: where it starts (cuts off its beginning)';
+  endEdge.title = 'Drag: where it ends';
+  bar.append(label0, startEdge, endEdge);
+  if (selected) lane.classList.add('selected');
   const none = div('tl-none muted', 'Not heard in this scene');
-  /** Draw the bar for a sound that starts at second `start` of the video. */
-  const place = (start: number): void => {
-    const until = Math.min(total, start + (length > 0 ? length : total));
-    const a = Math.max(0, start - sceneStart);
+
+  const span0 = musicSpan(clip, total);
+  // What the bar shows while it is dragged: the seconds of the video it plays in, and from where in its file.
+  let from = span0.from;
+  let until = span0.until;
+  let offset = clip.offset;
+  const draw = (): void => {
+    const a = Math.max(0, from - sceneStart);
     const b = Math.min(duration, until - sceneStart);
     bar.hidden = b <= a;
     none.hidden = !bar.hidden;
     bar.style.left = percent(a, duration);
     bar.style.width = percent(Math.max(0, b - a), duration);
-    // Square ends where the sound goes on beyond this scene.
-    bar.classList.toggle('tl-cut-start', start < sceneStart);
+    bar.classList.toggle('tl-cut-start', from < sceneStart);
     bar.classList.toggle('tl-cut-end', until > sceneStart + duration);
-    bar.title = `${title} · ${file} (${clock(start)} – ${clock(until)} of the video)${onMove ? '. Drag to change when it starts; click for its settings.' : '. Click for its settings.'}`;
+    bar.title = `${clip.name || title} (${clock(from)} – ${clock(until)} of the video). Drag to move it, its ends to trim it; right-click to split or delete it.`;
   };
-  place(from);
-  if (onMove) {
-    let start = from;
-    bar.addEventListener('pointerdown', (event) => {
-      const scale = duration / lane.getBoundingClientRect().width;
-      drag(
-        event,
-        (dx) => {
-          start = Math.min(Math.max(0, total - 0.1), Math.max(0, Math.round((from + dx * scale) * 10) / 10));
-          place(start);
-        },
-        (moved) => {
-          if (moved && start !== from) onMove(start);
-          else {
-            render();
-            if (!moved) inspect(kind);
-          }
-        },
-      );
-    });
-  } else {
-    bar.classList.add('tl-fixed');
-    bar.addEventListener('click', () => inspect(kind));
-  }
+  draw();
+
+  const scale = () => duration / lane.getBoundingClientRect().width;
+  const snapTo = (n: number) => Math.round(n * 10) / 10;
+  /** How long the file has sound after `offset` (no limit when it loops or is not known). */
+  const room = (at: number) => (clip.loop || clip.duration <= 0 ? Infinity : clip.duration - at);
+  const save = (moved: boolean, trimmed = true) => {
+    if (!moved) {
+      inspectMusic(clip.id);
+      return render();
+    }
+    // `length` 0 = to the end: kept so while the clip still reaches the end of the video or of its
+    // file. Moving a trimmed clip keeps its length, also when it now sticks out past the end.
+    const reachesEnd = clip.length === 0 && (until >= span0.until - 0.001 || until - from >= room(offset) - 0.001);
+    const length = !trimmed && clip.length > 0 ? clip.length : reachesEnd ? 0 : Math.max(0.1, Math.round((until - from) * 100) / 100);
+    void updateMusicClip(clip.id, { start: snapTo(from), offset: Math.max(0, Math.round(offset * 100) / 100), length });
+  };
+  bar.addEventListener('pointerdown', (event) => {
+    if (event.target !== bar) return;
+    const [from0, until0, k] = [from, until, scale()];
+    drag(
+      event,
+      (dx) => {
+        const length = until0 - from0;
+        from = Math.min(Math.max(0, snapTo(from0 + dx * k)), Math.max(0, total - 0.1));
+        until = Math.min(total, from + length);
+        draw();
+      },
+      (moved) => save(moved, false),
+    );
+  });
+  startEdge.addEventListener('pointerdown', (event) => {
+    const [from0, offset0, k] = [from, offset, scale()];
+    drag(
+      event,
+      (dx) => {
+        // Never before the start of its file (unless it loops) nor past its end.
+        const earliest = clip.loop ? 0 : from0 - offset0;
+        from = Math.min(until - 0.1, Math.max(0, earliest, snapTo(from0 + dx * k)));
+        const at = offset0 + (from - from0);
+        // A looping file goes round: before its start comes its end.
+        offset = clip.loop && clip.duration > 0 ? ((at % clip.duration) + clip.duration) % clip.duration : Math.max(0, at);
+        draw();
+      },
+      save,
+    );
+  });
+  endEdge.addEventListener('pointerdown', (event) => {
+    const [until0, k] = [until, scale()];
+    drag(
+      event,
+      (dx) => {
+        until = Math.min(total, from + room(offset), Math.max(from + 0.1, snapTo(until0 + dx * k)));
+        draw();
+      },
+      save,
+    );
+  });
+  const menu = (event: MouseEvent) => {
+    event.preventDefault();
+    const box = lane.getBoundingClientRect();
+    const at = sceneStart + Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * duration;
+    inspectMusic(clip.id);
+    openMenuAt(event.clientX, event.clientY, [
+      [
+        { label: `Split here (${clock(at)})`, disabled: at <= from + 0.05 || at >= until - 0.05, run: () => void splitMusicClip(clip.id, at) },
+        { label: 'Delete', run: () => void deleteMusicClip(clip.id) },
+      ],
+    ]);
+  };
+  lane.addEventListener('contextmenu', menu);
+  name.addEventListener('contextmenu', menu);
   lane.append(bar, none);
   row.append(name, lane);
   return row;
 }
 
-function soundRows(state: CanvasState, total: number, sceneStart: number, duration: number): HTMLElement[] {
-  const rows: HTMLElement[] = [];
-  const { voice, music } = state;
-  if (voice) {
-    rows.push(
-      soundRow('voice', 'Voice-over', voice.name || 'sound', Math.min(voice.start, total), voice.duration, total, sceneStart, duration, (start) =>
-        void postAction({ action: 'set_voice', voice: { ...voice, start } }),
-      ),
-    );
-  }
-  if (music) rows.push(soundRow('music', 'Music', music.name || 'sound', 0, music.duration, total, sceneStart, duration));
-  return rows;
+/** Second of the video the playhead is at. */
+function playheadInVideo(): number {
+  const state = getRenderedCanvas()?.state;
+  return state ? (dragHead ?? sceneSpan(state).start + playhead) : 0;
 }
 
 // ---------- Tracks ----------
@@ -293,6 +506,7 @@ function applyZoom(): void {
   const lane = Math.max(0, tracks.clientWidth - name - 8);
   tracks.style.setProperty('--tl-w', zoom > 1 ? `${Math.round(name + 8 + lane * zoom)}px` : 'auto');
   $('#tl-zoom-reset').textContent = `${Math.round(zoom * 100)}%`;
+  $('#tl-zoom-reset').title = full() ? 'Show the whole video' : 'Show the whole scene';
   $<HTMLButtonElement>('#tl-zoom-out').disabled = zoom <= 1;
   $<HTMLButtonElement>('#tl-zoom-in').disabled = zoom >= MAX_TL_ZOOM;
 }
@@ -304,7 +518,7 @@ function setZoom(next: number, anchorX?: number): void {
   if (!lane || to === zoom) return;
   const before = lane.getBoundingClientRect();
   const box = tracks.getBoundingClientRect();
-  const headX = before.left + (before.width * playhead) / Math.max(0.001, activeSlide()?.duration ?? 1);
+  const headX = before.left + before.width * headShare();
   // Without a pointer the playhead is the anchor, when it is in view; else the middle of the rows.
   const x = anchorX ?? (headX >= before.left && headX < box.right ? headX : (Math.max(before.left, box.left) + box.right) / 2);
   const share = (x - before.left) / Math.max(1, before.width);
@@ -329,7 +543,19 @@ function setZoom(next: number, anchorX?: number): void {
 let playhead = 0;
 /** The scene the playhead is in: another scene starts at 0. */
 let playheadScene = '';
+/** Full view, while the ruler is dragged: the second of the video under the pointer. */
+let dragHead: number | null = null;
 const headLine = div('tl-playhead');
+
+/** Where the playhead is across the ruler, 0..1. */
+function headShare(): number {
+  const state = getRenderedCanvas()?.state;
+  const slide = activeSlide();
+  if (!state || !slide) return 0;
+  if (!full()) return playhead / Math.max(0.001, slide.duration);
+  const { start, total } = sceneSpan(state);
+  return (dragHead ?? start + playhead) / Math.max(0.001, total);
+}
 
 /** Draw the line where the playhead is (the rows are already in place). */
 function placePlayhead(): void {
@@ -339,13 +565,18 @@ function placePlayhead(): void {
   playhead = Math.max(0, Math.min(playhead, slide.duration));
   if (headLine.parentElement !== tracks) tracks.append(headLine);
   const row = lane.parentElement!;
-  headLine.style.left = `${row.offsetLeft + lane.offsetLeft + (lane.offsetWidth * playhead) / slide.duration}px`;
+  headLine.style.left = `${row.offsetLeft + lane.offsetLeft + lane.offsetWidth * headShare()}px`;
   // As tall as the rows, measured without the line itself: its own height counts as content, so
   // it would never get shorter again and leave empty room to scroll under the last row.
   headLine.style.height = '0';
   headLine.style.height = `${tracks.scrollHeight}px`;
-  timeLabel.textContent = label(playhead);
-  splitButton.disabled = playhead < 0.05 || playhead > slide.duration - 0.05;
+  const state = getRenderedCanvas()?.state;
+  // Full view: the time of the video; scene view: the time in the scene.
+  timeLabel.textContent = full() && state ? label(round(dragHead ?? sceneSpan(state).start + playhead)) : label(playhead);
+  // For the music: a new clip goes in here, and "Split at the playhead" cuts here (video.ts).
+  if (state) document.body.dataset.playhead = String(round(dragHead ?? sceneSpan(state).start + playhead));
+  timeLabel.title = full() ? 'Where the playhead is in the video' : 'Where the playhead is in this scene';
+  splitButton.disabled = dragHead !== null || playhead < 0.05 || playhead > slide.duration - 0.05;
 }
 
 function activeSlide(): Slide | undefined {
@@ -360,20 +591,17 @@ function activeSlide(): Slide | undefined {
 function split(at = playhead, id: string | null = getSelectedId()): void {
   const state = getRenderedCanvas()?.state;
   if (!state) return;
+  // A sound clip whose settings are open is split instead (at the playhead's second of the video).
+  const sound = id === getSelectedId() ? selectedSoundClip() : null;
+  if (sound && !getSelectedId()) return void splitSoundClip(sound.track, sound.id, playheadInVideo());
   void postAction({ action: 'split', slide: state.activeSlide, at, ...(id ? { id } : {}) });
 }
 
 function ruler(duration: number, sceneStart: number): HTMLElement {
+  if (full()) return fullRuler();
   const lane = div('tl-lane tl-ruler');
   lane.title = 'Drag to move the playhead';
-  // What fits on screen decides how far apart the marks are.
-  const seen = duration / zoom;
-  const step = seen <= 1.5 ? 0.1 : seen <= 3 ? 0.25 : seen <= 6 ? 0.5 : seen <= 12 ? 1 : seen <= 30 ? 2 : seen <= 90 ? 5 : 30;
-  for (let t = 0; t <= duration + 1e-6; t += step) {
-    const tick = div('tl-tick', label(t));
-    tick.style.left = percent(t, duration);
-    lane.append(tick);
-  }
+  ticks(lane, duration);
   const moveTo = (event: PointerEvent) => {
     const box = lane.getBoundingClientRect();
     playhead = Math.round(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * duration * 20) / 20;
@@ -390,6 +618,83 @@ function ruler(duration: number, sceneStart: number): HTMLElement {
   lane.addEventListener('pointermove', (event) => {
     if (lane.hasPointerCapture(event.pointerId)) moveTo(event);
   });
+  const row = div('tl-row');
+  row.append(div('tl-name'), lane);
+  return row;
+}
+
+/** Width of a lane in px at the current zoom (the names take the rest of the row). */
+function laneWidth(): number {
+  // The names column is narrower in a narrow timeline (app.css, @container timeline).
+  const names = tracks.clientWidth <= 460 ? 128 : 198;
+  return Math.max(120, tracks.clientWidth - names) * zoom;
+}
+
+/** Ticks for a lane `length` seconds long, as close together as their labels allow. */
+function ticks(lane: HTMLElement, length: number): void {
+  const pixels = laneWidth() / Math.max(length, 0.1);
+  const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => s * pixels >= 44) ?? 300;
+  for (let t = 0; t <= length + 1e-6; t += step) {
+    const tick = div('tl-tick', length >= 60 ? clock(t) : label(Math.round(t * 100) / 100));
+    tick.style.left = percent(t, length);
+    lane.append(tick);
+  }
+}
+
+/** The ruler of the full view: the whole video, with a mark where each scene starts. Dragging past the open scene opens the scene there on release. */
+function fullRuler(): HTMLElement {
+  const state = getRenderedCanvas()!.state;
+  const { start, total } = sceneSpan(state);
+  const slide = state.slides[state.activeSlide - 1]!;
+  const lane = div('tl-lane tl-ruler tl-ruler-full');
+  lane.title = 'Drag to move the playhead through the whole video';
+  ticks(lane, total);
+  const active = div('tl-ruler-scene');
+  active.style.left = percent(start, total);
+  active.style.width = percent(slide.duration, total);
+  lane.append(active);
+  let at = 0;
+  let numbered = -Infinity;
+  const pixels = laneWidth() / total;
+  state.slides.forEach((s, i) => {
+    {
+      // Scenes too short for their number only get their line.
+      const room = (at - numbered) * pixels >= 20;
+      if (room) numbered = at;
+      const mark = div('tl-scene-mark', room ? String(i + 1) : '');
+      mark.style.left = percent(at, total);
+      lane.append(mark);
+    }
+    at += s.duration;
+  });
+  const secondOf = (event: PointerEvent) => {
+    const box = lane.getBoundingClientRect();
+    return Math.round(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * total * 20) / 20;
+  };
+  const moveTo = (event: PointerEvent) => {
+    dragHead = secondOf(event);
+    placePlayhead();
+    void scrubTo(Math.min(dragHead, total - 0.001));
+  };
+  lane.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    lane.setPointerCapture(event.pointerId);
+    dragging = true; // the rows stay as they are until the pointer is let go
+    moveTo(event);
+  });
+  lane.addEventListener('pointermove', (event) => {
+    if (lane.hasPointerCapture(event.pointerId)) moveTo(event);
+  });
+  const end = () => {
+    if (dragHead === null) return;
+    const t = dragHead;
+    dragHead = null;
+    dragging = false;
+    openSceneAt(t);
+  };
+  lane.addEventListener('pointerup', end);
+  lane.addEventListener('pointercancel', end);
   const row = div('tl-row');
   row.append(div('tl-name'), lane);
   return row;
@@ -504,7 +809,8 @@ function trackRow(el: CanvasElement, duration: number): HTMLElement {
   lane.addEventListener('dblclick', addKey);
   // Right-click: the element's menu. On the lane it can add a keyframe at that moment
   // (the second is read now: selecting the element draws the rows again).
-  row.addEventListener('contextmenu', (event) => {
+  // (On the name and the lane, not the row: the full view moves the lane into a row of its own.)
+  const menu = (event: MouseEvent) => {
     const onLane = lane.contains(event.target as Node);
     const t = onLane ? secondAt(lane, event, duration) : 0;
     openElementMenu(
@@ -517,7 +823,12 @@ function trackRow(el: CanvasElement, duration: number): HTMLElement {
           ]
         : [],
     );
-  });
+  };
+  name.addEventListener('contextmenu', menu);
+  lane.addEventListener('contextmenu', menu);
+  if (el.id === getSelectedId()) lane.classList.add('selected');
+  // Full view: the rows mix scenes, so the bar says what it is.
+  if (full()) bar.append(div('tl-bar-text', layerName(el)));
   row.append(name, lane);
 
   const window0 = timeWindow(el);
@@ -632,18 +943,21 @@ function clipRow(el: CanvasElement, duration: number): HTMLElement {
   bar.style.width = '100%';
   bar.title = 'The part of the clip this scene plays. Right-click to cut it; where it starts is in the scene settings (click the scene).';
   bar.addEventListener('click', () => selectElement(el.id));
-  row.addEventListener('contextmenu', (event) => {
+  const menu = (event: MouseEvent) => {
     const onLane = lane.contains(event.target as Node);
     const t = onLane ? secondAt(lane, event, duration) : 0;
     openElementMenu(event, el.id, onLane ? [{ label: `Cut the clip here (${label(t)})`, run: () => split(t, el.id) }] : []);
-  });
+  };
+  name.addEventListener('contextmenu', menu);
+  lane.addEventListener('contextmenu', menu);
+  if (el.id === getSelectedId()) lane.classList.add('selected');
   lane.append(bar);
   row.append(name, lane);
   return row;
 }
 
 /** The scene's camera: its keyframes as marks. Click one to edit it, double-click to add one. */
-function cameraRow(state: CanvasState, slide: Slide): HTMLElement {
+function cameraRow(state: CanvasState, slide: Slide, number = state.activeSlide): HTMLElement {
   const row = div('tl-row' + (inspected() === 'camera' ? ' selected' : ''));
   const name = div('tl-name');
   const text = document.createElement('button');
@@ -667,7 +981,7 @@ function cameraRow(state: CanvasState, slide: Slide): HTMLElement {
     // A first keyframe after second 0 pushes in a little, so there is something to see and adjust.
     const fresh = keys.length === 0 && t > 0 ? { t, zoom: 1.5, x: 0.5, y: 0.5 } : { t };
     const next = [...keys, fresh].sort((a, b) => a.t - b.t);
-    void postAction({ action: 'set_scene', slide: state.activeSlide, camera: next }).then(() => focusKeyframe('camera', next.findIndex((key) => key.t === t)));
+    void postAction({ action: 'set_scene', slide: number, camera: next }).then(() => focusKeyframe('camera', next.findIndex((key) => key.t === t)));
   });
   row.append(name, lane);
   return row;
@@ -707,7 +1021,7 @@ function captionRow(state: CanvasState, slide: Slide, sceneStart: number): HTMLE
 async function loadWords(state: CanvasState, slide: Slide): Promise<void> {
   if (!state.captions) return;
   const wanted = slide.elements.filter((el) => el.type === 'video' && el.video).map((el) => el.video);
-  if (state.voice) wanted.push(state.voice.src);
+  wanted.push(...state.voice.map((v) => v.src));
   const missing = [...new Set(wanted)].filter((src) => !words.has(src));
   if (missing.length === 0) return;
   for (const video of missing) words.set(video, []); // asked for: don't ask again while waiting
@@ -745,18 +1059,23 @@ function render(): void {
   scenesRow.querySelector('.tl-scene.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   const rows: HTMLElement[] = [ruler(slide.duration, sceneStart)];
-  rows.push(cameraRow(state, slide));
-  // Top layer first, like the Layers panel.
-  for (const el of [...slide.elements].reverse()) {
-    const row = el.type === 'video' && el.video ? clipRow(el, slide.duration) : trackRow(el, slide.duration);
-    sortable(row, el.id, slide.elements);
-    rows.push(row);
+  if (full()) rows.push(...fullRows(state, total));
+  else {
+    rows.push(cameraRow(state, slide));
+    // Top layer first, like the Layers panel.
+    for (const el of [...slide.elements].reverse()) {
+      const row = el.type === 'video' && el.video ? clipRow(el, slide.duration) : trackRow(el, slide.duration);
+      sortable(row, el.id, slide.elements);
+      rows.push(row);
+    }
+    // Sound comes last: under the pictures, as in other editors.
+    // The subtitles sit right above the voice-over they are made from.
+    const captions = captionRow(state, slide, sceneStart);
+    if (captions) rows.push(captions);
   }
-  // Sound comes last: under the pictures, as in other editors.
-  // The subtitles sit right above the voice-over they are made from.
-  const captions = captionRow(state, slide, sceneStart);
-  if (captions) rows.push(captions);
-  rows.push(...soundRows(state, total, sceneStart, slide.duration));
+  // The full view shows the sound over the whole video.
+  rows.push(...(full() ? soundRows(state, total, 0, total) : soundRows(state, total, sceneStart, slide.duration)));
+  for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
   const scroll = tracks.scrollTop;
   const across = tracks.scrollLeft;
   tracks.replaceChildren(...rows);
@@ -768,7 +1087,8 @@ function render(): void {
     playhead = 0;
   }
   placePlayhead();
-  void loadWords(state, slide);
+  if (full()) for (const s of state.slides) void loadWords(state, s);
+  else void loadWords(state, slide);
 }
 
 export function initTimeline(): void {
@@ -824,6 +1144,26 @@ export function initTimeline(): void {
     togglePlay();
   });
   splitButton.addEventListener('click', () => split());
+  for (const button of viewButtons) {
+    button.addEventListener('click', () => {
+      const next = button.dataset.view === 'full' ? 'full' : 'scene';
+      if (next === view) return;
+      view = next;
+      try {
+        localStorage.setItem(VIEW_KEY, view);
+      } catch {
+        /* not remembered */
+      }
+      zoom = 1; // a zoom made for one scene means something else over the whole video
+      try {
+        localStorage.setItem(ZOOM_KEY, '1');
+      } catch {
+        /* not remembered */
+      }
+      render();
+      tracks.scrollLeft = 0;
+    });
+  }
   new ResizeObserver(() => {
     applyZoom();
     placePlayhead();

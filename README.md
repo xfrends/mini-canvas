@@ -110,7 +110,10 @@ sign-in page comes first.
 
 In the editor, the project's name in the top bar leads back to the start page. The Designs
 menu lists only the designs of that project; when there is more than one project, each design has
-a folder button to move it to another one. Uploads are shared by all projects.
+a folder button to move it to another one. The Uploads menu has two tabs: **This design**
+(files of the open design only; new uploads go here) and **Shared** (files every design of the
+project sees, e.g. a logo). A file moves between them with its menu or by dragging it onto the
+other tab; files of a deleted design become shared in its project.
 
 The editor's layout: a **top bar**, a **left menu** with tabs (Chat, Elements, Uploads, Text, Video, Designs; in a video design
 Scene and Sound take the place of Video),
@@ -130,18 +133,22 @@ the **Share link**.
   in progress (the `claude` process is killed). Messages always go to the active design.
 - **Uploads**: everything you uploaded, in folders. **Upload images, video or sound** takes several
   files at once: images (PNG, JPEG, GIF, WebP, max. 10 MB), video and music (see Video below).
-  Uploading only stores the file; click a picture or a clip to add it to the active slide. A sound
+  Uploading only stores the file; click a picture or a clip for a menu of what to do with it (add
+  it to the active slide, use it as the background or fill the frame, add it on a new slide, open
+  it in a new tab, or share it with the project / keep it to this design). A sound
   file has two buttons, **Music** and **Voice**, that put it on the video's music track or its
-  voice-over track (press again to take it off; the play button lets you listen first). The
-  Sound tab offers the same files under **From uploads**.
-  - **Files belong to a project.** Two tabs at the top: the project you are working in (named
-    after it) and **Shared**. A project and the agent working in it see that project's files plus
-    the shared ones, so one client's photos do not show up in another client's project, while a
-    logo in Shared is there everywhere. New uploads go to the tab that is open. Move a file to
-    the other tab with the small button in its corner ("→ Shared" / "→ This project only") or by
-    dragging it onto the tab. Each tab has its own folders. Deleting a project does not delete
-    its files: they become shared. Files from before this existed were sorted once: placed on the
-    canvases of exactly one project → that project, otherwise Shared.
+  voice-over track, in place of the one there (the play button lets you listen first). These lists
+  hold the files you can use, not what is on the video: the voice-over and music in use are
+  opened from their rows in the timeline (volume, start, Remove). The
+  Sound tab lists the same files.
+  - **Files belong to a design.** Two tabs at the top: **This design** and **Shared** (every
+    design of the same project). A design and the agent working on it see its own files plus the
+    project's shared ones; other projects never see them. New uploads go to the tab that is open.
+    Move a file to the other tab with its menu or by dragging it onto the tab. Each tab has its
+    own folders. Deleting a design turns its files into shared files of its project. Files from
+    before this existed were sorted once: a project's files became shared in that project; files
+    that were shared by all projects went to the one project whose canvases use them, and the
+    rest stay visible in Shared everywhere.
   - Three top folders are fixed: **References** (material for the agent to work from; files
     attached in the chat land here), **Assets** (pictures and clips to place in designs) and
     **Raw video** (clips to be edited; video only, shown for the YouTube and Reels sizes).
@@ -369,9 +376,9 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
   starts with (`data/agents.json`; existing designs keep theirs). Below that it holds the settings of the two sound
   generators. Settings and Integrate open in place on the start page, beside the menu
   (the address gets `#settings` / `#integrations`); `/settings` and `/integrations` still work as pages. *Voice-over generator*: the dialect, the voice on this computer and the paid API
-  service (key, voice, model). These are the general settings; a project follows them until it
-  saves its own in the editor (Sound, then Voice settings for this project), and the page lists
-  the projects that have their own, with a button to put them back on the general ones.
+  service (key, voice, model). Every project uses these settings; a project can only pick a
+  different voice in the editor (Sound, then Voice for this project), and the page lists the
+  projects that did, with a button to put them back on the general voice.
   *Music generator*: the mood to start from, the volume of newly made music, and an optional paid
   service (ElevenLabs Music, up to 10 minutes, or Stability AI Stable Audio, up to 3:10): its API
   key, model and extra style words. **Make the voice-over** and **Make the music**
@@ -380,7 +387,7 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
   chooses in its dialog). With the paid music service a description of the mood and length is sent to the service, the
   result is cut to the video's length with a fade-out, and it does not follow the scene changes. Stored in
   `data/tts.json` (key `*`) and `data/music.json`.
-- **Make music for this video** (Sound tab, under Music) composes background music on this
+- **Make the music** (Sound tab, **Generate music**) composes background music on this
   computer: choose a mood (Calm, Upbeat, Corporate, Cinematic) and press the button. It is built
   from simple synthesized instruments (free, offline, nothing is downloaded), is exactly as long as
   the video, picks a tempo at which the changes of scene fall on bar lines, marks every change of
@@ -389,19 +396,35 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
 - **Music** and **Voice-over** are two separate sound tracks over the whole video. Upload a sound
   file in the **Uploads** menu (MP3, WAV, M4A, OGG and most other sound files, up to 100 MB) and
   press **Music** or **Voice** on it. In the timeline each is a row of its own (**Voice-over**, **Music**) below the elements, showing the part heard in the open scene; click the row for its volume and other settings in Properties.
-  - The music starts with the video, is mixed with the sound of the clips, and fades out over the
-    last second.
-  - The voice-over starts at the second you set (**Starts at second**, or drag its bar in the
-    timeline) and plays once. With **Turn the music down while it plays** the music drops to 30%
-    under the voice and comes back after it.
+  - The music is made of clips, each a row of its own in the timeline (**Music 1**, **Music 2**…),
+    like the layers of a scene. Drag a bar to move it, drag its ends to trim it, right-click it to
+    **Split here** or **Delete**, or press S to split the clip whose settings are open at the playhead.
+    Pressing **Music** on a sound file in the Sound tab adds it as another clip at the playhead (the
+    first one starts with the video). In Properties each clip has its **File** (swap it for another
+    sound file in the same place), volume, **Starts at second**, **Fade in** and **Fade out** (at its
+    own start and end; out is 1 second by default), whether it **plays its file again** when the file
+    ends before the clip does, **Split at the playhead** and **Delete**. Clips that overlap are mixed.
+    Generated music for the whole video takes the place of all the clips.
+  - The voice-over is made of clips in the same way (**Voice-over 1**, **Voice-over 2**…): move, trim,
+    split, swap and delete them like the music. Pressing **Voice** on a sound file adds it at the
+    playhead; a voice-over made from the script takes the place of all the clips. With **Turn the
+    music down while it plays** the music drops to the level of **Music under the voice** (30% by
+    default) under that clip and comes back after it. The subtitles follow the clips: a part that is
+    cut off or deleted is not subtitled, a part that is moved takes its words along.
+  - Subtitles (click the Subtitles row): size, words at once, height and sideways position,
+    typeface, text color, bold, capitals, the plate behind the words (on/off, color, opacity) and
+    how the word being said is marked.
+  - The preview and the downloaded MP4 follow all of these the same way.
   - In the timeline both tracks are drawn at the bottom, under the element rows, against the whole video.
-- **Voice-over and music, two tabs each** (Sound tab): **Generate** makes it (from a script, or
-  music composed for the video), **From uploads** lists every sound file of the Uploads (listen,
-  then **Use**) and has an upload button that stores the file in Assets and uses it right away.
-  From uploads opens first when the Uploads already hold a sound file (uploaded or made
-  earlier); otherwise Generate.
-- **Voice-over from a script** (Generate): write the script and press **Make the voice-over**.
-  The result is stored in Uploads (Assets) and put on the voice-over track.
+- **Voice-over and music** (Sound tab): each section lists every sound file of the Uploads
+  (listen, then **Use**), with an upload button that stores the file in Assets and uses it right
+  away, and a **Generate** button that opens a dialog in the middle of the screen to make one
+  (from a script, or music composed for the video). You listen to the result in the dialog first:
+  nothing on the video changes until **Use on the video**, which replaces the clips of that track. The
+  dialog may be closed while it works; the button then shows when the result is ready.
+- **Voice-over from a script** (Generate a voice-over): write the script and press **Make the voice-over**.
+  The dialog compares how long the script takes to say with the length of the video. The result is
+  stored in Uploads (Assets); **Use on the video** puts it on the voice-over track.
   - **Write the script from this video** asks the design's agent (Claude Code, Codex or
     Antigravity) to write it: it gets what every scene shows (texts, tables, charts, what is said
     in clips) and how long each lasts, and answers with one line per scene that fits the length
@@ -422,10 +445,10 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
     the script is written in it. For the sound it depends on the engine: the OpenAI `gpt-4o`
     voices also speak with that accent; with ElevenLabs, Google (`id-ID`, `jv-ID`, `su-ID`, ...)
     and the local voice the accent is that of the voice you pick.
-  - **Voice settings for this project** holds the local voice, the service, its key, voice and
-    model. They belong to the project, so every design in it shares them and another project can
-    use another account. They are stored in `data/tts.json`; the key is never sent back to the
-    browser.
+  - **Voice for this project** picks only which voice speaks (the local voice, or the voice id
+    of the service set in Settings); empty = the general voice. Everything else (the way it is
+    made, the service, its key, model and the dialect) is general, on the Settings page. All of
+    it is stored in `data/tts.json`; the key is never sent back to the browser.
 - **Preview** plays the scenes in the browser, with clips, sound and transitions, starting from
   the slide being edited (Space = play/pause, drag the bar to seek).
 - **Download MP4** (also in **Share**) renders the file on the server with ffmpeg: H.264 + AAC,

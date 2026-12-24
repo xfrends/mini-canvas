@@ -91,7 +91,7 @@ export async function libraryNote(message = ''): Promise<{ note: string; hasFile
     return own ? `${root?.name} / ${own.name}` : (root?.name ?? '');
   };
   const describe = async (item: LibraryItem): Promise<string> => {
-    const where = `[${pathOf(item.folder)}${item.shared ? ', shared by all projects' : ''}]`;
+    const where = `[${pathOf(item.folder)}${item.shared ? ', shared by the designs of this project' : ''}]`;
     if (item.kind === 'audio') return `${where} music "${item.audio?.name || 'Music'}" (the user sets the video's music, you cannot)`;
     // A clip is looked at through its poster frame, which is an uploaded image.
     const file = await uploadFileOf(item.src);
@@ -125,7 +125,7 @@ export async function libraryNote(message = ''): Promise<{ note: string; hasFile
   return {
     hasFiles: true,
     note:
-      `\n\n[The user's upload library (Uploads menu) for the project "${library.project.name}", with the files shared by all their projects. Whenever you make or change a design, use what is in it; ` +
+      `\n\n[The user's upload library (Uploads menu) for this design${library.design.title ? ` "${library.design.title}"` : ''}, with the files shared by all designs of the project "${library.project.name}". Whenever you make or change a design, use what is in it; ` +
       'a folder inside a top folder says what its files are for. If the request has nothing to do with these files ' +
       '(a small edit, a question), leave them alone.]\n' +
       sections.join('\n'),

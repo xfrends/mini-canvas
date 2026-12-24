@@ -1,19 +1,19 @@
 /**
  * The upload library: uploaded images and video clips in folders (lib/library.ts).
  *
- * GET  /api/library -> { roots, project, folders, items }: what the project being worked on sees,
- *                      its own files and folders and the shared ones (`shared: true`)
+ * GET  /api/library -> { roots, project, design, folders, items }: what the design being worked on
+ *                      sees, its own files and folders and those shared in its project (`shared: true`)
  * POST /api/library -> one change, then the library again:
  *   { action: "create_folder", parent, name, shared? }   parent = reference | asset | raw;
- *                                               shared: true = a folder every project sees
+ *                                               shared: true = a folder every design of the project sees
  *   { action: "rename_folder", id, name }
  *   { action: "delete_folder", id }             its files move up to the top folder
  *   { action: "move_item", src, folder, shared? } src = image path, or a clip's video path; for a
  *                                               top folder, shared says whose the file becomes
- *                                               (true = all projects, false = this project)
+ *                                               (true = shared in the project, false = this design)
  *
  * Files are uploaded with POST /api/upload (images) and POST /api/videos (clips); both take
- * `?folder=<id>` to put the new file in a folder and `?shared=1` to share it with all projects.
+ * `?folder=<id>` to put the new file in a folder and `?shared=1` to share it with the project's designs.
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';

@@ -343,15 +343,15 @@ export async function createMotionRenderer(
  * Measures text for the subtitles (scripts/captions.ts): the width in px of `text` in the sans
  * typeface at `size` px. Widths are measured once per text at one size and scaled.
  */
-export async function createTextMeasure(): Promise<(text: string, size: number, bold: boolean) => number> {
+export async function createTextMeasure(): Promise<(text: string, size: number, bold: boolean, family?: 'sans' | 'serif' | 'mono') => number> {
   const font = (await fonts()).measure;
   const known = new Map<string, number>();
   const REFERENCE = 100;
-  return (text, size, bold) => {
-    const key = `${bold ? 'b' : 'r'}${text}`;
+  return (text, size, bold, family = 'sans') => {
+    const key = `${family}${bold ? 'b' : 'r'}${text}`;
     let width = known.get(key);
     if (width === undefined) {
-      const el = { type: 'text', x: 0, y: 0, width: 100000, height: REFERENCE / 0.8, text, bold, fontFamily: 'sans', fill: '#000', align: 'left', animIn: 'none' };
+      const el = { type: 'text', x: 0, y: 0, width: 100000, height: REFERENCE / 0.8, text, bold, fontFamily: family, fill: '#000', align: 'left', animIn: 'none' };
       const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
       root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0]) as unknown as Element);
       const node = root.querySelector('text');

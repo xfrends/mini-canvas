@@ -731,6 +731,21 @@ CANVAS_API_KEY=a-long-random-string`;
     scroll-padding-top: 16px;
   }
 
+  .brand,
+  .back {
+    white-space: nowrap;
+  }
+
+  @media (max-width: 480px) {
+    .top {
+      padding: 0 14px;
+    }
+
+    .crumb {
+      display: none;
+    }
+  }
+
   .brand {
     display: flex;
     align-items: center;

@@ -4,9 +4,9 @@
  * the agent a new design starts with) and of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
  * music made on this computer (lib/music.ts). Opened from "Settings" in the menu of the start page.
  *
- * The voice settings here are the general ones: every project follows them until it saves voice
- * settings of its own (in the editor: Sound > Voice settings for this project). Projects that
- * have their own are listed, and can be put back on the general settings.
+ * The voice settings here are used by every project. A project can only choose its own voice
+ * (in the editor: Sound > Voice for this project); projects that did are listed, and can be put
+ * back on the voice chosen here.
  *
  * Saving goes through POST /api/tts { action: "settings", scope: "general" } and
  * POST /api/music { action: "settings" }. The API key is never sent to this page.
@@ -202,7 +202,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
 
         <section id="voice">
           <h2>Voice-over generator</h2>
-          <p class="muted">Turns a written script into a voice-over. These are the general settings: every project uses them until it saves voice settings of its own.</p>
+          <p class="muted">Turns a written script into a voice-over. Every project uses these settings; a project can only pick a different voice (Sound, then Voice for this project).</p>
 
           <form id="voice-form" class="card" data-defaults={JSON.stringify(PROVIDERS)} data-stored={api.provider}>
             <label class="field">
@@ -276,13 +276,13 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
           {
             ownProjects.length > 0 && (
               <>
-                <h3>Projects with their own voice settings</h3>
-                <p class="muted">These do not follow the settings above. Change theirs in the editor (Sound, then Voice settings for this project), or put them back on the general settings.</p>
+                <h3>Projects with their own voice</h3>
+                <p class="muted">These use the settings above with a different voice. Change it in the editor (Sound, then Voice for this project), or put them back on the voice chosen here.</p>
                 <ul class="own">
                   {ownProjects.map((p) => (
                     <li>
                       <span>{p.name}</span>
-                      <button type="button" class="link" data-forget={p.id}>Use the general settings</button>
+                      <button type="button" class="link" data-forget={p.id}>Use the general voice</button>
                     </li>
                   ))}
                 </ul>
@@ -312,7 +312,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
               <legend>Make the music</legend>
               <label><input type="radio" name="engine" value="local" checked={music.engine === 'local'} /> <span><strong>On this computer</strong> (free, in time with the scenes)</span></label>
               <label><input type="radio" name="engine" value="api" checked={music.engine === 'api'} /> <span><strong>With the API service</strong> (paid, real-sounding)</span></label>
-              <small>The Sound tab has one button, "Make music for this video": it uses the one chosen here. So does the chat agent.</small>
+              <small>The Sound tab has one button, "Make the music": it uses the one chosen here. So does the chat agent.</small>
             </fieldset>
 
             <fieldset data-engine="local" hidden={music.engine !== 'local'}>
@@ -475,7 +475,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
       });
       for (const button of document.querySelectorAll<HTMLButtonElement>('[data-forget]')) {
         button.addEventListener('click', async () => {
-          if (!window.confirm("Drop this project's own voice settings (its API key included) and use the general ones?")) return;
+          if (!window.confirm("Drop this project's own voice and use the one chosen here?")) return;
           if ((await post('/api/tts', { action: 'forget', projectId: button.dataset.forget })).ok) location.reload();
         });
       }
@@ -588,6 +588,21 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
 
   body.embed {
     scroll-padding-top: 16px;
+  }
+
+  .brand,
+  .back {
+    white-space: nowrap;
+  }
+
+  @media (max-width: 480px) {
+    .top {
+      padding: 0 14px;
+    }
+
+    .crumb {
+      display: none;
+    }
   }
 
   .brand {
@@ -767,6 +782,8 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
 
   input[type='range'] {
     width: 100%;
+    height: 24px;
+    margin: 0;
     accent-color: var(--accent);
   }
 
@@ -894,6 +911,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
   }
 
   .guide summary {
+    padding: 4px 0;
     color: var(--accent);
     font-weight: 600;
     cursor: pointer;

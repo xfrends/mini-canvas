@@ -170,7 +170,14 @@ export type CameraKey = z.infer<typeof cameraKeySchema>;
 
 /** Background music may only point to files uploaded via /api/audio. */
 export const AUDIO_SRC_RE = /^\/api\/audio\/[a-z0-9]+\.m4a$/;
+/**
+ * Background music: one or more clips, each a layer of its own like an element. A clip plays
+ * from second `start` of the video, reading its file from second `offset`, for `length` seconds
+ * (0 = until the end of the video, or of the file if it does not loop). Clips may overlap: they
+ * are mixed. Splitting a clip makes two that play on from each other.
+ */
 export const musicSchema = z.object({
+  id: z.string().regex(/^m[a-z0-9]{4,16}$/).default(() => newMusicId()),
   src: z.string().regex(AUDIO_SRC_RE),
   /** 0..1 */
   volume: z.number().min(0).max(1).default(0.8),
@@ -178,15 +185,36 @@ export const musicSchema = z.object({
   name: z.string().max(120).default(''),
   /** Length of the file in seconds, for the timeline (0 = not known). */
   duration: z.number().min(0).max(36000).default(0),
+  /** Second of the video it starts at. */
+  start: z.number().min(0).max(36000).default(0),
+  /** Second of the file it starts from. */
+  offset: z.number().min(0).max(36000).default(0),
+  /** Seconds it plays (0 = to the end of the video, or of the file when it does not loop). */
+  length: z.number().min(0).max(36000).default(0),
+  /** Seconds over which it comes up at its start (0 = at once). */
+  fadeIn: z.number().min(0).max(10).default(0),
+  /** Seconds over which it goes down at its end (0 = it stops at once). */
+  fadeOut: z.number().min(0).max(10).default(1),
+  /** Play the file again from its start when it ends before the clip does. */
+  loop: z.boolean().default(false),
 });
 export type Music = z.infer<typeof musicSchema>;
+/** A track from before clips (one object without an id, or null) as a list; its id is fixed, so it is the same on every read. */
+const clipList = (value: unknown) => (value == null ? [] : Array.isArray(value) ? value : [{ id: 'mfirst', ...(value as object) }]);
+export const newMusicId = () => `m${Date.now().toString(36).slice(-6)}${Math.random().toString(36).slice(2, 6)}`;
+/** The music of a video: its clips. A design from before clips (one object, or null) is read as a list. */
+export const musicListSchema = z.preprocess(
+  clipList,
+  z.array(musicSchema).max(50),
+);
 
 /**
- * Voice-over: a second sound track over the whole video, apart from the music. It starts
- * `start` seconds into the video and plays once; while it plays the music is turned down
- * (`duck`), so the voice stays clear.
+ * The voice-over: one or more clips, each a layer of its own like the music clips (same timing:
+ * from second `start` of the video, reading its file from `offset`, for `length` seconds; 0 = to
+ * the end of its file). Each clip turns the music down while it plays when it `duck`s.
  */
 export const voiceSchema = z.object({
+  id: z.string().regex(/^m[a-z0-9]{4,16}$/).default(() => newMusicId()),
   src: z.string().regex(AUDIO_SRC_RE),
   /** 0..1 */
   volume: z.number().min(0).max(1).default(1),
@@ -195,10 +223,24 @@ export const voiceSchema = z.object({
   duration: z.number().min(0).max(36000).default(0),
   /** Second of the video at which the voice starts. */
   start: z.number().min(0).max(36000).default(0),
+  /** Second of the file it starts from. */
+  offset: z.number().min(0).max(36000).default(0),
+  /** Seconds it plays (0 = to the end of its file, or of the video). */
+  length: z.number().min(0).max(36000).default(0),
   /** Turn the music down while the voice plays. */
   duck: z.boolean().default(true),
+  /** How loud the music stays under the voice, as a share of its own volume (with `duck`). */
+  duckLevel: z.number().min(0).max(1).default(0.3),
+  /** Seconds over which the voice comes up when it starts, and goes down at its end (0 = at once). */
+  fadeIn: z.number().min(0).max(10).default(0),
+  fadeOut: z.number().min(0).max(10).default(0),
 });
 export type Voice = z.infer<typeof voiceSchema>;
+/** The voice-over of a video: its clips. A design from before clips (one object, or null) is read as a list. */
+export const voiceListSchema = z.preprocess(
+  clipList,
+  z.array(voiceSchema).max(50),
+);
 /**
  * Subtitles of the video: the words spoken in each clip and in the voice-over (their transcripts,
  * lib/transcribe.ts) shown a few at a time while they are said. One look for the whole video;
@@ -214,8 +256,17 @@ export const captionsSchema = z.object({
   color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default('#ffffff'),
   /** Most words shown at once. */
   maxWords: z.number().int().min(1).max(8).default(4),
+  /** Typeface of the words. */
+  font: z.enum(['sans', 'serif', 'mono']).default('sans'),
+  /** Bold words; left out = bold when the spoken word is marked, regular otherwise. */
+  bold: z.boolean().optional(),
+  /** Words in capitals. */
+  uppercase: z.boolean().default(false),
   /** A dark plate behind the words, so they stay readable on any picture. */
   plate: z.boolean().default(true),
+  /** Color and opacity (0..1) of that plate. */
+  plateColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default('#000000'),
+  plateOpacity: z.number().min(0).max(1).default(0.55),
   /** Marks the word being said: `color` recolors it, `box` puts a box in that color behind it. */
   highlight: z.enum(['none', 'color', 'box']).default('none'),
   highlightColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default('#ffd60a'),
@@ -396,10 +447,10 @@ export const canvasSchema = z.object({
   slides: z.array(slideSchema).min(1).max(MAX_SLIDES),
   /** This design's design system; null for older designs that don't have one yet. */
   designSystem: designSystemSchema.nullable().default(null),
-  /** Video export: background music under the whole video, or null. */
-  music: musicSchema.nullable().default(null),
+  /** Video export: background music, as clips (see musicSchema); [] = none. */
+  music: musicListSchema.default([]),
   /** Video export: a voice-over track, apart from the music, or null. */
-  voice: voiceSchema.nullable().default(null),
+  voice: voiceListSchema.default([]),
   /** Video export: subtitles from the clips' transcripts, or null. */
   captions: captionsSchema.nullable().default(null),
 });
@@ -451,7 +502,7 @@ function newSlide(size: { width: number; height: number }, designSystem: DesignS
 
 export function emptyCanvas(preset: PresetId = DEFAULT_PRESET, designSystem: DesignSystem | null = null): CanvasState {
   const { width, height } = PRESETS[preset];
-  return { preset, width, height, activeSlide: 1, slides: [newSlide({ width, height }, designSystem)], designSystem, music: null, voice: null, captions: null };
+  return { preset, width, height, activeSlide: 1, slides: [newSlide({ width, height }, designSystem)], designSystem, music: [], voice: [], captions: null };
 }
 
 /**
@@ -476,8 +527,8 @@ export async function readCanvas(): Promise<CanvasState> {
       activeSlide: 1,
       slides: [{ id: randomId('sl_'), elements, duration: DEFAULT_SCENE_SECONDS, transition: 'none', camera: [] }],
       designSystem: null,
-      music: null,
-      voice: null,
+      music: [],
+      voice: [],
       captions: null,
     };
   }
@@ -1052,28 +1103,32 @@ export function setScene(
 }
 
 /** Set, change (volume, start, ducking) or remove (null) the voice-over of the video. */
-export function setVoice(voice: Voice | null): Promise<void> {
+/** Replace the voice-over: a list of clips, one clip (the only voice now), or null = none. */
+export function setVoice(voice: z.input<typeof voiceSchema> | z.input<typeof voiceSchema>[] | null): Promise<void> {
   return serial(async () => {
     const canvas = await readCanvas();
-    canvas.voice = voice;
+    // Parsed, so fields left out get their defaults.
+    canvas.voice = voiceListSchema.parse(voice);
     await writeCanvas(canvas);
   });
 }
 
 /** Set, change (volume) or remove (null) the background music of the video. */
-export function setMusic(music: Music | null): Promise<void> {
+/** Replace the music: a list of clips, one clip (the only music now), or null = none. */
+export function setMusic(music: z.input<typeof musicSchema> | z.input<typeof musicSchema>[] | null): Promise<void> {
   return serial(async () => {
     const canvas = await readCanvas();
-    canvas.music = music;
+    // Parsed, so fields left out get their defaults (and a new clip an id).
+    canvas.music = musicListSchema.parse(music);
     await writeCanvas(canvas);
   });
 }
 
 /** Turn the video's subtitles on / change their look, or turn them off (null). */
-export function setCaptions(captions: Captions | null): Promise<void> {
+export function setCaptions(captions: z.input<typeof captionsSchema> | null): Promise<void> {
   return serial(async () => {
     const canvas = await readCanvas();
-    canvas.captions = captions;
+    canvas.captions = captions ? captionsSchema.parse(captions) : null;
     await writeCanvas(canvas);
   });
 }

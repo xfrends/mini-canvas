@@ -34,6 +34,11 @@ const svg = document.querySelector<SVGSVGElement>('#canvas')!;
 /** Show `groups` (separated by lines) at the pointer. */
 function open(event: MouseEvent, groups: MenuItem[][]): void {
   event.preventDefault();
+  openMenuAt(event.clientX, event.clientY, groups);
+}
+
+/** Show `groups` (separated by lines) with the menu's top-left corner at (x, y) of the window. */
+export function openMenuAt(x: number, y: number, groups: MenuItem[][]): void {
   if (menu.matches(':popover-open')) menu.hidePopover();
   const nodes: HTMLElement[] = [];
   for (const group of groups.filter((g) => g.length > 0)) {
@@ -67,8 +72,8 @@ function open(event: MouseEvent, groups: MenuItem[][]): void {
   menu.showPopover();
   // Keep the whole menu on screen.
   const { width, height } = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(4, Math.min(event.clientX, window.innerWidth - width - 4))}px`;
-  menu.style.top = `${Math.max(4, Math.min(event.clientY, window.innerHeight - height - 4))}px`;
+  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - width - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - height - 4))}px`;
 }
 
 const paste = (): MenuItem => ({ label: 'Paste', keys: 'Ctrl+V', disabled: !hasClipboard(), run: () => void pasteClipboard() });

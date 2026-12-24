@@ -211,7 +211,9 @@ function placeQuickActions(box: Box): void {
   let y = top.y - area.top - barHeight - 12;
   if (y < 4) y = bottom.y - area.top + 12;
   y = clamp(y, 4, area.height - barHeight - 4);
-  props.style.left = `${clamp(top.x - area.left, 44, area.width - 44)}px`;
+  // The bar is centered on this point: keep all of it inside the stage.
+  const half = props.offsetWidth / 2 + 4;
+  props.style.left = `${clamp(top.x - area.left, half, Math.max(half, area.width - half))}px`;
   props.style.top = `${y}px`;
 }
 
@@ -705,6 +707,21 @@ export async function addImageElement(src: string, naturalWidth: number, natural
     src,
     ...roundBox({ x: (state.width - width) / 2, y: (state.height - height) / 2, width, height }),
   });
+}
+
+/**
+ * An uploaded image as the slide's background: it covers the whole canvas (cropped to its ratio)
+ * and goes right above the slide's background color (a canvas-sized rectangle at the bottom), or
+ * to the bottom if there is none.
+ */
+export async function addImageBackground(src: string): Promise<void> {
+  const state = getState();
+  if (!state) return;
+  const created = await insertElement({ type: 'image', src, x: 0, y: 0, width: state.width, height: state.height });
+  if (!created) return;
+  const first = activeElements(getState() ?? state)[0];
+  const backdrop = first && first.id !== created.id && first.type === 'rect' && first.x <= 0 && first.y <= 0 && first.width >= state.width && first.height >= state.height;
+  await postAction({ action: 'move_element', id: created.id, index: backdrop ? 1 : 0 });
 }
 
 /**

@@ -25,8 +25,8 @@ export interface Phrase {
   words: Word[];
 }
 
-/** Width in px of `text` in the sans typeface at a font size of `size` px. */
-export type Measure = (text: string, size: number, bold: boolean) => number;
+/** Width in px of `text` in typeface `family` (default sans) at a font size of `size` px. */
+export type Measure = (text: string, size: number, bold: boolean, family?: CanvasElement['fontFamily']) => number;
 
 /** A pause this long between two words always starts a new phrase. */
 const PAUSE_SECONDS = 0.45;
@@ -108,15 +108,18 @@ export function scenePhrases(
     phrasesOf(heard, style.maxWords).forEach((phrase, i) => out.push({ id: `caption-${clip.id}-${i}`, phrase: shifted(phrase, from) }));
   }
 
-  // The voice-over runs over the whole video: its phrases are the same in every scene, and a
-  // phrase that is still being said when the scene changes is shown in both.
-  const voice = canvas.voice;
-  const said = voice ? wordsOf(voice.src) : undefined;
-  if (voice && said?.length) {
-    const by = sceneStart - voice.start;
-    phrasesOf(said, style.maxWords).forEach((phrase, i) => {
+  // The voice-over runs over the scenes: each of its clips gives the words of its own part of the
+  // file (by their middle), at the clip's second of the video. A phrase that is still being said
+  // when the scene changes is shown in both.
+  for (const voice of canvas.voice) {
+    const said = wordsOf(voice.src);
+    if (!said?.length) continue;
+    const until = voice.length > 0 ? voice.offset + voice.length : Infinity;
+    const heard = said.filter((w) => (w.start + w.end) / 2 >= voice.offset && (w.start + w.end) / 2 < until);
+    const by = sceneStart - voice.start + voice.offset;
+    phrasesOf(heard, style.maxWords).forEach((phrase, i) => {
       if (phrase.end - by <= 0 || phrase.start - by >= slide.duration) return;
-      out.push({ id: `caption-voice-${i}`, phrase: shifted(phrase, by) });
+      out.push({ id: `caption-voice-${voice.id}-${i}`, phrase: shifted(phrase, by) });
     });
   }
   return out;
@@ -146,19 +149,26 @@ export function captionElements(
   const maxWidth = canvas.width * 0.9;
   const highlight = style.highlight ?? 'none';
   const marker = style.highlightColor ?? '#ffd60a';
-  const bold = highlight !== 'none';
+  const bold = style.bold ?? highlight !== 'none';
+  const family = style.font ?? 'sans';
+  const upper = style.uppercase ?? false;
+  const measured = (text: string, size: number) => measure(text, size, bold, family);
+  const looks = { bold, fontFamily: family } as const;
   const inScene = (t: number) => Math.min(slide.duration, Math.max(0, t));
   const window = (start: number, end: number) =>
     ({ animIn: 'appear', animStart: round(inScene(start)), animDuration: 0.5, animOut: 'none', animEnd: round(inScene(end)) }) as const;
 
   for (const { id, phrase } of scenePhrases(canvas, slide, sceneStart, wordsOf)) {
-    const words = phrase.words.map((w, i) => ({ ...w, text: i === phrase.words.length - 1 ? tidy(w.text) : w.text })).filter((w) => w.text);
+    const words = phrase.words
+      .map((w, i) => ({ ...w, text: i === phrase.words.length - 1 ? tidy(w.text) : w.text }))
+      .map((w) => (upper ? { ...w, text: w.text.toLocaleUpperCase() } : w))
+      .filter((w) => w.text);
     if (words.length === 0 || inScene(phrase.end) - inScene(phrase.start) < 0.05) continue;
     const shown = window(phrase.start, phrase.end);
 
     // The words side by side, centered; a phrase too wide for the picture is set smaller.
     const gapShare = 0.3;
-    const natural = (size: number) => words.reduce((sum, w) => sum + measure(w.text, size, bold), 0) + (words.length - 1) * size * gapShare;
+    const natural = (size: number) => words.reduce((sum, w) => sum + measured(w.text, size), 0) + (words.length - 1) * size * gapShare;
     const fit = Math.min(1, maxWidth / Math.max(1, natural(style.size * 0.8)));
     const height = style.size * fit;
     const font = height * 0.8;
@@ -172,12 +182,12 @@ export function captionElements(
     if (style.plate) {
       const pad = height * 0.35;
       elements.push(
-        element({ id: `${id}-plate`, type: 'rect', x: left - pad, y: y - height * 0.12, width: total + pad * 2, height: height * 1.24, fill: '#000000', opacity: 0.55, radius: height * 0.22, ...shown }),
+        element({ id: `${id}-plate`, type: 'rect', x: left - pad, y: y - height * 0.12, width: total + pad * 2, height: height * 1.24, fill: style.plateColor ?? '#000000', opacity: style.plateOpacity ?? 0.55, radius: height * 0.22, ...shown }),
       );
     }
     if (highlight === 'none') {
       const text = words.map((w) => w.text).join(' ');
-      elements.push(element({ id, type: 'text', x: center - maxWidth / 2, y, width: maxWidth, height, text, fill: style.color, align: 'center', bold, ...shown }));
+      elements.push(element({ id, type: 'text', x: center - maxWidth / 2, y, width: maxWidth, height, text, fill: style.color, align: 'center', ...looks, ...shown }));
       continue;
     }
 
@@ -186,13 +196,13 @@ export function captionElements(
     const slack = font * 0.06;
     let x = left;
     const boxes = words.map((w) => {
-      const width = measure(w.text, font, bold);
+      const width = measured(w.text, font);
       const box = { x: x - slack, width: width + slack * 2 };
       x += width + font * gapShare;
       return box;
     });
     words.forEach((w, i) => {
-      elements.push(element({ id: `${id}-w${i}`, type: 'text', ...boxes[i]!, y, height, text: w.text, fill: style.color, align: 'center', bold, ...shown }));
+      elements.push(element({ id: `${id}-w${i}`, type: 'text', ...boxes[i]!, y, height, text: w.text, fill: style.color, align: 'center', ...looks, ...shown }));
     });
     words.forEach((w, i) => {
       // A word stays marked until the next one starts, so one word is marked at any moment.
@@ -207,7 +217,7 @@ export function captionElements(
         );
       }
       elements.push(
-        element({ id: `${id}-s${i}`, type: 'text', ...boxes[i]!, y, height, text: w.text, fill: highlight === 'box' ? inkOn(marker) : marker, align: 'center', bold, ...said }),
+        element({ id: `${id}-s${i}`, type: 'text', ...boxes[i]!, y, height, text: w.text, fill: highlight === 'box' ? inkOn(marker) : marker, align: 'center', ...looks, ...said }),
       );
     });
   }

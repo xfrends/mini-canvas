@@ -126,7 +126,21 @@ const settingsSchema = z.object({
   dialect: text(120),
 });
 export type TtsSettings = z.infer<typeof settingsSchema>;
-const fileSchema = z.record(z.string(), settingsSchema);
+
+/**
+ * What a project may set for itself: only which voice speaks (the person you hear). Everything
+ * else (how the voice-over is made, the service, its key, model, address and the dialect) comes
+ * from the general settings. `provider` = the service the API voice id was chosen for: an id
+ * means nothing to another service, so it is used only while the general settings use that one.
+ */
+const projectVoiceSchema = z.object({
+  provider: z.enum(['openai', 'elevenlabs', 'google']).optional(),
+  /** API voice (name or id); '' = the general one. */
+  voice: text(120),
+  /** Piper voice of this computer; '' = the general one. */
+  localVoice: text(80),
+});
+export type ProjectVoice = z.infer<typeof projectVoiceSchema>;
 
 const settingsFile = () => dataPath('tts.json');
 let queue: Promise<unknown> = Promise.resolve();
@@ -136,37 +150,79 @@ const serial = <T>(task: () => Promise<T>): Promise<T> => {
   return run;
 };
 
-async function loadAll(): Promise<Record<string, TtsSettings>> {
-  try {
-    return fileSchema.parse(JSON.parse(await readFile(settingsFile(), 'utf8')));
-  } catch {
-    return {};
-  }
-}
-
 /**
- * The key of the general settings (the Settings page): they are used by every project that has
- * not saved voice settings of its own.
+ * The key of the general settings (the Settings page): every project uses them; a project can
+ * only choose its own voice.
  */
 export const GENERAL = '*';
 
+interface Stored {
+  general: TtsSettings;
+  projects: Record<string, ProjectVoice>;
+}
+
+/**
+ * The file: the general settings under GENERAL, a project's voice under its id. Older files kept
+ * whole settings per project: of those only the voice is read (and kept when the file is written).
+ */
+async function loadAll(): Promise<Stored> {
+  let raw: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(await readFile(settingsFile(), 'utf8')) as unknown;
+    if (parsed && typeof parsed === 'object') raw = parsed as Record<string, unknown>;
+  } catch {
+    /* no settings yet */
+  }
+  const general = settingsSchema.safeParse(raw[GENERAL] ?? {});
+  const projects: Record<string, ProjectVoice> = {};
+  for (const [id, value] of Object.entries(raw)) {
+    if (id === GENERAL) continue;
+    const voice = projectVoiceSchema.safeParse(value);
+    if (voice.success && (voice.data.voice || voice.data.localVoice)) projects[id] = voice.data;
+  }
+  return { general: general.success ? general.data : settingsSchema.parse({}), projects };
+}
+
+async function writeAll(stored: Stored): Promise<void> {
+  const out: Record<string, unknown> = { [GENERAL]: stored.general, ...stored.projects };
+  await writeFile(settingsFile(), JSON.stringify(out, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+}
+
+/** The voice a project chose, as far as it applies with the general settings. */
+function voiceOf(general: TtsSettings, own: ProjectVoice | undefined): ProjectVoice {
+  return {
+    provider: general.provider,
+    voice: own?.voice && (!own.provider || own.provider === general.provider) ? own.voice : '',
+    localVoice: own?.localVoice ?? '',
+  };
+}
+
+/** The settings a project works with: the general ones, with the project's own voice if it chose one. */
 export async function readSettings(projectId: string): Promise<TtsSettings> {
-  const all = await loadAll();
-  return all[projectId] ?? all[GENERAL] ?? settingsSchema.parse({});
+  const { general, projects } = await loadAll();
+  if (projectId === GENERAL) return general;
+  const own = voiceOf(general, projects[projectId]);
+  return { ...general, voice: own.voice || general.voice, localVoice: own.localVoice || general.localVoice };
 }
 
-/** Ids of the projects that have voice settings of their own. */
+/** The voice a project chose for itself ('' = it uses the general one). */
+export async function readProjectVoice(projectId: string): Promise<ProjectVoice> {
+  const { general, projects } = await loadAll();
+  return voiceOf(general, projects[projectId]);
+}
+
+/** Ids of the projects that chose a voice of their own. */
 export async function projectsWithOwnSettings(): Promise<string[]> {
-  return Object.keys(await loadAll()).filter((id) => id !== GENERAL);
+  return Object.keys((await loadAll()).projects);
 }
 
-/** Drop a project's own voice settings, so that it follows the general ones again. */
+/** Drop a project's own voice, so that it uses the general one again. */
 export function forgetSettings(projectId: string): Promise<void> {
   return serial(async () => {
-    const all = await loadAll();
-    if (projectId === GENERAL || !(projectId in all)) return;
-    delete all[projectId];
-    await writeFile(settingsFile(), JSON.stringify(all, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    const stored = await loadAll();
+    if (!(projectId in stored.projects)) return;
+    delete stored.projects[projectId];
+    await writeAll(stored);
   });
 }
 
@@ -182,18 +238,34 @@ export const settingsChangeSchema = z.object({
   dialect: z.string().max(120).optional(),
 });
 
-export function saveSettings(projectId: string, change: z.infer<typeof settingsChangeSchema>): Promise<TtsSettings> {
+/** Change the general settings. */
+export function saveSettings(change: z.infer<typeof settingsChangeSchema>): Promise<TtsSettings> {
   return serial(async () => {
-    const all = await loadAll();
-    // A project's first own settings start from the general ones (the key included).
-    const before = all[projectId] ?? all[GENERAL];
+    const stored = await loadAll();
+    const before = stored.general;
     // A key belongs to one service: never carry it over to another.
-    const otherService = before && change.provider && change.provider !== before.provider && change.apiKey === undefined;
-    const next = settingsSchema.parse({ ...(before ?? {}), ...change, ...(otherService ? { apiKey: '' } : {}) });
+    const otherService = change.provider && change.provider !== before.provider && change.apiKey === undefined;
+    const next = settingsSchema.parse({ ...before, ...change, ...(otherService ? { apiKey: '' } : {}) });
     if (next.apiUrl && !/^https?:\/\//i.test(next.apiUrl)) throw new VideoError('The service address must start with https://.');
-    all[projectId] = next;
-    await writeFile(settingsFile(), JSON.stringify(all, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    stored.general = next;
+    await writeAll(stored);
     return next;
+  });
+}
+
+/** Choose the voice of a project ('' = use the general one). Nothing else can be set per project. */
+export function saveProjectVoice(projectId: string, change: { voice?: string; localVoice?: string }): Promise<void> {
+  return serial(async () => {
+    const stored = await loadAll();
+    const before = voiceOf(stored.general, stored.projects[projectId]);
+    const next = projectVoiceSchema.parse({
+      provider: stored.general.provider,
+      voice: change.voice ?? before.voice,
+      localVoice: change.localVoice ?? before.localVoice,
+    });
+    if (next.voice || next.localVoice) stored.projects[projectId] = next;
+    else delete stored.projects[projectId];
+    await writeAll(stored);
   });
 }
 

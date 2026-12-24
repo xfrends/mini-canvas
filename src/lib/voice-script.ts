@@ -7,11 +7,13 @@
  * its MCP server stay out of it.
  */
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENTS, isAgentAvailable, type AgentId } from './agents.ts';
 import type { CanvasState } from './canvas.ts';
+import { DESIGN_ID_RE } from './designs.ts';
+import { dataPath } from './store.ts';
 import { readTranscript } from './transcribe.ts';
 import { MAX_TTS_CHARS } from './tts.ts';
 import { VideoError } from './videos.ts';
@@ -200,4 +202,42 @@ export async function writeVoiceScript(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+// ---------- The script kept per design ----------
+//
+// The script in the Sound tab is kept on the server, one text file per design
+// (data/voice-scripts/<design id>.txt), so it is still there after a reload or a switch of design
+// and does not have to be written or generated again.
+
+const scriptFile = (designId: string) => dataPath(`voice-scripts/${designId}.txt`);
+
+/** The script kept for a design; "" if there is none. */
+export async function readSavedScript(designId: string): Promise<string> {
+  if (!DESIGN_ID_RE.test(designId)) return '';
+  return readFile(scriptFile(designId), 'utf8').catch(() => '');
+}
+
+/** Keep (or with "" forget) the script of a design. */
+export async function saveScript(designId: string, text: string): Promise<void> {
+  if (!DESIGN_ID_RE.test(designId)) return;
+  const file = scriptFile(designId);
+  if (!text.trim()) return void (await rm(file, { force: true }));
+  await mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(tmp, text, 'utf8');
+  await rename(tmp, file);
+}
+
+/** What was said in the voice-over on the video, as text (from its transcript); "" if none. */
+export async function voiceOverText(canvas: CanvasState): Promise<string> {
+  // Each clip in the order it is heard, with the words of its own part of the file.
+  const parts: string[] = [];
+  for (const voice of [...canvas.voice].sort((a, b) => a.start - b.start)) {
+    const transcript = await readTranscript(voice.src);
+    const until = voice.length > 0 ? voice.offset + voice.length : Infinity;
+    const heard = transcript?.words.filter((w) => (w.start + w.end) / 2 >= voice.offset && (w.start + w.end) / 2 < until) ?? [];
+    parts.push(...heard.map((w) => w.text));
+  }
+  return parts.join(' ').replace(/\s+([,.!?;:])/g, '$1').trim();
 }

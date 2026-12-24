@@ -167,6 +167,7 @@ a.brand {
 }
 
 .top-btn.square {
+  flex: none;
   width: 36px;
   padding: 0;
   justify-content: center;
@@ -230,6 +231,7 @@ a.brand {
 
 /* Split Download button: main action + options arrow */
 .split {
+  flex: none;
   display: flex;
   margin-left: 4px;
   border-radius: 8px;
@@ -597,7 +599,7 @@ body.resizing {
 /* Element tiles: three per row */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
   gap: 8px;
 }
 
@@ -641,6 +643,7 @@ body.resizing {
 
 .text-presets {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
@@ -674,6 +677,7 @@ body.resizing {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.35;
   letter-spacing: -0.01em;
 }
 
@@ -685,7 +689,7 @@ body.resizing {
   border-radius: 6px;
   background: var(--bg);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-align: center;
@@ -976,6 +980,7 @@ body.resizing {
   font-size: 11px;
   line-height: 1.5;
   cursor: pointer;
+  min-height: 28px;
 }
 
 .sound-pick:hover {
@@ -1245,6 +1250,23 @@ textarea,
 select {
   padding: 6px 8px;
   max-width: 100%;
+}
+
+/* Never smaller than this: the browser's own "smaller" ends up under 11px. */
+small {
+  font-size: 12px;
+}
+
+/* A slider that is easy to hit: the track stays thin, the row around it takes the press. */
+input[type='range'] {
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+input[type='range']:disabled {
+  cursor: not-allowed;
 }
 
 .btn {
@@ -2263,13 +2285,15 @@ select {
 
 .prop-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 8px;
 }
 
 .prop {
   display: grid;
+  align-content: start;
   gap: 4px;
+  min-width: 0;
   font-size: 12px;
   color: var(--muted);
 }
@@ -2294,8 +2318,29 @@ select {
   min-height: 60px;
 }
 
+.prop input[type='range'] {
+  width: 100%;
+  min-width: 0;
+}
+
+.prop input[type='color'] {
+  width: 100%;
+  height: 33px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.prop input[type='color']:disabled,
+.prop input[type='range']:disabled {
+  opacity: 0.45;
+}
+
 .prop select {
   width: 100%;
+  min-width: 0;
   font-size: 14px;
 }
 
@@ -2307,7 +2352,10 @@ select {
 
 .prop-actions .btn,
 #prop-data-add {
+  min-width: 0;
+  min-height: 30px;
   padding: 4px 8px;
+  white-space: normal;
   font-size: 12px;
   color: var(--text);
 }
@@ -2410,8 +2458,8 @@ select {
 /* ---------- Conversion dialog ---------- */
 
 .dialog {
-  width: min(360px, calc(100vw - 32px));
-  padding: 18px;
+  width: min(400px, calc(100vw - 32px));
+  padding: 20px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
@@ -2423,7 +2471,7 @@ select {
 }
 
 .dialog h2 {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: 16px;
 }
 
@@ -2433,10 +2481,18 @@ select {
 
 .choices {
   display: grid;
-  gap: 6px;
-  margin: 0 0 12px;
+  gap: 8px;
+  margin: 0 0 16px;
   padding: 0;
   border: 0;
+}
+
+.choices legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .choice,
@@ -2489,6 +2545,24 @@ select {
 }
 
 .dialog.wide h2 {
+  margin: 0;
+}
+
+/* The gap of the form sets the distance; margins would add to it. */
+.dialog.wide form > p {
+  margin: 0;
+}
+
+.dialog.wide .dialog-actions {
+  margin-top: 4px;
+}
+
+#tts-dialog form {
+  display: grid;
+  gap: 14px;
+}
+
+#tts-dialog :is(h2, p, .dialog-actions) {
   margin: 0;
 }
 
@@ -2691,7 +2765,7 @@ select {
 
 .ds-colors {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -2704,6 +2778,7 @@ select {
 }
 
 .ds-color {
+  min-width: 0;
   display: grid;
   justify-items: center;
   gap: 4px;
@@ -2860,8 +2935,12 @@ body.resizing-rows {
 }
 
 .tl-scene-delete {
-  margin-left: auto;
-  padding: 0 3px;
+  flex: none;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px 0 -4px auto;
+  padding: 0;
   border: 0;
   border-radius: 4px;
   background: none;
@@ -2877,6 +2956,7 @@ body.resizing-rows {
 }
 
 .timeline {
+  container: timeline / inline-size;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2918,6 +2998,7 @@ body.resizing-rows {
 }
 
 .tl-scene {
+  container-type: inline-size;
   position: relative;
   flex: 1 0 0;
   min-width: 34px;
@@ -2935,6 +3016,9 @@ body.resizing-rows {
 }
 
 .tl-scene.active {
+  /* Room for its number and its delete button, also with many scenes. */
+  min-width: 92px;
+  scroll-margin: 40px;
   border-color: var(--accent);
   color: var(--text);
 }
@@ -2946,6 +3030,13 @@ body.resizing-rows {
 .tl-scene-length {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+/* A short scene shows only its number: half a length says nothing (it is in the head of the timeline). */
+@container (max-width: 48px) {
+  .tl-scene-length {
+    display: none;
+  }
 }
 
 /* A draggable end of a scene or bar. */
@@ -3018,8 +3109,8 @@ body.resizing-rows {
 .tl-tracks {
   position: relative;
   display: grid;
-  gap: 2px;
-  max-height: 168px;
+  gap: 3px;
+  max-height: clamp(168px, 27vh, 320px);
   overflow-y: auto;
 }
 
@@ -3028,7 +3119,7 @@ body.resizing-rows {
   grid-template-columns: 190px 1fr;
   align-items: center;
   gap: 8px;
-  min-height: 24px;
+  min-height: 26px;
 }
 
 .tl-name {
@@ -3041,7 +3132,8 @@ body.resizing-rows {
 .tl-label {
   flex: 1;
   min-width: 0;
-  padding: 2px 4px;
+  min-height: 24px;
+  padding: 3px 6px;
   border: 0;
   border-radius: 4px;
   background: none;
@@ -3082,7 +3174,8 @@ body.resizing-rows {
 
 .tl-entrance {
   flex: none;
-  width: 86px;
+  width: 92px;
+  height: 24px;
   padding: 1px 2px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -3100,9 +3193,22 @@ body.resizing-rows {
 }
 
 .tl-ruler {
-  height: 16px;
+  height: 18px;
   background: none;
   cursor: pointer;
+}
+
+/* The seconds stay in sight while the rows are scrolled. */
+.tl-row:has(> .tl-ruler) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+
+/* Full view: the seconds, and under them the scenes. */
+.tl-ruler.tl-ruler-full {
+  height: 32px;
 }
 
 .tl-tick {
@@ -3111,7 +3217,7 @@ body.resizing-rows {
   padding-left: 3px;
   border-left: 1px solid var(--line);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -3179,14 +3285,39 @@ body.resizing-rows {
   cursor: default;
 }
 
-@media (max-width: 760px) {
+/* Very little room: the bars need it more than the entrance menu (it is in Properties too). */
+@container timeline (max-width: 460px) {
   .tl-row {
     grid-template-columns: 120px 1fr;
   }
 
-  .tl-entrance,
+  .tl-entrance {
+    display: none;
+  }
+
+  .tl-head {
+    gap: 6px;
+  }
+}
+
+/* Little room beside the open panels, or a phone. */
+@container timeline (max-width: 620px) {
   .tl-hint {
     display: none;
+  }
+
+  /* The buttons on the first line, what is open under them: one line does not fit. */
+  .tl-head {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .tl-info {
+    order: 1;
+    flex: 1 0 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -3254,10 +3385,10 @@ body.resizing-rows {
 /* Small delete button in the thumbnail corner; appears on hover/focus or on the active slide. */
 .slide-delete {
   position: absolute;
-  top: -7px;
-  right: -7px;
-  width: 20px;
-  height: 20px;
+  top: -9px;
+  right: -9px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -3265,7 +3396,7 @@ body.resizing-rows {
   color: #fff;
   font: inherit;
   font-size: 14px;
-  line-height: 20px;
+  line-height: 24px;
   cursor: pointer;
   opacity: 0;
 }
@@ -3295,6 +3426,23 @@ body.resizing-rows {
   border-color: var(--text);
 }
 
+/* The names in the top bar give way first; the buttons always fit. */
+.top-btn > span:not(.ds-dots) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1280px) {
+  .top-info {
+    display: none;
+  }
+
+  #ds-button-name {
+    max-width: 120px;
+  }
+}
+
 /* Medium screens (tablet): panels are narrowed so the canvas stays visible. */
 @media (max-width: 1000px) {
   .side {
@@ -3305,7 +3453,7 @@ body.resizing-rows {
     width: var(--layers-w, 220px);
   }
 
-  .top-info,
+  #ds-button-name,
   .topbar h1,
   .top-btn.project span,
   .top-slash {
@@ -3361,7 +3509,12 @@ body.resizing-rows {
   }
 
   .top-btn {
-    padding: 0 9px;
+    padding: 0 7px;
+  }
+
+  /* The title itself opens the rename field: its pencil only takes room from it. */
+  .top-btn.design svg {
+    display: none;
   }
 
   .top-btn.design {
@@ -3485,6 +3638,23 @@ body.resizing-rows {
     flex-direction: column;
   }
 
+  .center {
+    overflow: hidden;
+  }
+
+  /* Timeline and Properties both open: each gives way, so the canvas stays in sight. */
+  .layers:not([hidden]) {
+    flex: none;
+  }
+
+  body:has(#bottom-panel[data-view='timeline']) .layers:not([hidden]) {
+    height: 38dvh;
+  }
+
+  .workspace:has(> .layers:not([hidden])) .tl-tracks {
+    max-height: 104px;
+  }
+
   .props {
     max-height: 55%;
   }
@@ -3531,7 +3701,16 @@ body.resizing-rows {
   }
 
   .rail-btn {
-    font-size: 10px;
+    font-size: 11px;
+  }
+
+  .ds-color {
+    font-size: 11px;
+  }
+
+  /* Not the page's .body, which is stacked on phones. */
+  .text-preset.body {
+    flex-direction: row;
   }
 
   .pane h2,
@@ -3637,7 +3816,8 @@ body.resizing-rows {
 }
 
 .video-speech .btn {
-  padding: 3px 8px;
+  min-height: 28px;
+  padding: 3px 10px;
   font-size: 12px;
 }
 
@@ -3739,12 +3919,11 @@ body.resizing-rows {
   resize: vertical;
 }
 
-/* Background music: its name, a volume slider, and Remove. */
+/* A clip of the music or the voice-over in Properties: one setting per row. */
 .music-row {
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 6px 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   font-size: 12px;
 }
 
@@ -3762,8 +3941,11 @@ body.resizing-rows {
   align-items: center;
 }
 
-.music-row .sound-duck {
+.music-row .video-sound {
+  min-height: 24px;
+  align-items: flex-start;
   padding-bottom: 0;
+  line-height: 1.4;
 }
 
 .music-row + h3 {
@@ -3786,18 +3968,20 @@ body.resizing-rows {
   grid-column: 1 / -1;
   overflow: hidden;
   color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .music-volume {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
 }
 
 .music-volume input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
 }
 
@@ -3814,7 +3998,7 @@ body.resizing-rows {
   border-radius: 4px;
   background: rgb(0 0 0 / 0.7);
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4516,6 +4700,18 @@ body.home {
     height: auto;
   }
 
+  /* Settings or Integrate inside the start page: it gets the rest of the screen. */
+  body.home:has(.home-embed:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  .home-embed {
+    flex: 1;
+    min-height: 0;
+  }
+
   .home-side {
     padding: 10px 12px;
     border-right: 0;
@@ -4616,7 +4812,7 @@ body.home {
 
 /* From uploads: five files show, the rest scroll. */
 .sound-pick-list {
-  max-height: 148px;
+  max-height: 176px;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -4794,6 +4990,10 @@ body[data-mode='video'] .props {
   border-top: 1px solid var(--line);
 }
 
+.motion-section .video-sound {
+  min-height: 24px;
+}
+
 .motion-title {
   font-size: 13px;
 }
@@ -4897,12 +5097,33 @@ body:has(#bottom-panel[data-view='timeline']) .props {
 /* Properties of a part of the video that is not an element (scene, camera, subtitles, sound). */
 .insp {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   padding: 12px 14px 14px;
 }
 
 .insp[hidden] {
   display: none;
+}
+
+/* Beside another check box, or on a row of its own; the grid sets the distance. */
+.insp .prop-grid .video-sound {
+  min-height: 24px;
+  padding-bottom: 0;
+}
+
+.insp .prop-grid .wide {
+  grid-column: 1 / -1;
+}
+
+/* Two buttons side by side, each as wide as its words need. */
+.insp .prop-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.insp .prop-actions .btn {
+  flex: 1 1 auto;
 }
 
 .insp h3 {
@@ -5175,4 +5396,316 @@ body:has(#bottom-panel[data-view='timeline']) .props {
   outline: 2px dashed var(--accent);
   outline-offset: 1px;
   color: var(--text);
+}
+
+/* Timeline length: the open scene, or the whole video (timeline.ts). */
+.tl-view {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+}
+
+.tl-view .btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.tl-view + .tl-zoom {
+  margin-left: 0;
+}
+
+/* Full view: a lane over the whole video, with the open scene's stretch in it. */
+.tl-lane.tl-whole {
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  cursor: pointer;
+}
+
+.tl-lane.tl-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  height: auto;
+  cursor: default;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.tl-ruler-scene {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+
+.tl-scene-mark {
+  position: absolute;
+  top: 17px;
+  bottom: 0;
+  border-left: 1px solid var(--accent);
+  padding-left: 3px;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 15px;
+  pointer-events: none;
+}
+
+/* Full view: every scene's rows at once. The open scene is edited; the others open on a click. */
+.tl-lane.tl-span.tl-other {
+  box-shadow: none;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.tl-lane.tl-span.tl-other:hover {
+  opacity: 0.8;
+}
+
+.tl-lane.tl-span.tl-other .tl-bar {
+  cursor: pointer;
+}
+
+.tl-lane.selected .tl-bar {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tl-bar-text {
+  position: absolute;
+  inset: 0 8px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* A layer row of the full view is marked for its name only: the bar marked is the selected element's. */
+.tl-row.selected .tl-whole .tl-bar:not(.tl-caption):not(.tl-clip) {
+  background: color-mix(in srgb, var(--accent) 55%, var(--bg));
+  color: var(--text);
+}
+
+.tl-whole .tl-lane.selected .tl-bar {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Sound tab: the button that opens the Generate dialog, under the list of sound files. */
+.sound-generate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+/* The Generate dialogs (scripts/sound-gen.ts): what to make, the result to listen to, one main button. */
+.sound-gen form {
+  gap: 16px;
+}
+
+.sound-gen p {
+  margin: 0;
+}
+
+.gen-head,
+.gen-label,
+.gen-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gen-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.gen-label label,
+.gen-moods legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.gen-moods legend {
+  margin-bottom: 6px;
+}
+
+.gen-small {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.gen-small[hidden],
+.gen-foot [hidden],
+.gen-result[hidden] {
+  display: none;
+}
+
+.sound-gen textarea {
+  width: 100%;
+  min-height: 120px;
+  max-height: 45vh;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sound-gen textarea:read-only {
+  opacity: 0.6;
+}
+
+.gen-meta,
+.gen-info {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gen-meta .over {
+  color: var(--danger);
+}
+
+.gen-info:not(:has(#tts-info-text:not(:empty), button:not([hidden]))) {
+  display: none;
+}
+
+.gen-moods .choices {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+
+.gen-moods .choice:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.gen-engine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.gen-engine > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gen-engine strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gen-engine small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.gen-engine.off,
+.gen-alert {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.gen-alert {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.gen-alert.warn {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.gen-result {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+.gen-result audio {
+  width: 100%;
+  height: 40px;
+}
+
+.gen-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gen-foot p {
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sound-gen .btn:disabled:not(.busy) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Something is being made: a ring before the words. */
+.btn.busy::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.sound-generate.busy svg {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn.busy::before {
+    border-color: currentColor;
+    animation: blink 1.6s ease-in-out infinite alternate;
+  }
+}
+
+@media (max-width: 480px) {
+  .gen-foot {
+    flex-wrap: wrap;
+  }
+
+  .gen-foot p {
+    flex-basis: 100%;
+  }
+}
+
+/* A music clip's name inside its bar, in either timeline view. */
+.tl-sound .tl-bar-text {
+  position: static;
+  display: block;
+  overflow: hidden;
+  font-size: inherit;
+  line-height: inherit;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
