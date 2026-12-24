@@ -88,6 +88,8 @@ npm run build
 npm start          # node dist/server/entry.mjs on 127.0.0.1:4321
 ```
 
+To put it on a server with HTTPS, see [DEPLOY.md](DEPLOY.md) (in Indonesian).
+
 Run the commands from the project root — the server uses the current working directory to
 find `mcp.json`, `CLAUDE.md`, and `data/`.
 
