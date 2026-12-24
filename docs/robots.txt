@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://mini-canvas.frendi.web.id/sitemap.xml
+Sitemap: https://xfrends.github.io/mini-canvas/sitemap.xml
