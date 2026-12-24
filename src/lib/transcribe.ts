@@ -74,6 +74,24 @@ const NOT_SET_UP =
 const transcriptFile = (videoFile: string) => `${videoFile}.words.json`;
 
 const isSound = (src: string) => AUDIO_SRC_RE.test(src);
+/**
+ * Marks a clip as being transcribed, with the id of the process doing it. The web server and the
+ * agent's tool server are separate processes; without this both would transcribe the same clip.
+ */
+const busyFile = (videoFile: string) => `${videoFile}.transcribing`;
+
+/** True while another live process is transcribing this file. */
+async function busyElsewhere(file: string): Promise<boolean> {
+  try {
+    const pid = Number(await readFile(busyFile(file), 'utf8'));
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+    process.kill(pid, 0); // throws if that process is gone
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The file of a clip or of a sound file, by its path; null if it does not exist. */
 const mediaFileOf = (src: string) => (isSound(src) ? audioFileOf(src) : videoFileOf(src));
 /** Length in seconds and whether there is sound, of a clip or a sound file; null if not known. */
@@ -237,6 +255,7 @@ async function run(video: string, file: string, engine: 'local' | 'api', onProgr
   const info = await mediaInfo(video, file);
   if (info && !info.hasAudio) throw new VideoError('This clip has no sound to transcribe.');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'mini-canvas-speech-'));
+  await writeFile(busyFile(file), String(process.pid), 'utf8').catch(() => {});
   try {
     let transcript: Heard;
     if (engine === 'local') {
@@ -256,6 +275,7 @@ async function run(video: string, file: string, engine: 'local' | 'api', onProgr
     const words = Number.isFinite(length) ? alignWords(transcript.words, silences, length) : transcript.words;
     await writeTranscript(video, words, transcript.language, silences);
   } finally {
+    await rm(busyFile(file), { force: true });
     await rm(dir, { recursive: true, force: true });
   }
 }
@@ -268,6 +288,7 @@ export async function startTranscript(video: string): Promise<TranscriptStatus> 
   if (!engine) throw new VideoError(NOT_SET_UP, 501);
   const running = jobs.get(video);
   if (running && !running.done) return { status: 'running', progress: running.progress };
+  if (await busyElsewhere(file)) return { status: 'running', progress: 0 };
 
   const job: { progress: number; error?: string; done: boolean } = { progress: 0, done: false };
   jobs.set(video, job);
@@ -290,8 +311,32 @@ export async function transcriptStatus(video: string, full = false): Promise<Tra
   if (job && !job.done) return { status: 'running', progress: job.progress };
   if (job?.error) return { status: 'error', progress: 0, error: job.error };
   const transcript = await readTranscript(video);
-  if (!transcript) return { status: 'none', progress: 0 };
+  if (!transcript) {
+    const file = await mediaFileOf(video);
+    return { status: file && (await busyElsewhere(file)) ? 'running' : 'none', progress: 0 };
+  }
   return { status: 'done', progress: 1, ...(full ? { transcript } : {}) };
+}
+
+/**
+ * Transcribe the reference videos that have no transcript yet, in the background: the agent reads
+ * what is said in a reference (watch_video), and a transcript takes minutes, so it has to be under
+ * way before the agent asks. They run one after another; at most `limit` are lined up per call. Never throws.
+ */
+export async function prepareTranscripts(videos: string[], limit = 4): Promise<void> {
+  let started = 0;
+  for (const video of videos) {
+    if (started >= limit) return;
+    try {
+      const status = await transcriptStatus(video);
+      if (status.status === 'running') started++;
+      if (status.status !== 'none') continue;
+      await startTranscript(video);
+      started++;
+    } catch {
+      return; // no engine set up, or the file is gone: nothing to prepare
+    }
+  }
 }
 
 /** Transcribe a clip and wait for it (used by the agent's tool); returns the stored transcript. */

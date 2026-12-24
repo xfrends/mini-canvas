@@ -487,6 +487,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <span id="upload-label">Upload images, video or sound</span>
               <input id="upload-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/*,audio/*,.mkv,.mov,.m4a,.ogg" multiple />
             </label>
+            <div class="sound-tabs upload-scope" role="tablist" aria-label="Whose files">
+              <button type="button" role="tab" data-scope="project" aria-selected="true" title="Files of this project"><span>This project</span> <small></small></button>
+              <button type="button" role="tab" data-scope="shared" aria-selected="false" tabindex="-1" title="Files every project sees, e.g. a logo"><span>Shared</span> <small></small></button>
+            </div>
             <p class="muted upload-into">Goes into <strong id="upload-target">Assets</strong>. Click a folder to choose another; click a file to add it to the slide.</p>
             <div id="upload-tree" class="upload-tree"></div>
           </section>

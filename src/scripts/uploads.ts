@@ -1,6 +1,10 @@
 /**
  * Uploads menu: the library of uploaded images, video clips and music, in folders.
  *
+ * Two tabs at the top: the files of the project being worked on, and "Shared" (files every project
+ * sees, e.g. a logo). Each has the same top folders and its own folders inside them. A file moves
+ * between the two with its menu, or by dragging it onto the other tab.
+ *
  * Three top folders are fixed (References, Assets, Raw video); the user makes, renames and
  * removes folders inside them. Raw video is shown only for the video canvas sizes (YouTube,
  * Reels). Every folder can be minimized and expanded. The folder marked as selected receives new uploads; uploading only stores the file.
@@ -21,22 +25,27 @@ interface Folder {
   id: string;
   name: string;
   parent: string;
+  shared: boolean;
 }
 interface Item {
   kind: 'image' | 'video' | 'audio';
   src: string;
   folder: string;
+  /** true = every project sees it; false = it belongs to this project. */
+  shared: boolean;
   video?: ClipInfo;
   audio?: { name: string; duration: number };
 }
 interface Library {
   roots: Root[];
+  project: { id: string; name: string };
   folders: Folder[];
   items: Item[];
 }
 
 const TARGET_KEY = 'mini-canvas:uploadFolder';
 const CLOSED_KEY = 'mini-canvas:uploadFoldersClosed';
+const SCOPE_KEY = 'mini-canvas:uploadScope';
 const DRAG_TYPE = 'application/x-mini-canvas-upload';
 
 const input = document.querySelector<HTMLInputElement>('#upload-input')!;
@@ -44,9 +53,12 @@ const button = input.closest<HTMLElement>('.upload')!;
 const buttonLabel = document.querySelector<HTMLElement>('#upload-label')!;
 const targetLabel = document.querySelector<HTMLElement>('#upload-target')!;
 const tree = document.querySelector<HTMLElement>('#upload-tree')!;
+const scopeTabs = [...document.querySelectorAll<HTMLButtonElement>('.upload-scope [role=tab]')];
 
 let library: Library | null = null;
 let target = 'asset';
+/** Which tab is open: the project's files, or the ones shared by all projects. */
+let sharedTab = false;
 let closed = new Set<string>();
 let videoCanvas = false;
 /** The music the design uses now, to mark it in the list. */
@@ -58,6 +70,7 @@ player.addEventListener('ended', () => render());
 
 try {
   target = localStorage.getItem(TARGET_KEY) || 'asset';
+  sharedTab = localStorage.getItem(SCOPE_KEY) === 'shared';
   closed = new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
 } catch {
   /* localStorage unavailable -> nothing is remembered */
@@ -66,6 +79,7 @@ try {
 function remember(): void {
   try {
     localStorage.setItem(TARGET_KEY, target);
+    localStorage.setItem(SCOPE_KEY, sharedTab ? 'shared' : 'project');
     localStorage.setItem(CLOSED_KEY, JSON.stringify([...closed]));
   } catch {
     /* not remembered */
@@ -96,8 +110,16 @@ const keyOf = (item: Item) => item.video?.video ?? item.src;
 
 const rootIdOf = (place: string) => library?.folders.find((f) => f.id === place)?.parent ?? place;
 const rootShown = (root: Root) => !root.videoOnly || videoCanvas;
+/** In the tab that is open. */
+const inTab = (thing: { shared: boolean }) => thing.shared === sharedTab;
+const isRoot = (place: string) => library?.roots.some((r) => r.id === place) ?? false;
+/** How a place is remembered as minimized: a top folder exists in both tabs, so per tab. */
+const closedKey = (place: string) => (isRoot(place) && sharedTab ? `shared:${place}` : place);
+/** Menu values that move a file to the other tab instead of to a folder. */
+const TO_SHARED = '@shared';
+const TO_PROJECT = '@project';
 
-/** Folders a file may be put in: every shown folder that takes its kind. */
+/** Folders a file may be put in: every shown folder of its tab that takes its kind, then the other tab. */
 function placesFor(item: Item): { id: string; label: string }[] {
   if (!library) return [];
   const places: { id: string; label: string }[] = [];
@@ -105,17 +127,24 @@ function placesFor(item: Item): { id: string; label: string }[] {
     if (!rootShown(root) || (root.videoOnly && item.kind !== 'video')) continue;
     places.push({ id: root.id, label: root.name });
     for (const folder of library.folders) {
-      if (folder.parent === root.id) places.push({ id: folder.id, label: `${root.name} / ${folder.name}` });
+      if (folder.parent === root.id && folder.shared === item.shared) places.push({ id: folder.id, label: `${root.name} / ${folder.name}` });
     }
   }
+  places.push(item.shared ? { id: TO_PROJECT, label: '→ This project only' } : { id: TO_SHARED, label: '→ Shared (all projects)' });
   return places;
+}
+
+/** Move a file to a folder; a top folder keeps the file in the tab it is dropped in. */
+function moveTo(src: string, place: string, shared = sharedTab): void {
+  void change({ action: 'move_item', src, folder: place, ...(isRoot(place) ? { shared } : {}) });
 }
 
 function placeName(place: string): string {
   if (!library) return '';
   const folder = library.folders.find((f) => f.id === place);
   const root = library.roots.find((r) => r.id === (folder?.parent ?? place));
-  return folder ? `${root?.name} / ${folder.name}` : (root?.name ?? '');
+  const path = folder ? `${root?.name} / ${folder.name}` : (root?.name ?? '');
+  return sharedTab ? `Shared / ${path}` : path;
 }
 
 async function change(body: Record<string, unknown>): Promise<boolean> {
@@ -180,10 +209,10 @@ function thumbnail(item: Item): HTMLElement {
   const thumb = document.createElement('button');
   thumb.type = 'button';
   thumb.className = item.video ? 'upload-thumb video-thumb' : 'upload-thumb';
-  thumb.title = 'Add to the active slide';
+  thumb.title = item.video?.name ? `${item.video.name}: add to the active slide` : 'Add to the active slide';
   const img = document.createElement('img');
   img.src = item.src;
-  img.alt = item.video ? 'Uploaded video clip' : 'Uploaded image';
+  img.alt = item.video ? item.video.name || 'Uploaded video clip' : 'Uploaded image';
   img.loading = 'lazy';
   thumb.append(img);
   if (item.video) {
@@ -206,7 +235,11 @@ function moveMenu(item: Item): HTMLElement {
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Move to folder');
   for (const place of placesFor(item)) select.append(new Option(place.label, place.id, false, place.id === item.folder));
-  select.addEventListener('change', () => void change({ action: 'move_item', src: keyOf(item), folder: select.value }));
+  select.addEventListener('change', () => {
+    // To the other tab: same top folder there (its folders belong to one tab only).
+    if (select.value === TO_SHARED || select.value === TO_PROJECT) moveTo(keyOf(item), rootIdOf(item.folder), select.value === TO_SHARED);
+    else moveTo(keyOf(item), select.value, item.shared);
+  });
   move.append(select);
   return move;
 }
@@ -214,7 +247,7 @@ function moveMenu(item: Item): HTMLElement {
 function dragSource(node: HTMLElement, item: Item): void {
   node.draggable = true;
   node.addEventListener('dragstart', (event) => {
-    event.dataTransfer?.setData(DRAG_TYPE, JSON.stringify({ src: keyOf(item), kind: item.kind }));
+    event.dataTransfer?.setData(DRAG_TYPE, JSON.stringify({ src: keyOf(item), kind: item.kind, root: rootIdOf(item.folder) }));
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
     tree.classList.add('dragging');
     tree.dataset.dragKind = item.kind;
@@ -283,7 +316,7 @@ function musicRow(item: Item, only?: 'music' | 'voice'): HTMLElement {
 
 /** The files of one folder: pictures and clips as thumbnails, music as a list under them. */
 function filesOf(place: string): HTMLElement[] {
-  const items = (library?.items ?? []).filter((item) => item.folder === place);
+  const items = (library?.items ?? []).filter((item) => item.folder === place && inTab(item));
   const nodes: HTMLElement[] = [];
   const visual = items.filter((item) => item.kind !== 'audio');
   if (visual.length > 0) {
@@ -322,7 +355,7 @@ function acceptDrops(node: HTMLElement, place: string): void {
     event.preventDefault();
     event.stopPropagation();
     const { src } = JSON.parse(data) as { src: string };
-    void change({ action: 'move_item', src, folder: place });
+    moveTo(src, place);
   });
 }
 
@@ -355,8 +388,8 @@ function nameButton(place: string, name: string, count: number): HTMLButtonEleme
   pick.append(text, total);
   pick.addEventListener('click', () => {
     target = place;
-    closed.delete(place);
-    closed.delete(rootIdOf(place));
+    closed.delete(closedKey(place));
+    closed.delete(closedKey(rootIdOf(place)));
     remember();
     render();
   });
@@ -410,17 +443,18 @@ function emptyNote(text: string): HTMLElement {
 function rootSection(root: Root): HTMLElement {
   const section = document.createElement('section');
   section.className = 'folder-root';
-  const folders = library!.folders.filter((f) => f.parent === root.id);
+  const folders = library!.folders.filter((f) => f.parent === root.id && inTab(f));
   const inside = new Set([root.id, ...folders.map((f) => f.id)]);
-  const count = library!.items.filter((item) => inside.has(item.folder)).length;
-  const own = library!.items.filter((item) => item.folder === root.id).length;
+  const count = library!.items.filter((item) => inside.has(item.folder) && inTab(item)).length;
+  const own = library!.items.filter((item) => item.folder === root.id && inTab(item)).length;
 
-  const isClosed = closed.has(root.id);
+  const rootKey = closedKey(root.id);
+  const isClosed = closed.has(rootKey);
   const head = document.createElement('div');
   head.className = 'folder-head root';
   const caret = toolButton('caret', isClosed ? `Expand ${root.name}` : `Minimize ${root.name}`, () => {
-    if (isClosed) closed.delete(root.id);
-    else closed.add(root.id);
+    if (isClosed) closed.delete(rootKey);
+    else closed.add(rootKey);
     remember();
     render();
   });
@@ -432,16 +466,16 @@ function rootSection(root: Root): HTMLElement {
     toolButton('add', `New folder in ${root.name}`, () => {
       const name = window.prompt(`New folder in ${root.name}`)?.trim();
       if (!name) return;
-      closed.delete(root.id);
+      closed.delete(rootKey);
       remember();
-      void change({ action: 'create_folder', parent: root.id, name });
+      void change({ action: 'create_folder', parent: root.id, name, shared: sharedTab });
     }),
   );
   section.append(head);
   acceptDrops(section, root.id);
   if (isClosed) return section;
   if (own > 0) section.append(...filesOf(root.id));
-  else if (folders.length === 0) section.append(emptyNote(ROOT_HINT[root.id] ?? 'Empty.'));
+  else if (folders.length === 0) section.append(emptyNote((sharedTab ? SHARED_HINT[root.id] : ROOT_HINT[root.id]) ?? 'Empty.'));
   section.append(...folders.map(folderSection));
   return section;
 }
@@ -452,11 +486,34 @@ const ROOT_HINT: Record<string, string> = {
   raw: 'Raw video to be edited into a reel or a short.',
 };
 
+/** Files of every project: the same top folders, with a hint of what belongs there. */
+const SHARED_HINT: Record<string, string> = {
+  reference: 'Examples to follow in every project, e.g. your brand guide.',
+  asset: 'Files every project uses, e.g. your logo. Upload here, or move a file here with its menu.',
+  raw: 'Raw video every project may use.',
+};
+
+function renderScopeTabs(): void {
+  if (!library) return;
+  for (const tab of scopeTabs) {
+    const shared = tab.dataset.scope === 'shared';
+    tab.setAttribute('aria-selected', String(shared === sharedTab));
+    tab.tabIndex = shared === sharedTab ? 0 : -1;
+    const count = library.items.filter((item) => item.shared === shared).length;
+    tab.querySelector('small')!.textContent = String(count);
+    if (!shared) {
+      tab.querySelector('span')!.textContent = library.project.name;
+      tab.title = `Files of the project "${library.project.name}"`;
+    }
+  }
+}
+
 function render(): void {
   if (!library) return;
-  // The selected folder may be gone (deleted) or hidden (Raw video on a non-video canvas).
+  renderScopeTabs();
+  // The selected folder may be gone (deleted), in the other tab, or hidden (Raw video on a non-video canvas).
   const root = library.roots.find((r) => r.id === rootIdOf(target));
-  const exists = library.roots.some((r) => r.id === target) || library.folders.some((f) => f.id === target);
+  const exists = isRoot(target) || library.folders.some((f) => f.id === target && inTab(f));
   if (!exists || !root || !rootShown(root)) target = 'asset';
   targetLabel.textContent = placeName(target);
   tree.replaceChildren(...library.roots.filter(rootShown).map(rootSection));
@@ -576,7 +633,7 @@ function initSoundPick(): void {
 async function uploadFile(file: File): Promise<void> {
   const isVideoFile = file.type.startsWith('video/') || /\.(mkv|mov|mp4|webm|avi|m4v)$/i.test(file.name);
   const isAudioFile = !isVideoFile && (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i.test(file.name));
-  const query = `?folder=${encodeURIComponent(target)}`;
+  const query = `?folder=${encodeURIComponent(target)}${sharedTab ? '&shared=1' : ''}`;
   if (isAudioFile) {
     const res = await fetch(`/api/audio${query}&name=${encodeURIComponent(file.name.slice(0, 120))}`, {
       method: 'POST',
@@ -623,6 +680,39 @@ export function initUploads(): void {
   // The agent and the chat add files too: refresh whenever the menu is opened.
   document.querySelector('.rail-btn[data-tab="uploads"]')?.addEventListener('click', () => void load());
 
+  for (const tab of scopeTabs) {
+    const shared = tab.dataset.scope === 'shared';
+    const open = () => {
+      sharedTab = shared;
+      remember();
+      render();
+    };
+    tab.addEventListener('click', open);
+    tab.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const other = scopeTabs.find((t) => t !== tab);
+      other?.click();
+      other?.focus();
+    });
+    // A file dragged onto the other tab moves there, into the same top folder.
+    tab.addEventListener('dragover', (event) => {
+      if (!event.dataTransfer?.types.includes(DRAG_TYPE) || shared === sharedTab) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      tab.classList.add('drop-over');
+    });
+    tab.addEventListener('dragleave', () => tab.classList.remove('drop-over'));
+    tab.addEventListener('drop', (event) => {
+      const data = event.dataTransfer?.getData(DRAG_TYPE);
+      tab.classList.remove('drop-over');
+      if (!data || shared === sharedTab) return;
+      event.preventDefault();
+      const { src, root } = JSON.parse(data) as { src: string; root: string };
+      moveTo(src, root, shared);
+    });
+  }
+
   input.addEventListener('change', async () => {
     const files = [...(input.files ?? [])];
     if (files.length === 0) return;
@@ -639,8 +729,8 @@ export function initUploads(): void {
     button.classList.remove('busy');
     buttonLabel.textContent = idle;
     input.value = ''; // so the same file can be picked again
-    closed.delete(target);
-    closed.delete(rootIdOf(target));
+    closed.delete(closedKey(target));
+    closed.delete(closedKey(rootIdOf(target)));
     remember();
     await load();
     if (failed.length > 0) window.alert(failed.join('\n'));

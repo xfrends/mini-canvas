@@ -49,7 +49,8 @@ import {
 import { cutClipElement } from '../src/lib/auto-edit.ts';
 import { phrasesOf } from '../src/scripts/captions.ts';
 import { readTranscript, startTranscript, transcriptStatus, writeTranscript } from '../src/lib/transcribe.ts';
-import { VideoError, videoInfo } from '../src/lib/videos.ts';
+import { VideoError, videoFileOf, videoInfo } from '../src/lib/videos.ts';
+import { frameTimes, sampleFrames, sceneCuts } from '../src/lib/watch.ts';
 import { listLibrary, placeUpload } from '../src/lib/library.ts';
 import { MOOD_IDS, generateMusic, generateMusicApi, readMusicSettings } from '../src/lib/music.ts';
 import { ImageError, drawSvg, importImage, searchStock, stockProviders } from '../src/lib/images.ts';
@@ -97,30 +98,58 @@ const slideParam = slideNumberSchema
   .optional()
   .describe('Slide number (starting at 1). Leave empty for the active slide.');
 
+/** Every optional element field with its default, to leave unchanged fields out of get_canvas. */
+const ELEMENT_DEFAULTS = elementInputSchema.parse({ type: 'rect', x: 0, y: 0, width: 1, height: 1 }) as Record<string, unknown>;
+/** Always shown, whatever their value. */
+const ELEMENT_ALWAYS = new Set(['id', 'type', 'x', 'y', 'width', 'height', 'fill']);
+
+/** An element without the fields that still have their default: a long video stays readable in one answer. */
+function briefElement(el: CanvasElement): Record<string, unknown> {
+  const { id, ...rest } = el;
+  const out: Record<string, unknown> = { id };
+  for (const [key, value] of Object.entries(rest)) {
+    if (ELEMENT_ALWAYS.has(key) || JSON.stringify(value) !== JSON.stringify(ELEMENT_DEFAULTS[key])) out[key] = value;
+  }
+  return out;
+}
+
 server.registerTool(
   'get_canvas',
   {
     description:
       'Get the current canvas state: preset, width, height, activeSlide, slideCount, every slide ' +
       'with its elements (plus its video timing: duration in seconds and transition), and the designSystem (color palette, typeface, style notes) that you MUST follow. 1 slide = a single image; more than 1 = a carousel. ' +
+      'An element lists only the fields that differ from their default (see add_element for the defaults), one element per line. ' +
       'Call this first before changing anything.',
     inputSchema: {},
   },
-  handle(async () => {
-    const c = await readCanvas();
-    return {
-      preset: c.preset,
-      width: c.width,
-      height: c.height,
-      activeSlide: c.activeSlide,
-      slideCount: c.slides.length,
-      slides: c.slides.map((s, i) => ({ slide: i + 1, duration: s.duration, transition: s.transition, ...(s.camera.length > 0 ? { camera: s.camera } : {}), elements: s.elements })),
-      music: c.music ? { name: c.music.name, src: c.music.src, volume: c.music.volume, seconds: c.music.duration } : null,
-      voiceOver: c.voice ? { name: c.voice.name, src: c.voice.src, volume: c.voice.volume, startsAt: c.voice.start, seconds: c.voice.duration, lowersMusic: c.voice.duck } : null,
-      captions: c.captions,
-      designSystem: c.designSystem,
-    };
-  }),
+  async (): Promise<ToolResult> => {
+    try {
+      const c = await readCanvas();
+      const head = {
+        preset: c.preset,
+        width: c.width,
+        height: c.height,
+        activeSlide: c.activeSlide,
+        slideCount: c.slides.length,
+        music: c.music ? { name: c.music.name, src: c.music.src, volume: c.music.volume, seconds: c.music.duration } : null,
+        voiceOver: c.voice ? { name: c.voice.name, src: c.voice.src, volume: c.voice.volume, startsAt: c.voice.start, seconds: c.voice.duration, lowersMusic: c.voice.duck } : null,
+        captions: c.captions,
+        designSystem: c.designSystem,
+      };
+      // Written by hand so each element takes one line: valid JSON, a fraction of the indented size.
+      const slides = c.slides.map((s, i) => {
+        const scene = JSON.stringify({ slide: i + 1, duration: s.duration, transition: s.transition, ...(s.camera.length > 0 ? { camera: s.camera } : {}) });
+        const elements = s.elements.map((el) => `      ${JSON.stringify(briefElement(el))}`).join(',\n');
+        return `    ${scene.slice(0, -1)},"elements":[${elements ? `\n${elements}\n    ` : ''}]}`;
+      });
+      const text = `${JSON.stringify(head, null, 2).slice(0, -2)},\n  "slides": [\n${slides.join(',\n')}\n  ]\n}`;
+      return { content: [{ type: 'text', text }] };
+    } catch (err) {
+      const message = err instanceof CanvasError ? err.message : `Internal error: ${String(err)}`;
+      return { content: [{ type: 'text', text: message }], isError: true };
+    }
+  },
 );
 
 /** Fields that change whether a text fits its box. */
@@ -603,13 +632,14 @@ server.registerTool(
   'list_uploads',
   {
     description:
-      'The pictures, video clips and sound files the user has uploaded, with the folder each is in (a sound file ' +
+      'The pictures, video clips and sound files the user has uploaded for this project, plus the ones shared by all ' +
+      'their projects (`shared: true`, e.g. a logo), with the folder each is in (a sound file ' +
       'becomes the music or the voice-over of the video with set_sound, by its `src`). Top folders: "References" ' +
       '(material to look at and work from: examples of a style, briefs, screenshots; do not place these in the design ' +
       'unless asked), "Assets" (pictures and clips meant to be used in designs), "Raw video" (raw clips to edit). The ' +
       'user may have made folders inside them; `folder` is the full path, e.g. "Assets / Product photos". Use an ' +
       'image by its `src` in an image element. A clip is used as a video element with `src` = its poster and `video` ' +
-      '= its clip path, sized in the proportions given by `width` and `height`.',
+      '= its clip path, sized in the proportions given by `width` and `height`. To see what is in a clip, call watch_video.',
     inputSchema: {
       folder: z.string().optional().describe('Only files whose folder path starts with this, e.g. "Assets" (case ignored)'),
     },
@@ -623,16 +653,100 @@ server.registerTool(
     };
     const wanted = folder?.trim().toLowerCase();
     const files = library.items
-      .map((item) =>
+      .map((item) => ({ ...(item.shared ? { shared: true } : {}), item }))
+      .map(({ item, ...mark }) =>
         item.kind === 'video' && item.video
-          ? { kind: 'video', folder: path(item.folder), src: item.src, video: item.video.video, seconds: item.video.duration, width: item.video.width, height: item.video.height, hasAudio: item.video.hasAudio }
+          ? { kind: 'video', ...mark, folder: path(item.folder), ...(item.video.name ? { name: item.video.name } : {}), src: item.src, video: item.video.video, seconds: item.video.duration, width: item.video.width, height: item.video.height, hasAudio: item.video.hasAudio }
           : item.kind === 'audio'
-            ? { kind: 'sound', folder: path(item.folder), src: item.src, name: item.audio?.name ?? '', seconds: item.audio?.duration ?? 0 }
-            : { kind: 'image', folder: path(item.folder), src: item.src },
+            ? { kind: 'sound', ...mark, folder: path(item.folder), src: item.src, name: item.audio?.name ?? '', seconds: item.audio?.duration ?? 0 }
+            : { kind: 'image', ...mark, folder: path(item.folder), src: item.src },
       )
       .filter((f) => !wanted || f.folder.toLowerCase().startsWith(wanted));
-    return { folders: [...library.roots.map((r) => r.name), ...library.folders.map((f) => path(f.id))], files };
+    return { project: library.project.name, folders: [...new Set([...library.roots.map((r) => r.name), ...library.folders.map((f) => path(f.id))])], files };
   }),
+);
+
+server.registerTool(
+  'watch_video',
+  {
+    description:
+      'Look at an uploaded video clip, since you cannot play one: returns still frames spread over the clip (each with its ' +
+      'second), `cuts` (the seconds at which the picture changes to another shot, with the average shot length: the pacing), ' +
+      'and `speech` (what is said, as [start, end, text] phrases in clip seconds). Use it on every video in "References" ' +
+      'before making a video like it: read the frames for the layout, the subtitle style (size, position, colors, how many ' +
+      'words at once, highlighted word), title cards, emphasis text and inserted pictures, and the cuts and speech for the ' +
+      'structure (hook, length of shots, ending). Also useful to see what is in a raw clip. Give `from` and `to` to look ' +
+      'closer at one stretch (e.g. the first 5 seconds, or around a cut). Transcribing a clip takes a few minutes the first ' +
+      'time: if `speech` says "running", work from the frames and cuts and call again later with `frames: 0` for the words.',
+    inputSchema: {
+      video: z.string().describe('The clip: its `video` path from list_uploads (its poster `src` works too)'),
+      frames: z.number().int().min(0).max(12).optional().describe('How many still frames, spread evenly (default 8; 0 = none)'),
+      from: z.number().min(0).optional().describe('Look only from this second of the clip (default 0)'),
+      to: z.number().positive().optional().describe('Look only up to this second of the clip (default: its end)'),
+    },
+  },
+  async ({ video, frames, from, to }: { video: string; frames?: number; from?: number; to?: number }): Promise<ToolResult> => {
+    try {
+      const library = await listLibrary();
+      const item = library.items.find((i) => i.kind === 'video' && i.video && (i.video.video === video || i.src === video));
+      const info = item?.video;
+      const file = info ? await videoFileOf(info.video) : null;
+      if (!info || !file) throw new CanvasError(`No uploaded video clip has the path "${video}". Call list_uploads for the clips.`);
+      const start = Math.min(from ?? 0, Math.max(0, info.duration - 0.1));
+      const end = Math.max(start + 0.1, Math.min(to ?? info.duration, info.duration));
+      const count = frames ?? 8;
+      // The last frame of a file often cannot be read, so stay a little before the end.
+      const times = frameTimes(start, end, count).map((t) => Math.min(t, Math.max(0, info.duration - 0.2)));
+
+      const [pictures, cuts, speech] = await Promise.all([
+        sampleFrames(file, times),
+        sceneCuts(file, start, end),
+        info.hasAudio
+          ? waitForTranscript(info.video, 20).then(
+              (status) =>
+                status.status === 'done' && status.transcript
+                  ? {
+                      status: 'done',
+                      language: status.transcript.language,
+                      phrases: phrasesOf(status.transcript.words.filter((w) => w.end > start && w.start < end), 12).map((p) => [r2(p.start), r2(p.end), p.text]),
+                    }
+                  : {
+                      status: status.status,
+                      progress: Math.round(status.progress * 100) + '%',
+                      error: status.error,
+                      ...(status.status === 'running'
+                        ? { next: 'Transcribing takes a few minutes. Go on with the frames and cuts, and call watch_video again with frames: 0 before you finish to read the words.' }
+                        : {}),
+                    },
+              (err: unknown) => ({ status: 'unavailable', error: err instanceof VideoError ? err.message : 'The clip could not be transcribed.' }),
+            )
+          : Promise.resolve({ status: 'no sound' }),
+      ]);
+
+      const shots = cuts ? cuts.length + 1 : 0;
+      const report = {
+        video: info.video,
+        ...(info.name ? { name: info.name } : {}),
+        seconds: info.duration,
+        width: info.width,
+        height: info.height,
+        looked: { from: r2(start), to: r2(end) },
+        cuts: cuts ? { count: cuts.length, averageShotSeconds: r2((end - start) / shots), at: cuts.slice(0, 300) } : 'could not be detected',
+        speech,
+        frames: times.filter((_, i) => pictures[i]),
+      };
+      const content: Content[] = [{ type: 'text', text: JSON.stringify(report) }];
+      pictures.forEach((bytes, i) => {
+        if (!bytes) return;
+        content.push({ type: 'text', text: `Frame at ${times[i]} s:` });
+        content.push({ type: 'image', data: bytes.toString('base64'), mimeType: 'image/jpeg' });
+      });
+      return { content };
+    } catch (err) {
+      const message = err instanceof CanvasError || err instanceof VideoError ? err.message : `Internal error: ${String(err)}`;
+      return { content: [{ type: 'text', text: message }], isError: true };
+    }
+  },
 );
 
 server.registerTool(

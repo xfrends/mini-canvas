@@ -5145,3 +5145,34 @@ body:has(#bottom-panel[data-view='timeline']) .props {
 .cap-handle.centered {
   border-style: solid;
 }
+
+/* Uploads: this project's files / the files shared by all projects. */
+.upload-scope {
+  margin: 10px 0 0;
+}
+
+.upload-scope button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.upload-scope button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-scope button small {
+  flex: none;
+  opacity: 0.75;
+  font-size: 11px;
+}
+
+.upload-scope button.drop-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 1px;
+  color: var(--text);
+}

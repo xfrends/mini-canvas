@@ -134,6 +134,14 @@ the **Share link**.
   file has two buttons, **Music** and **Voice**, that put it on the video's music track or its
   voice-over track (press again to take it off; the play button lets you listen first). The
   Sound tab offers the same files under **From uploads**.
+  - **Files belong to a project.** Two tabs at the top: the project you are working in (named
+    after it) and **Shared**. A project and the agent working in it see that project's files plus
+    the shared ones, so one client's photos do not show up in another client's project, while a
+    logo in Shared is there everywhere. New uploads go to the tab that is open. Move a file to
+    the other tab with the small button in its corner ("→ Shared" / "→ This project only") or by
+    dragging it onto the tab. Each tab has its own folders. Deleting a project does not delete
+    its files: they become shared. Files from before this existed were sorted once: placed on the
+    canvases of exactly one project → that project, otherwise Shared.
   - Three top folders are fixed: **References** (material for the agent to work from; files
     attached in the chat land here), **Assets** (pictures and clips to place in designs) and
     **Raw video** (clips to be edited; video only, shown for the YouTube and Reels sizes).
@@ -147,7 +155,16 @@ the **Share link**.
     to put in the carousel or video, **Raw video** is the footage a video is built from. So
     "make a reel like my reference" works without attaching anything, and so does "use the
     photos in Assets / Launch".
-  - Files are stored in `data/uploads/`, `data/videos/` and `data/audio/`; the folders in `data/library.json`.
+  - **A reference video is actually looked at.** The agent cannot play a clip, so the tool
+    `watch_video` gives it still frames spread over the video, the seconds where the picture cuts
+    (the pacing) and what is said. From those it copies the opening, shot length, subtitle style
+    and on-screen text. A video keeps the file name it was uploaded with (hover over it in
+    Uploads), so you can point at it by name: "edit this like Cara RANS.mp4".
+    Its speech is transcribed in the background when you upload it to References (and for older
+    references when you next send a chat message); locally that takes a few minutes per video,
+    and until it is done the agent works from the frames and cuts only.
+  - Files are stored in `data/uploads/`, `data/videos/` and `data/audio/`; the folders, and which
+    project each file belongs to, in `data/library.json`.
 - **Elements**: click to add to the active slide.
   - **Shapes**: Rectangle, Rounded rectangle, Circle, Triangle, Diamond, Pentagon,
     Hexagon, Star, Speech bubble, Heart.
@@ -701,7 +718,8 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
    provides `get_canvas`, `add_element`, `update_element`, `delete_element`,
    `clear_canvas`, `add_slide`, `delete_slide`, `select_slide`, `set_canvas_size`, `check_slide`,
    `restack_element` (which element is in front), `list_uploads`,
-   the video tools `set_scene`, `get_transcript`, `fix_transcript`, `cut_clip`, `split_at` (split a
+   the video tools `set_scene`, `watch_video` (frames, cuts and speech of an uploaded clip;
+   `src/lib/watch.ts`), `get_transcript`, `fix_transcript`, `cut_clip`, `split_at` (split a
    scene or an element at a second), `set_captions`, `set_sound` (music and voice-over from
    uploaded files: choose, volume, start, remove),
    and the image tools `search_images`, `import_image`, `draw_svg` (`src/lib/images.ts`): stock

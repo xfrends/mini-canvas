@@ -45,6 +45,8 @@ export interface ClipInfo {
   width: number;
   height: number;
   hasAudio: boolean;
+  /** File name it was uploaded with, if known. */
+  name?: string;
 }
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -707,7 +709,8 @@ export async function addClip(clip: ClipInfo): Promise<void> {
 export function uploadClip(file: File, query = '', onProgress?: (percent: number) => void): Promise<ClipInfo> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open('POST', `/api/videos${query}`);
+    // The file name goes along so the user (and the agent) can tell clips apart by it.
+    request.open('POST', `/api/videos${query}${query.includes('?') ? '&' : '?'}name=${encodeURIComponent(file.name)}`);
     request.setRequestHeader('content-type', file.type || 'application/octet-stream');
     request.upload.addEventListener('progress', (event) => {
       if (!event.lengthComputable) return;

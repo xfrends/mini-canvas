@@ -22,7 +22,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   if (!request.body) return json({ error: 'Empty file.' }, 400);
   try {
     const audio = await saveAudio(request.body, url.searchParams.get('name') ?? '');
-    const folder = await placeUpload(audio.src, url.searchParams.get('folder'));
+    const folder = await placeUpload(audio.src, url.searchParams.get('folder'), url.searchParams.get('shared') === '1');
     return json({ ...audio, folder }, 201);
   } catch (err) {
     if (err instanceof VideoError) return json({ error: err.message }, err.status);

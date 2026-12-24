@@ -265,8 +265,10 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
     );
   }
 
-  // Same composition as an earlier slide: a carousel should vary its layouts.
-  const repeats = canvas.slides
+  // Same composition as an earlier slide: a carousel should vary its layouts. Not for a scene that
+  // plays a video clip: scenes cut from one clip look alike on purpose.
+  const playsClip = slide.elements.some((el) => el.type === 'video' && el.video);
+  const repeats = (playsClip ? [] : canvas.slides)
     .slice(0, index)
     .map((other, i) => ({ slide: i + 1, similarity: layoutSimilarity(slide, other, canvas) }))
     .filter((entry) => entry.similarity >= SAME_LAYOUT);
