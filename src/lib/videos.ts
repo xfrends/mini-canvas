@@ -53,6 +53,8 @@ export interface VideoInfo {
   width: number;
   height: number;
   hasAudio: boolean;
+  /** File name it was uploaded with ("" if unknown: clips from before names were kept). */
+  name?: string;
 }
 
 /** Run a tool without a shell; resolves with stdout, rejects with the tail of stderr. */
@@ -124,7 +126,7 @@ const metaFile = (name: string) => path.join(videosDir(), `${name}.json`);
  * Save an uploaded clip from a request body. The body is written to disk as it arrives (never
  * held in memory) and cut off at MAX_VIDEO_BYTES.
  */
-export async function saveVideo(body: ReadableStream<Uint8Array>): Promise<VideoInfo> {
+export async function saveVideo(body: ReadableStream<Uint8Array>, uploadedAs = ''): Promise<VideoInfo> {
   await mkdir(videosDir(), { recursive: true });
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const incoming = path.join(videosDir(), `${id}.upload`);
@@ -188,6 +190,8 @@ export async function saveVideo(body: ReadableStream<Uint8Array>): Promise<Video
       width: size.width,
       height: size.height,
       hasAudio: info.hasAudio,
+      // Control characters out, and short enough to show in a list.
+      name: uploadedAs.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120),
     };
     await writeFile(metaFile(name), JSON.stringify(result, null, 2) + '\n', 'utf8');
     return result;

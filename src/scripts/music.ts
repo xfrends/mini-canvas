@@ -5,7 +5,7 @@
  */
 import { getRenderedCanvas, onCanvasChange } from './canvas-view.ts';
 import { reloadUploads } from './uploads.ts';
-import { useMusic } from './video.ts';
+import { clock, soundGenerator, videoLength, type MadeSound } from './sound-gen.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -17,65 +17,74 @@ interface Api {
 }
 
 export function initMusic(): void {
-  const mood = $<HTMLSelectElement>('#music-mood');
-  const button = $<HTMLButtonElement>('#music-make');
-  const note = $('#music-note');
-  let working: Engine | null = null;
-  let message = '';
-  let failed = false;
+  const moods = [...document.querySelectorAll<HTMLInputElement>('input[name="music-mood"]')];
+  const lengthNote = $('#music-length');
+  const how = $('#music-how');
+  const engineBox = $('#music-engine');
+  const staleNote = $('#music-stale');
+  /** The dialog the moods are in, opened from the Sound tab: make, listen, use. */
+  const generator = soundGenerator('music', { make: 'Make the music', idle: 'Generate music', ready: 'Music ready: listen', what: 'music' });
+  let working = false;
+  let failure = '';
   let api: Api | null = null;
   let engine: Engine = 'local';
+  /** Counts the designs opened, to drop music made for another one. */
+  let design = 0;
 
-  const length = () => (getRenderedCanvas()?.state.slides ?? []).reduce((sum, slide) => sum + slide.duration, 0);
   const render = (): void => {
     const state = getRenderedCanvas()?.state;
     const ready = engine === 'local' || !!api?.ready;
-    button.disabled = working !== null || !state || !ready;
-    button.textContent = working ? 'Making music…' : state?.music ? 'Make other music' : 'Make music for this video';
-    const how =
+    for (const mood of moods) mood.disabled = working;
+    lengthNote.textContent = ready ? `${clock(videoLength())}, as long as the video` : `${api?.providerLabel ?? 'The music service'} is not ready`;
+    how.textContent =
       engine === 'local'
-        ? 'On this computer (free): composed from simple synthesized instruments, in time with the scenes.'
+        ? 'On this computer, free: simple instruments, in time with the scenes.'
         : api?.ready
-          ? `With ${api.providerLabel} (paid): real-sounding music from a description of the mood, billed to your account. It can take a few minutes and does not follow the changes of scene.`
-          : `With the API service (paid), but it is off: ${api?.reason ?? ''} Change it in the music settings below.`;
-    button.title = how;
+          ? `${api.providerLabel}, paid: billed to your account each time. Can take a few minutes.`
+          : (api?.reason ?? '');
+    engineBox.classList.toggle('off', !ready);
     // Music made for another length no longer ends with the video.
-    const stale = !working && !failed && !message && state?.music?.name.startsWith('Music: ') && Math.abs(state.music.duration - length()) > 0.5;
-    note.textContent = stale ? 'The video has changed length since this music was made. Make it again so it ends with the video.' : message || how;
-    note.classList.toggle('failed', failed || !ready);
+    const made = state?.music.length === 1 ? state.music[0] : undefined;
+    staleNote.hidden = working || !made?.name.startsWith('Music: ') || Math.abs(made.duration - videoLength()) <= 0.5;
+    generator.render({ working, ready: ready && !!state, error: failure });
   };
 
   async function make(): Promise<void> {
     if (working) return;
-    working = engine;
-    failed = false;
-    message = engine === 'api' ? 'Asking the music service. This can take a few minutes…' : '';
+    working = true;
+    failure = '';
+    const madeFor = design;
     render();
     let data: Record<string, unknown> = {};
     let ok = false;
     try {
-      const res = await fetch('/api/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mood: mood.value }) });
+      const mood = moods.find((m) => m.checked)?.value;
+      const res = await fetch('/api/music', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mood }) });
       ok = res.ok;
       data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     } catch {
       data = { error: 'Mini Canvas could not be reached.' };
     }
-    working = null;
-    if (!ok) {
-      failed = true;
-      message = typeof data.error === 'string' ? data.error : 'The music could not be made.';
-    } else {
-      const made = data as { src: string; name: string; duration: number; bpm?: number; volume: number };
-      await useMusic(made.src, made.name, made.duration, made.volume);
-      message = made.bpm
-        ? `Made at ${Math.round(made.bpm)} beats a minute, in time with the scenes. Press the button again for another tune.`
-        : `Made by ${api?.providerLabel ?? 'the music service'} and cut to the length of the video. Press the button again for another tune.`;
-      void reloadUploads();
+    working = false;
+    if (ok) void reloadUploads();
+    // Another design was opened in the meantime: the file waits in the Uploads.
+    if (madeFor === design) {
+      if (ok) generator.setResult(data as unknown as MadeSound);
+      else failure = typeof data.error === 'string' ? data.error : 'The music could not be made.';
     }
     render();
   }
 
-  button.addEventListener('click', () => void make());
+  generator.make.addEventListener('click', () => void make());
+  $('#music-generate').addEventListener('click', () => {
+    render();
+    generator.open();
+  });
+  document.addEventListener('mini-canvas:design-changed', () => {
+    design += 1;
+    failure = '';
+    render();
+  });
   onCanvasChange(render);
   render();
   // Start on the mood chosen in the Settings page, and learn whether the paid service is set up.
@@ -83,7 +92,8 @@ export function initMusic(): void {
     void fetch('/api/music')
       .then((res) => res.json())
       .then((data: { settings?: { mood?: string; engine?: Engine; api?: Api } }) => {
-        if (!api && data.settings?.mood && [...mood.options].some((o) => o.value === data.settings!.mood)) mood.value = data.settings.mood;
+        const chosen = !api && moods.find((m) => m.value === data.settings?.mood);
+        if (chosen) chosen.checked = true;
         api = data.settings?.api ?? null;
         engine = data.settings?.engine ?? 'local';
         render();

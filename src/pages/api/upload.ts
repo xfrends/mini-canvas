@@ -25,6 +25,6 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   const name = await saveUpload(bytes);
   if (!name) return json({ error: 'Unsupported format. Use PNG, JPEG, GIF, or WebP.' }, 415);
-  const folder = await placeUpload(uploadSrc(name), url.searchParams.get('folder'));
+  const folder = await placeUpload(uploadSrc(name), url.searchParams.get('folder'), url.searchParams.get('shared') === '1');
   return json({ src: uploadSrc(name), folder }, 201);
 };

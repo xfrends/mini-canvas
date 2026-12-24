@@ -1,21 +1,26 @@
 /**
- * Voice-over from a written script (Sound tab): two buttons, one per engine, and the voice
- * settings of the project (/api/tts). An engine that cannot be used is turned off, with the
- * reason shown under the buttons.
+ * Voice-over from a written script (Sound tab), made the way the general settings say (Settings
+ * page, /api/tts). An engine that cannot be used is turned off, with the reason shown under the
+ * button. A project can only choose its own voice (the dialog "Voice for this project").
+ *
+ * The script is kept on the server for each design: it fills in by itself when the tab opens (the
+ * one written before, else what the voice-over on the video says) and is saved while it is typed.
  */
 import { onCanvasChange } from './canvas-view.ts';
 import { reloadUploads } from './uploads.ts';
-import { useVoice } from './video.ts';
+import { clock, soundGenerator, videoLength, type MadeSound } from './sound-gen.ts';
 
 type Provider = 'openai' | 'elevenlabs' | 'google';
 
 interface Status {
   project: { id: string; name: string };
   own: boolean;
+  projectVoice: { voice: string; localVoice: string };
   engine: 'local' | 'api';
   maxChars: number;
   local: { available: boolean; reason: string; blocked: '' | 'device' | 'install'; voices: string[]; voice: string; requirements: string; device: string };
   dialect: string;
+  script?: { designId: string; text: string; from: 'saved' | 'voice' | '' };
   api: {
     ready: boolean;
     reason: string;
@@ -34,41 +39,71 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 
 const script = $<HTMLTextAreaElement>('#tts-text');
 const writeButton = $<HTMLButtonElement>('#tts-write');
-const makeButton = $<HTMLButtonElement>('#tts-make');
-const engineSelect = $<HTMLSelectElement>('#tts-engine');
-
-/** Only the settings of the chosen way of making it are in the dialog. */
-function showEngine(): void {
-  for (const part of document.querySelectorAll<HTMLElement>('.tts-engine[data-engine]')) part.hidden = part.dataset.engine !== engineSelect.value;
-}
-engineSelect.addEventListener('change', showEngine);
-const note = $('#tts-note');
+const lengthNote = $('#tts-length');
+const countNote = $('#tts-count');
+const infoText = $('#tts-info-text');
+const undoButton = $<HTMLButtonElement>('#tts-undo');
+const engineBox = $('#tts-engine');
+const voiceNow = $('#tts-voice-now');
+const howNow = $('#tts-how-now');
+const settingsLink = $<HTMLAnchorElement>('#tts-settings');
 const setup = $<HTMLButtonElement>('#tts-setup');
 
 const dialog = $<HTMLDialogElement>('#tts-dialog');
 const projectName = $('#tts-project');
-const localState = $('#tts-local-state');
-const requirements = $('#tts-requirements');
-const device = $('#tts-device');
+const how = $('#tts-how');
 const localVoice = $<HTMLSelectElement>('#tts-local-voice');
-const apiState = $('#tts-api-state');
-const provider = $<HTMLSelectElement>('#tts-provider');
-const key = $<HTMLInputElement>('#tts-key');
 const voice = $<HTMLInputElement>('#tts-voice');
 const voiceLabel = $('#tts-voice-label');
-const model = $<HTMLInputElement>('#tts-model');
-const url = $<HTMLInputElement>('#tts-url');
-const keyRemove = $<HTMLButtonElement>('#tts-key-remove');
-const dialect = $<HTMLInputElement>('#tts-dialect');
-const dialectNote = $('#tts-dialect-note');
+const voiceReset = $<HTMLButtonElement>('#tts-voice-reset');
+const ownNote = $('#tts-own');
 const dialogError = $('#tts-dialog-error');
 const save = $<HTMLButtonElement>('#tts-save');
+/** The dialog the script is in, opened from the Sound tab: make, listen, use. */
+const generator = soundGenerator('voice', { make: 'Make the voice-over', idle: 'Generate a voice-over', ready: 'Voice-over ready: listen', what: 'voice-over' });
+/** Words a voice speaks per second at a calm pace (as in lib/voice-script.ts). */
+const WORDS_PER_SECOND = 2.2;
 
 let status: Status | null = null;
-let working: 'local' | 'api' | 'script' | null = null;
+let working: 'voice' | 'script' | null = null;
+/** The script the AI's one took the place of, to bring back. */
+let replaced: string | null = null;
 let info = '';
 let failure = '';
 let loadedFor = '';
+/** The design the script on screen belongs to, and the text last read from or saved to the server. */
+let scriptDesign = '';
+let synced = '';
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Keep the script on the server for its design (soon after typing stops). */
+function saveSoon(): void {
+  clearTimeout(saveTimer);
+  const designId = scriptDesign;
+  const text = script.value;
+  if (!designId || text === synced) return;
+  saveTimer = setTimeout(() => {
+    void call({ action: 'save_script', designId, text }).then(({ ok }) => {
+      if (ok && designId === scriptDesign) synced = text;
+    });
+  }, 700);
+}
+
+/** Show the script kept for the design (or what its voice-over says), unless one is being typed for it. */
+function fillScript(found: Status['script']): void {
+  if (!found || working === 'script') return;
+  const otherDesign = found.designId !== scriptDesign;
+  // Same design and edited since: what is typed wins (it is being saved).
+  if (!otherDesign && script.value !== synced) return;
+  if (otherDesign) replaced = null;
+  scriptDesign = found.designId;
+  script.value = found.text;
+  synced = found.from === 'saved' ? found.text : '';
+  if (otherDesign || found.from === 'voice') {
+    failure = '';
+    info = found.from === 'voice' ? 'Filled in from the voice-over on the video.' : '';
+  }
+}
 
 async function call(body?: Record<string, unknown>): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   try {
@@ -93,167 +128,153 @@ function voiceName(name: string): string {
 }
 
 function render(): void {
-  const empty = script.value.trim() === '';
+  const text = script.value.trim();
   const local = status?.local;
   const api = status?.api;
-  // One button: the settings say whether this computer or the paid service makes the voice.
-  const engine = status?.engine ?? 'local';
-  const ready = engine === 'api' ? !!api?.ready : !!local?.available;
-  makeButton.disabled = !ready || working !== null || empty;
-  writeButton.disabled = working !== null;
-  writeButton.textContent = working === 'script' ? 'Writing the script…' : 'Write the script from this video';
-  script.readOnly = working === 'script';
-  makeButton.textContent = working === 'local' || working === 'api' ? 'Making the voice…' : 'Make the voice-over';
-  const how =
-    engine === 'api'
-      ? api?.ready
-        ? `With ${api.providerLabel} (paid): the script is sent there and billed to your account.`
-        : `With the API service (paid), but it is off: ${api?.reason ?? ''}`
-      : local?.available
-        ? `On this computer (free), with the voice ${voiceName(local.voice)}.`
-        : `On this computer, but it is off: ${local?.reason ?? ''}`;
-  makeButton.title = how;
+  // The settings say whether this computer or the paid service makes the voice.
+  const usesApi = status?.engine === 'api';
+  const available = usesApi ? !!api?.ready : !!local?.available;
 
-  const lines: string[] = [];
-  if (failure) lines.push(failure);
-  else if (status) {
-    if (info) lines.push(info);
-    lines.push(ready ? how : `${how} Change it in the voice settings below.`);
-    if (ready && !empty) lines.push(`${script.value.trim().length} of ${status.maxChars} characters.`);
+  writeButton.disabled = working !== null;
+  writeButton.classList.toggle('busy', working === 'script');
+  writeButton.textContent = working === 'script' ? 'Writing the script…' : text ? 'Rewrite it from this video' : 'Write the script from this video';
+  script.readOnly = working !== null;
+
+  // How long it takes to say, against the length of the video.
+  const words = text ? text.split(/\s+/).length : 0;
+  const spoken = words / WORDS_PER_SECOND;
+  const total = videoLength();
+  const over = spoken > total + 1;
+  lengthNote.textContent = words === 0 ? `The video is ${clock(total)} long.` : `About ${clock(spoken)} spoken, the video is ${clock(total)}.${over ? ' Shorten it, or the end is cut off.' : ''}`;
+  lengthNote.classList.toggle('over', over);
+  countNote.textContent = status && script.value.length > status.maxChars * 0.8 ? `${script.value.length} / ${status.maxChars}` : '';
+  infoText.textContent = info;
+  undoButton.hidden = replaced === null || working !== null;
+
+  if (!status) {
+    voiceNow.textContent = 'Loading the voice…';
+    howNow.textContent = '';
+  } else if (!available) {
+    voiceNow.textContent = usesApi ? `${api!.providerLabel} is not ready` : 'The voice on this computer is not ready';
+    howNow.textContent = (usesApi ? api?.reason : local?.reason) ?? '';
+  } else if (usesApi) {
+    voiceNow.textContent = `Voice: ${status.projectVoice.voice || api!.voice || api!.defaults[api!.provider].voice || 'standard'}`;
+    howNow.textContent = `${api!.providerLabel}, paid: billed to your account each time.`;
+  } else {
+    voiceNow.textContent = `Voice: ${voiceName(local!.voice)}`;
+    howNow.textContent = 'On this computer, free.';
   }
-  note.replaceChildren(
-    ...lines.map((line) => {
-      const row = document.createElement('span');
-      row.textContent = line;
-      return row;
-    }),
-  );
-  note.classList.toggle('failed', failure !== '' || (!!status && !ready));
+  const off = status !== null && !available;
+  engineBox.classList.toggle('off', off);
+  setup.hidden = off;
+  setup.disabled = !status;
+  settingsLink.hidden = !off;
+
+  generator.render({ working: working === 'voice', ready: available && text !== '' && working === null, error: failure });
 }
 
 async function load(): Promise<void> {
   const { ok, data } = await call();
-  if (ok) status = data as unknown as Status;
+  if (ok) {
+    status = data as unknown as Status;
+    fillScript(status.script);
+  }
   render();
 }
 
 async function speak(): Promise<void> {
   if (working) return;
-  const engine = status?.engine ?? 'local';
-  working = engine;
+  working = 'voice';
   failure = '';
+  info = '';
+  const designId = scriptDesign;
+  const text = script.value;
   render();
-  const { ok, data } = await call({ action: 'speak', text: script.value });
+  const { ok, data } = await call({ action: 'speak', text });
   working = null;
-  if (!ok) {
-    failure = typeof data.error === 'string' ? data.error : 'The voice-over could not be made.';
-    render();
-    return;
-  }
-  const made = data as { src: string; name: string; duration: number };
-  await useVoice(made.src, made.name, made.duration);
-  void reloadUploads();
+  if (ok) void reloadUploads();
+  // Another design was opened in the meantime: the file waits in the Uploads.
+  if (designId !== scriptDesign) return void load();
+  if (ok) {
+    synced = text; // the server kept the script the voice was made from
+    replaced = null;
+    generator.setResult(data as unknown as MadeSound);
+  } else failure = typeof data.error === 'string' ? data.error : 'The voice-over could not be made.';
   render();
 }
 
 async function write(): Promise<void> {
   if (working) return;
-  if (script.value.trim() && !window.confirm('Replace the script that is written here?')) return;
   working = 'script';
   failure = '';
   info = '';
+  const designId = scriptDesign;
+  const before = script.value;
   render();
   const { ok, data } = await call({ action: 'script' });
   working = null;
+  if (designId !== scriptDesign) return void load();
   if (!ok || typeof data.script !== 'string') {
     failure = typeof data.error === 'string' ? data.error : 'The script could not be written.';
   } else {
     script.value = data.script;
-    info = `Written by ${String(data.agent)}. Read it through and change what you like, then choose a voice.`;
+    synced = data.script; // kept on the server already
+    replaced = before.trim() ? before : null;
+    info = `Written by ${String(data.agent)}. Read it through and change what you like.`;
   }
   render();
 }
 
-// ---------- Settings dialog ----------
+// ---------- Voice of the project ----------
 
-function fillProvider(): void {
-  if (!status) return;
-  const chosen = provider.value as Provider;
-  const defaults = status.api.defaults[chosen];
-  const stored = status.api.provider === chosen;
-  // What a dialect can and cannot change differs per engine: say it, so nobody waits for an accent that will not come.
-  const accent =
-    chosen === 'openai'
-      ? 'the OpenAI gpt-4o voices also speak with that accent'
-      : chosen === 'google'
-        ? 'with Google the accent comes from the voice name (id-ID Indonesian, jv-ID Javanese, su-ID Sundanese, en-GB British…)'
-        : 'with ElevenLabs the accent comes from the voice you pick in its voice library';
-  dialectNote.textContent = `The script is written in this dialect. The sound: ${accent}; the voice on this computer keeps the accent of the installed voice.`;
-  voiceLabel.textContent =
-    chosen === 'elevenlabs' ? 'Voice id (from your ElevenLabs voices)' : chosen === 'google' ? 'Voice name (it sets the language, e.g. id-ID-Wavenet-A)' : 'Voice';
-  // Google picks the kind of voice by its name; there is no model to choose.
-  (model.closest('label') as HTMLElement).hidden = chosen === 'google';
-  voice.value = stored ? status.api.voice : '';
-  voice.placeholder = defaults.voice || 'e.g. JBFqnCBsd6RMkjVDRZzb';
-  model.value = stored ? status.api.model : '';
-  model.placeholder = defaults.model;
-  url.value = stored ? status.api.apiUrl : '';
-  url.placeholder = defaults.url;
-}
-
+/** The dialog: only the voice, for the way the general settings make the voice-over. */
 function openSettings(): void {
   if (!status) return;
-  const { local, api } = status;
+  const { local, api, engine } = status;
   projectName.textContent = status.project.name;
-  $('#tts-own').textContent = status.own ? 'It has its own settings.' : 'It follows the general settings (Settings on the start page) until you save its own here.';
-  requirements.textContent = local.requirements;
-  device.textContent = local.device;
-  localState.textContent = local.available ? 'Ready.' : `Off: ${local.reason}`;
-  localState.classList.toggle('off', !local.available);
-  localVoice.replaceChildren(
-    ...local.voices.map((name) => {
-      const option = document.createElement('option');
-      option.value = name;
-      option.textContent = voiceName(name);
-      return option;
-    }),
-  );
-  localVoice.value = local.voice;
-  localVoice.disabled = !local.available;
-  (localVoice.closest('label') as HTMLElement).hidden = local.voices.length === 0;
+  const usesApi = engine === 'api';
+  for (const part of dialog.querySelectorAll<HTMLElement>('[data-engine]')) part.hidden = part.dataset.engine !== engine;
+  how.textContent = usesApi
+    ? api.ready
+      ? `Made with ${api.providerLabel} (paid).`
+      : `Made with ${api.providerLabel}, but it is off: ${api.reason}`
+    : local.available
+      ? 'Made on this computer (free).'
+      : `Made on this computer, but it is off: ${local.reason}`;
+  how.classList.toggle('off', usesApi ? !api.ready : !local.available);
 
-  apiState.textContent = api.ready ? `Ready: ${api.providerLabel}, key ${api.keyHint}.` : `Off: ${api.reason}`;
-  apiState.classList.toggle('off', !api.ready);
-  provider.value = api.provider;
-  engineSelect.value = status.engine;
-  showEngine();
-  dialect.value = status.dialect;
-  key.value = '';
-  key.placeholder = api.hasKey ? `Stored (${api.keyHint}). Type a new one to replace it.` : 'Paste the key of your account';
-  keyRemove.hidden = !api.hasKey;
-  fillProvider();
+  // The general voice, as the choice that is there when the project has none of its own.
+  const generalLocal = status.projectVoice.localVoice ? '' : local.voice;
+  localVoice.replaceChildren(
+    new Option(`General voice${generalLocal ? ` (${voiceName(generalLocal)})` : ''}`, ''),
+    ...local.voices.map((name) => new Option(voiceName(name), name)),
+  );
+  localVoice.value = status.projectVoice.localVoice;
+  localVoice.disabled = !local.available || local.voices.length === 0;
+
+  const provider = api.provider;
+  voiceLabel.textContent =
+    provider === 'elevenlabs' ? 'Voice id (from your ElevenLabs voices)' : provider === 'google' ? 'Voice name (it sets the language, e.g. id-ID-Wavenet-A)' : 'Voice';
+  voice.value = status.projectVoice.voice;
+  // Empty = the general voice; show which one that is.
+  const generalApi = status.projectVoice.voice ? '' : api.voice || api.defaults[provider].voice;
+  voice.placeholder = generalApi ? `General voice: ${generalApi}` : 'e.g. JBFqnCBsd6RMkjVDRZzb';
+
+  const mine = usesApi ? status.projectVoice.voice : status.projectVoice.localVoice;
+  ownNote.textContent = mine ? 'This project has its own voice.' : 'This project uses the general voice. Pick another to give it its own.';
+  voiceReset.hidden = !mine;
   dialogError.hidden = true;
   dialog.showModal();
 }
 
-async function saveSettings(extra: Record<string, unknown> = {}): Promise<void> {
+async function saveVoice(change?: { voice: string; localVoice: string }): Promise<void> {
+  if (!status) return;
   save.disabled = true;
-  const body: Record<string, unknown> = {
-    action: 'settings',
-    engine: engineSelect.value,
-    provider: provider.value,
-    voice: voice.value.trim(),
-    dialect: dialect.value.trim(),
-    model: model.value.trim(),
-    apiUrl: url.value.trim(),
-    ...(localVoice.value ? { localVoice: localVoice.value } : {}),
-    ...(key.value.trim() ? { apiKey: key.value.trim() } : {}),
-    ...extra,
-  };
-  const { ok, data } = await call(body);
+  const body = change ?? (status.engine === 'api' ? { voice: voice.value.trim() } : { localVoice: localVoice.value });
+  const { ok, data } = await call({ action: 'project_voice', ...body });
   save.disabled = false;
   if (!ok) {
-    dialogError.textContent = typeof data.error === 'string' ? data.error : 'The settings could not be saved.';
+    dialogError.textContent = typeof data.error === 'string' ? data.error : 'The voice could not be saved.';
     dialogError.hidden = false;
     return;
   }
@@ -277,12 +298,31 @@ export function initTts(): void {
   script.addEventListener('input', () => {
     failure = '';
     info = '';
+    replaced = null;
     render();
+    saveSoon();
   });
-  makeButton.addEventListener('click', () => void speak());
+  undoButton.addEventListener('click', () => {
+    if (replaced === null) return;
+    script.value = replaced;
+    replaced = null;
+    info = '';
+    render();
+    saveSoon();
+    script.focus();
+  });
+  // The settings may have been changed in another tab in the meantime.
+  window.addEventListener('focus', () => void load());
+  onCanvasChange(render); // the length of the video
+  // Another design opened: its own script.
+  document.addEventListener('mini-canvas:design-changed', () => void load());
+  generator.make.addEventListener('click', () => void speak());
   setup.addEventListener('click', openSettings);
-  provider.addEventListener('change', fillProvider);
-  save.addEventListener('click', () => void saveSettings());
-  keyRemove.addEventListener('click', () => void saveSettings({ apiKey: '' }));
+  $('#voice-generate').addEventListener('click', () => {
+    generator.open();
+    void load(); // the script kept for this design, and the settings as they are now
+  });
+  save.addEventListener('click', () => void saveVoice());
+  voiceReset.addEventListener('click', () => void saveVoice({ voice: '', localVoice: '' }));
   render();
 }

@@ -1,11 +1,14 @@
 /**
- * Text to speech for the voice-over (lib/tts.ts). Everything here is about the project of the
- * active design: the settings belong to the project, not to one design.
+ * Text to speech for the voice-over (lib/tts.ts). The settings are general (the Settings page);
+ * a project can only choose its own voice (the person you hear).
  *
- * GET  /api/tts -> { project, maxChars, engine, local, api, dialect, own }
+ * GET  /api/tts -> { project, maxChars, engine, local, api, dialect, own, projectVoice, script }
+ *   `script`: { designId, text, from } the voice-over script of the active design, to fill the
+ *   Sound tab with: the one kept for it ("saved"), else what its voice-over says ("voice"), else "".
+ *   Not with ?scope=general.
  *   `engine`: "local" or "api", the one the settings say makes the voice-over.
- *   `own`: the project has saved voice settings of its own; otherwise it follows the general
- *   settings (the Settings page). GET /api/tts?scope=general reads the general settings.
+ *   `own`: the project chose a voice of its own (`projectVoice`: { voice, localVoice }, '' = the
+ *   general one). GET /api/tts?scope=general reads the general settings.
  *   local: { available, reason, blocked, voices, voice, requirements, device }
  *   api:   { ready, reason, provider, hasKey, keyHint, apiUrl, model, voice, defaults }
  * POST /api/tts -> actions:
@@ -13,11 +16,13 @@
  *       (`engine` "local" | "api" overrides it); the sound file goes
  *       into the Assets folder of the uploads -> { src, duration, name, folder }
  *   { action: "script", hint? }  write the script from what the video shows, with the design's
- *       agent CLI (lib/voice-script.ts) -> { script, agent }
- *   { action: "settings", engine?, localVoice?, provider?, apiKey?, apiUrl?, model?, voice?, dialect? }
- *       change the project's settings (apiKey left out = keep it, "" = forget it) -> as GET.
- *       With `scope: "general"` the general settings are changed instead.
- *   { action: "forget", projectId }  drop that project's own settings: it follows the general ones
+ *       agent CLI (lib/voice-script.ts) -> { script, agent }; it is kept for the design
+ *   { action: "save_script", designId, text }  keep the script of that design ("" forgets it)
+ *   { action: "settings", scope: "general", engine?, localVoice?, provider?, apiKey?, apiUrl?, model?, voice?, dialect? }
+ *       change the general settings (apiKey left out = keep it, "" = forget it) -> as GET.
+ *   { action: "project_voice", voice?, localVoice? }  choose the voice of the active project
+ *       ('' = use the general one) -> as GET
+ *   { action: "forget", projectId }  drop that project's own voice: it uses the general one
  *
  * The API key is stored on the server and never sent back.
  */
@@ -26,26 +31,43 @@ import { z } from 'zod';
 import { getActiveDesign, getProjectDesigns, readDesignCanvas } from '../../lib/designs.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 import { placeUpload } from '../../lib/library.ts';
-import { GENERAL, MAX_TTS_CHARS, apiStatus, forgetSettings, localStatus, projectsWithOwnSettings, readSettings, saveSettings, settingsChangeSchema, speak } from '../../lib/tts.ts';
+import {
+  GENERAL,
+  MAX_TTS_CHARS,
+  apiStatus,
+  forgetSettings,
+  localStatus,
+  projectsWithOwnSettings,
+  readProjectVoice,
+  readSettings,
+  saveProjectVoice,
+  saveSettings,
+  settingsChangeSchema,
+  speak,
+} from '../../lib/tts.ts';
 import { PROJECT_ID_RE } from '../../lib/designs.ts';
 import { VideoError } from '../../lib/videos.ts';
-import { writeVoiceScript } from '../../lib/voice-script.ts';
+import { readSavedScript, saveScript, voiceOverText, writeVoiceScript } from '../../lib/voice-script.ts';
+import { DESIGN_ID_RE } from '../../lib/designs.ts';
 
 export const prerender = false;
 
 const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('speak'), engine: z.enum(['local', 'api']).optional(), text: z.string().max(MAX_TTS_CHARS * 2) }),
   z.object({ action: z.literal('script'), hint: z.string().max(300).default('') }),
-  settingsChangeSchema.extend({ action: z.literal('settings'), scope: z.enum(['project', 'general']).default('project') }),
+  z.object({ action: z.literal('save_script'), designId: z.string().regex(DESIGN_ID_RE), text: z.string().max(MAX_TTS_CHARS * 2) }),
+  settingsChangeSchema.extend({ action: z.literal('settings'), scope: z.literal('general') }),
+  z.object({ action: z.literal('project_voice'), voice: z.string().max(120).optional(), localVoice: z.string().max(80).optional() }),
   z.object({ action: z.literal('forget'), projectId: z.string().regex(PROJECT_ID_RE) }),
 ]);
 
 async function status(general = false) {
   const { project } = await getProjectDesigns();
-  const [settings, local, own] = await Promise.all([readSettings(general ? GENERAL : project.id), localStatus(), projectsWithOwnSettings()]);
+  const [settings, local, own, projectVoice] = await Promise.all([readSettings(general ? GENERAL : project.id), localStatus(), projectsWithOwnSettings(), readProjectVoice(project.id)]);
   return {
     project: { id: project.id, name: project.name },
     own: own.includes(project.id),
+    projectVoice: { voice: projectVoice.voice, localVoice: projectVoice.localVoice },
     engine: settings.engine,
     maxChars: MAX_TTS_CHARS,
     local: { ...local, voice: local.voices.includes(settings.localVoice) ? settings.localVoice : (local.voices[0] ?? '') },
@@ -54,7 +76,20 @@ async function status(general = false) {
   };
 }
 
-export const GET: APIRoute = async ({ url }) => json(await status(url.searchParams.get('scope') === 'general'));
+/** The script to show for the active design: the one kept for it, else what its voice-over says. */
+async function activeScript(): Promise<{ designId: string; text: string; from: 'saved' | 'voice' | '' }> {
+  const design = await getActiveDesign();
+  const saved = await readSavedScript(design.id);
+  if (saved.trim()) return { designId: design.id, text: saved, from: 'saved' };
+  const canvas = await readDesignCanvas(design.id);
+  const heard = canvas ? await voiceOverText(canvas) : '';
+  return { designId: design.id, text: heard, from: heard ? 'voice' : '' };
+}
+
+export const GET: APIRoute = async ({ url }) => {
+  const general = url.searchParams.get('scope') === 'general';
+  return json({ ...(await status(general)), ...(general ? {} : { script: await activeScript() }) });
+};
 
 // One voice-over at a time: the local engine uses every core it gets.
 let busy = false;
@@ -67,9 +102,17 @@ export const POST: APIRoute = async ({ request }) => {
   const { project } = await getProjectDesigns();
   try {
     if (body.action === 'settings') {
-      const { action: _action, scope, ...change } = body;
-      await saveSettings(scope === 'general' ? GENERAL : project.id, change);
-      return json(await status(scope === 'general'));
+      const { action: _action, scope: _scope, ...change } = body;
+      await saveSettings(change);
+      return json(await status(true));
+    }
+    if (body.action === 'project_voice') {
+      await saveProjectVoice(project.id, { voice: body.voice?.trim(), localVoice: body.localVoice?.trim() });
+      return json(await status());
+    }
+    if (body.action === 'save_script') {
+      await saveScript(body.designId, body.text);
+      return json({ ok: true });
     }
     if (body.action === 'forget') {
       await forgetSettings(body.projectId);
@@ -83,7 +126,9 @@ export const POST: APIRoute = async ({ request }) => {
         const canvas = await readDesignCanvas(design.id);
         if (!canvas) return json({ error: 'Design not found.' }, 404);
         const { dialect } = await readSettings(project.id);
-        return json(await writeVoiceScript(canvas, { agent: design.agent, model: design.model }, body.hint, dialect));
+        const written = await writeVoiceScript(canvas, { agent: design.agent, model: design.model }, body.hint, dialect);
+        await saveScript(design.id, written.script);
+        return json({ ...written, designId: design.id });
       } finally {
         writing = false;
       }
@@ -92,6 +137,7 @@ export const POST: APIRoute = async ({ request }) => {
     busy = true;
     try {
       const audio = await speak(project.id, body.engine ?? (await readSettings(project.id)).engine, body.text);
+      await saveScript((await getActiveDesign()).id, body.text); // the script the voice-over was made from
       const folder = await placeUpload(audio.src, 'asset');
       return json({ ...audio, folder }, 201);
     } finally {

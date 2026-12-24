@@ -27,7 +27,7 @@
  *   progress is polled here, then the file is downloaded.
  */
 import { animationAt, cameraAt, cameraMatrix, cameraTrack, hasCamera, isAnimated, travelFor, wordCount, type CameraKey, type Ease, type Keyframe, type Resolved } from './animation.ts';
-import { duckAt } from './audio-mix.ts';
+import { duckAt, fadeAt, musicFileTime, musicSpan } from './audio-mix.ts';
 import { captionElements, type Measure, type Word } from './captions.ts';
 import { getRenderedCanvas, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
 import { showCameraGizmo } from './camera-gizmo.ts';
@@ -45,6 +45,8 @@ export interface ClipInfo {
   width: number;
   height: number;
   hasAudio: boolean;
+  /** File name it was uploaded with, if known. */
+  name?: string;
 }
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -68,6 +70,27 @@ const capPosition = $<HTMLInputElement>('#cap-position');
 const capPlate = $<HTMLInputElement>('#cap-plate');
 const capHighlight = $<HTMLSelectElement>('#cap-highlight');
 const capHighlightColor = $<HTMLInputElement>('#cap-highlight-color');
+const capX = $<HTMLInputElement>('#cap-x');
+const capFont = $<HTMLSelectElement>('#cap-font');
+const capColor = $<HTMLInputElement>('#cap-color');
+const capBold = $<HTMLInputElement>('#cap-bold');
+const capUpper = $<HTMLInputElement>('#cap-upper');
+const capPlateColor = $<HTMLInputElement>('#cap-plate-color');
+const capPlateOpacity = $<HTMLInputElement>('#cap-plate-opacity');
+const voiceDuckLevel = $<HTMLInputElement>('#voice-duck-level');
+const voiceFadeIn = $<HTMLInputElement>('#voice-fade-in');
+const voiceFadeOut = $<HTMLInputElement>('#voice-fade-out');
+const musicFadeIn = $<HTMLInputElement>('#music-fade-in');
+const musicFadeOut = $<HTMLInputElement>('#music-fade-out');
+const musicLoop = $<HTMLInputElement>('#music-loop');
+const musicStart = $<HTMLInputElement>('#music-start');
+const musicFile = $<HTMLSelectElement>('#music-file');
+const musicSplit = $<HTMLButtonElement>('#music-split');
+/** Seconds from a number field, within 0..10; null if it does not hold one. */
+const fadeSeconds = (input: HTMLInputElement): number | null => {
+  const value = Number(input.value);
+  return input.value !== '' && Number.isFinite(value) ? Math.round(Math.min(10, Math.max(0, value)) * 10) / 10 : null;
+};
 const camList = $('#cam-list');
 const camAdd = $<HTMLButtonElement>('#cam-add');
 const kfSection = $('#kf-section');
@@ -77,8 +100,6 @@ const animPinned = $<HTMLInputElement>('#anim-pinned');
 const voiceSpeech = $('#voice-speech');
 const propsEmpty = $('#props-empty');
 const propType = $('#prop-type');
-const voiceOpen = $<HTMLButtonElement>('#voice-open');
-const musicOpen = $<HTMLButtonElement>('#music-open');
 const motionSection = $('#motion-section');
 const railVideo = $('#rail-video');
 const sideTitle = $('#side-title');
@@ -86,18 +107,18 @@ const transcriptDialog = $<HTMLDialogElement>('#transcript-dialog');
 const transcriptText = $<HTMLTextAreaElement>('#transcript-text');
 const transcriptCount = $('#transcript-count');
 const transcriptSave = $<HTMLButtonElement>('#transcript-save');
-const musicNone = $('#music-none');
 const musicRow = $('#music-row');
 const musicName = $('#music-name');
 const musicVolume = $<HTMLInputElement>('#music-volume');
 const musicRemove = $<HTMLButtonElement>('#music-remove');
-const voiceNone = $('#voice-none');
 const voiceRow = $('#voice-row');
 const voiceName = $('#voice-name');
 const voiceVolume = $<HTMLInputElement>('#voice-volume');
 const voiceStart = $<HTMLInputElement>('#voice-start');
 const voiceDuck = $<HTMLInputElement>('#voice-duck');
 const voiceRemove = $<HTMLButtonElement>('#voice-remove');
+const voiceFile = $<HTMLSelectElement>('#voice-file');
+const voiceSplit = $<HTMLButtonElement>('#voice-split');
 const totalLabel = $('#video-total');
 const previewButton = $<HTMLButtonElement>('#video-preview-btn');
 const exportButton = $<HTMLButtonElement>('#video-export');
@@ -152,7 +173,7 @@ async function loadSpeech(): Promise<void> {
   window.clearTimeout(speechTimer);
   const state = getRenderedCanvas()?.state;
   const clips = state?.slides[state.activeSlide - 1]?.elements.filter(isClip) ?? [];
-  const videos = [...new Set([...clips.map((c) => c.video), ...(state?.voice ? [state.voice.src] : [])])];
+  const videos = [...new Set([...clips.map((c) => c.video), ...(state?.voice ?? []).map((v) => v.src)])];
   let finished = false;
   await Promise.all(
     videos.map(async (video) => {
@@ -265,7 +286,8 @@ function clipRow(el: CanvasElement, index: number): HTMLElement {
   const start = document.createElement('label');
   start.className = 'prop';
   const startText = document.createElement('span');
-  startText.textContent = `Clip ${index + 1} starts at (s)`;
+  start.title = 'Second of the clip at which it starts to play';
+  startText.textContent = `Clip ${index + 1} from (s)`;
   const startInput = document.createElement('input');
   startInput.type = 'number';
   startInput.min = '0';
@@ -314,6 +336,13 @@ function saveCaptions(on = true): void {
           plate: capPlate.checked,
           highlight: capHighlight.value,
           highlightColor: capHighlightColor.value,
+          x: Number(capX.value) / 100,
+          font: capFont.value,
+          color: capColor.value,
+          bold: capBold.checked,
+          uppercase: capUpper.checked,
+          plateColor: capPlateColor.value,
+          plateOpacity: Number(capPlateOpacity.value) / 100,
         }
       : // First time: a line of about 3% of the canvas height, in the lower third.
         { size: Math.round(state.height * 0.03), position: 0.74, color: '#ffffff', maxWords: 4, plate: true, highlight: 'none', highlightColor: '#ffd60a' },
@@ -344,6 +373,24 @@ const INSPECT_NAMES: Record<Inspect, string> = { scene: 'Scene', camera: 'Camera
 
 /** What the user pointed at last (null = nothing: a video then shows its scene). */
 let inspecting: Inspect | null = null;
+/** The two sound tracks made of clips: background music and voice-over. */
+export type Track = 'music' | 'voice';
+/** The clip of each track whose settings Properties shows (when it shows that track). */
+const soundClip: Record<Track, string> = { music: '', voice: '' };
+/** The sound clip whose settings are open, if any (the timeline marks it; S splits it). */
+export const selectedSoundClip = (): { track: Track; id: string } | null =>
+  inspecting === 'music' || inspecting === 'voice' ? { track: inspecting, id: soundClip[inspecting] } : null;
+/** Open the settings of one music or voice-over clip in Properties (the timeline's sound rows). */
+export function inspectSound(track: Track, id: string): void {
+  soundClip[track] = id;
+  inspect(track);
+  // Another clip of the same track: the timeline marks it, though Properties shows the same kind.
+  document.dispatchEvent(new CustomEvent('mini-canvas:inspect-changed'));
+}
+/** The clip of `track` Properties shows, if it is still there. */
+function currentClip<T extends Track>(state: CanvasState, track: T): CanvasState[T][number] | null {
+  return (state[track] as CanvasState[T][number][]).find((clip) => clip.id === soundClip[track]) ?? null;
+}
 /** The camera keyframe the frame on the canvas shows. */
 let camIndex = 0;
 
@@ -356,6 +403,41 @@ export function inspect(kind: Inspect): void {
   document.querySelector('.props')?.scrollTo({ top: 0 });
 }
 
+/** Fill the settings of the music and voice-over clips that are open (another clip = other values). */
+function syncSounds(state: CanvasState): void {
+  const clip = currentClip(state, 'music');
+  musicRow.hidden = !clip;
+  if (clip) {
+    const index = state.music.indexOf(clip);
+    musicName.textContent = `${state.music.length > 1 ? `${index + 1}. ` : ''}${clip.name || 'Music'}`;
+    if (document.activeElement !== musicVolume) musicVolume.value = String(Math.round(clip.volume * 100));
+    if (document.activeElement !== musicFadeIn) musicFadeIn.value = String(clip.fadeIn ?? 0);
+    if (document.activeElement !== musicFadeOut) musicFadeOut.value = String(clip.fadeOut ?? 1);
+    if (document.activeElement !== musicStart) musicStart.value = String(clip.start);
+    musicLoop.checked = clip.loop ?? false;
+    void fillSoundFiles(musicFile, clip.src);
+  }
+  const voice = currentClip(state, 'voice');
+  voiceRow.hidden = !voice;
+  if (voice) {
+    const index = state.voice.indexOf(voice);
+    voiceName.textContent = `${state.voice.length > 1 ? `${index + 1}. ` : ''}${voice.name || 'Voice-over'}`;
+    if (document.activeElement !== voiceVolume) voiceVolume.value = String(Math.round(voice.volume * 100));
+    if (document.activeElement !== voiceStart) voiceStart.value = String(voice.start);
+    voiceDuck.checked = voice.duck;
+    if (document.activeElement !== voiceDuckLevel) voiceDuckLevel.value = String(Math.round((voice.duckLevel ?? 0.3) * 100));
+    voiceDuckLevel.disabled = !voice.duck;
+    if (document.activeElement !== voiceFadeIn) voiceFadeIn.value = String(voice.fadeIn ?? 0);
+    if (document.activeElement !== voiceFadeOut) voiceFadeOut.value = String(voice.fadeOut ?? 0);
+    void fillSoundFiles(voiceFile, voice.src);
+    const spoken = JSON.stringify([voice.src, speech.get(voice.src), Boolean(state.captions)]);
+    if (spoken !== voiceSpeech.dataset.key) {
+      voiceSpeech.dataset.key = spoken;
+      voiceSpeech.replaceChildren(...speechRow({ id: '', video: voice.src }).childNodes);
+    }
+  }
+}
+
 function syncInspector(): void {
   const state = getRenderedCanvas()?.state;
   if (!state) return;
@@ -363,12 +445,13 @@ function syncInspector(): void {
   if (selected) inspecting = null;
   let kind: Inspect | null = selected ? null : (inspecting ?? (document.body.dataset.mode === 'video' ? 'scene' : null));
   // A sound that was removed has no settings left.
-  if ((kind === 'voice' && !state.voice) || (kind === 'music' && !state.music)) kind = inspecting = document.body.dataset.mode === 'video' ? 'scene' : null;
+  if ((kind === 'voice' && !currentClip(state, 'voice')) || (kind === 'music' && !currentClip(state, 'music'))) kind = inspecting = document.body.dataset.mode === 'video' ? 'scene' : null;
   for (const block of document.querySelectorAll<HTMLElement>('.insp')) block.hidden = block.dataset.insp !== kind;
   if (kind) {
     propsEmpty.hidden = true;
     propType.textContent = kind === 'scene' ? `Scene ${state.activeSlide}` : INSPECT_NAMES[kind];
   }
+  syncSounds(state);
   const before = document.body.dataset.inspect ?? '';
   document.body.dataset.inspect = kind ?? '';
 
@@ -401,7 +484,7 @@ function syncPanel(state: CanvasState): void {
     clipList.replaceChildren(...clips.map(clipRow));
   }
   // New clips on screen: find out where their transcripts stand.
-  const shown = [...clips.map((c) => c.video), state.voice?.src ?? ''].join('|');
+  const shown = [...clips.map((c) => c.video), ...state.voice.map((v) => v.src)].join('|');
   if (shown !== speechKey) {
     speechKey = shown;
     void loadSpeech();
@@ -417,38 +500,21 @@ function syncPanel(state: CanvasState): void {
     capHighlight.value = state.captions.highlight ?? 'none';
     capHighlightColor.value = state.captions.highlightColor ?? '#ffd60a';
     capHighlightColor.disabled = capHighlight.value === 'none';
+    const cap = state.captions;
+    if (document.activeElement !== capX) capX.value = String(Math.round((cap.x ?? 0.5) * 100));
+    capFont.value = cap.font ?? 'sans';
+    capColor.value = cap.color;
+    capBold.checked = cap.bold ?? (cap.highlight ?? 'none') !== 'none';
+    capUpper.checked = cap.uppercase ?? false;
+    capPlateColor.value = cap.plateColor ?? '#000000';
+    if (document.activeElement !== capPlateOpacity) capPlateOpacity.value = String(Math.round((cap.plateOpacity ?? 0.55) * 100));
+    capPlateColor.disabled = capPlateOpacity.disabled = !cap.plate;
   }
 
   syncKeyframes(camList, (slide.camera ?? []) as unknown as Key[], CAMERA_COLUMNS, `cam:${slide.id}`, slide.duration, (camera) =>
     void postAction({ action: 'set_scene', slide: number, camera }),
   );
 
-  musicRow.hidden = !state.music;
-  musicNone.hidden = Boolean(state.music);
-  if (state.music) {
-    musicName.textContent = state.music.name || 'Music';
-    if (document.activeElement !== musicVolume) musicVolume.value = String(Math.round(state.music.volume * 100));
-  }
-  voiceRow.hidden = !state.voice;
-  voiceNone.hidden = Boolean(state.voice);
-  if (state.voice) {
-    voiceName.textContent = state.voice.name || 'Voice-over';
-    if (document.activeElement !== voiceVolume) voiceVolume.value = String(Math.round(state.voice.volume * 100));
-    if (document.activeElement !== voiceStart) voiceStart.value = String(state.voice.start);
-    voiceDuck.checked = state.voice.duck;
-    const spoken = JSON.stringify([state.voice.src, speech.get(state.voice.src), Boolean(state.captions)]);
-    if (spoken !== voiceSpeech.dataset.key) {
-      voiceSpeech.dataset.key = spoken;
-      voiceSpeech.replaceChildren(...speechRow({ id: '', video: state.voice.src }).childNodes);
-    }
-  }
-
-  voiceOpen.hidden = !state.voice;
-  voiceOpen.textContent = `${state.voice?.name || 'Voice-over'}: volume, start, subtitles…`;
-  voiceOpen.title = voiceOpen.textContent;
-  musicOpen.hidden = !state.music;
-  musicOpen.textContent = `${state.music?.name || 'Music'}: volume…`;
-  musicOpen.title = musicOpen.textContent;
   syncInspector();
 
   const scenes = state.slides.length;
@@ -654,34 +720,119 @@ function saveAnimNumber(input: HTMLInputElement, field: 'animStart' | 'animDurat
 
 // ---------- Music ----------
 
-/** Use an uploaded sound file (Uploads menu) as the video's background music. */
-export async function useMusic(src: string, name: string, duration = 0, firstVolume = 0.8): Promise<void> {
-  const volume = getRenderedCanvas()?.state.music?.volume ?? firstVolume;
-  await postAction({ action: 'set_music', music: { src, volume, name: name.slice(0, 120), duration } });
+const newClipId = () => `m${Date.now().toString(36).slice(-6)}${Math.random().toString(36).slice(2, 6)}`;
+const videoSeconds = (state: CanvasState) => state.slides.reduce((sum, s) => sum + s.duration, 0);
+/** Replace the clips of a track. */
+const saveTrack = (track: Track, clips: object[]) =>
+  postAction(track === 'music' ? { action: 'set_music', music: clips } : { action: 'set_voice', voice: clips });
+/** What a new clip of `track` starts with, apart from its file and timing. */
+function newClipLooks(state: CanvasState, track: Track, firstVolume?: number): Record<string, unknown> {
+  if (track === 'music') return { volume: state.music.at(-1)?.volume ?? firstVolume ?? 0.8 };
+  const last = state.voice.at(-1);
+  return { volume: last?.volume ?? 1, duck: last?.duck ?? true, ...(last?.duckLevel !== undefined ? { duckLevel: last.duckLevel } : {}) };
 }
 
-/** Use an uploaded sound file as the video's voice-over: its own track, apart from the music. */
-export async function useVoice(src: string, name: string, duration = 0): Promise<void> {
-  const now = getRenderedCanvas()?.state.voice;
-  await postAction({
-    action: 'set_voice',
-    voice: { src, volume: now?.volume ?? 1, name: name.slice(0, 120), duration, start: now?.start ?? 0, duck: now?.duck ?? true },
-  });
+/**
+ * Add an uploaded sound file (Uploads menu, Sound tab) to the music or the voice-over, as a clip
+ * of its own: from the playhead (the second of the video the timeline shows), or from the start
+ * when the track is still empty. Its settings open in Properties.
+ */
+export async function addSound(track: Track, src: string, name: string, duration = 0, firstVolume?: number): Promise<void> {
+  const state = getRenderedCanvas()?.state;
+  if (!state) return;
+  const total = videoSeconds(state);
+  const at = state[track].length > 0 ? Math.min(Math.max(0, Number(document.body.dataset.playhead) || 0), Math.max(0, total - 0.5)) : 0;
+  const id = newClipId();
+  const clip = { ...newClipLooks(state, track, firstVolume), id, src, name: name.slice(0, 120), duration, start: Math.round(at * 10) / 10, offset: 0, length: 0 };
+  if (await saveTrack(track, [...state[track], clip])) inspectSound(track, id);
+}
+export const useMusic = (src: string, name: string, duration = 0, firstVolume = 0.8) => addSound('music', src, name, duration, firstVolume);
+export const useVoice = (src: string, name: string, duration = 0) => addSound('voice', src, name, duration);
+
+/**
+ * A sound made for the whole video (Sound tab: Generate music, or a voice-over made from the
+ * script): it takes the place of all the clips of its track, keeping how the first one sounded.
+ */
+export async function replaceSound(track: Track, src: string, name: string, duration = 0, volume?: number): Promise<boolean> {
+  const state = getRenderedCanvas()?.state;
+  if (!state) return false;
+  const id = newClipId();
+  const first = state[track][0];
+  const keep = first ? { volume: first.volume, fadeIn: first.fadeIn, fadeOut: first.fadeOut, ...('duck' in first ? { duck: first.duck, duckLevel: first.duckLevel } : {}) } : newClipLooks(state, track);
+  const start = track === 'voice' ? (first?.start ?? 0) : 0;
+  const clip = { ...keep, ...(volume !== undefined ? { volume } : {}), id, src, name: name.slice(0, 120), duration, start, offset: 0, length: 0 };
+  const done = await saveTrack(track, [clip]);
+  if (done) inspectSound(track, id);
+  return Boolean(done);
 }
 
-/** Take the music or the voice-over off the video (the file stays in Uploads). */
-export const removeSound = (track: 'music' | 'voice') =>
-  postAction(track === 'music' ? { action: 'set_music', music: null } : { action: 'set_voice', voice: null });
+/** Change clip `id` of a track (Properties, the timeline). */
+export function updateSoundClip(track: Track, id: string, change: Record<string, unknown>): Promise<unknown> {
+  const clips = (getRenderedCanvas()?.state[track] ?? []) as object[] as { id: string }[];
+  return saveTrack(track, clips.map((clip) => (clip.id === id ? { ...clip, ...change } : clip)));
+}
+
+/** Take clip `id` of a track off the video (the file stays in Uploads). */
+export function deleteSoundClip(track: Track, id: string): Promise<unknown> {
+  const clips = (getRenderedCanvas()?.state[track] ?? []) as object[] as { id: string }[];
+  return saveTrack(track, clips.filter((clip) => clip.id !== id));
+}
+
+/**
+ * Split clip `id` of a track at second `at` of the video: it stops there and a copy plays on from
+ * the same moment of its file, so nothing changes in how it sounds until one of them is changed.
+ */
+export async function splitSoundClip(track: Track, id: string, at: number): Promise<boolean> {
+  const state = getRenderedCanvas()?.state;
+  const clips = (state?.[track] ?? []) as CanvasState['music'][number][];
+  const clip = clips.find((c) => c.id === id);
+  if (!state || !clip) return false;
+  const { from, until } = musicSpan(clip, videoSeconds(state));
+  if (at <= from + 0.05 || at >= until - 0.05) return false;
+  const first = Math.round((at - from) * 100) / 100;
+  const nextOffset = clip.offset + first;
+  const second = {
+    ...clip,
+    id: newClipId(),
+    start: Math.round(at * 100) / 100,
+    offset: Math.round((clip.loop && clip.duration > 0 ? nextOffset % clip.duration : nextOffset) * 100) / 100,
+    length: clip.length > 0 ? Math.max(0.1, Math.round((clip.length - first) * 100) / 100) : 0,
+    fadeIn: 0, // the cut plays on: only the old outer ends keep their fades
+  };
+  const head = { ...clip, length: first, fadeOut: 0 };
+  const done = await saveTrack(track, clips.flatMap((c) => (c.id === id ? [head, second] : [c])));
+  if (done) inspectSound(track, second.id);
+  return Boolean(done);
+}
+
+/** The sound files of the Uploads, for "File" in a sound clip's settings (asked for when they open). */
+const filesFor = new WeakMap<HTMLSelectElement, string>();
+async function fillSoundFiles(select: HTMLSelectElement, current: string): Promise<void> {
+  if (filesFor.get(select) === current && select.options.length > 0) return;
+  filesFor.set(select, current);
+  try {
+    const res = await fetch('/api/library', { cache: 'no-store' });
+    const lib = (await res.json()) as { items: { kind: string; src: string; audio?: { name: string; duration: number } }[] };
+    const sounds = lib.items.filter((item) => item.kind === 'audio');
+    select.replaceChildren(...sounds.map((item) => new Option(item.audio?.name || 'Sound', item.src, false, item.src === current)));
+    if (!sounds.some((item) => item.src === current)) select.prepend(new Option('(this file)', current, true, true));
+    select.dataset.files = JSON.stringify(sounds.map((item) => [item.src, item.audio?.name ?? '', item.audio?.duration ?? 0]));
+  } catch {
+    /* the list stays as it was */
+  }
+}
+
 
 // ---------- Clips: adding and uploading (used by the Uploads menu, uploads.ts) ----------
 
 /** Add a clip to the active slide: its own ratio, as large as fits the canvas, centered. */
-export async function addClip(clip: ClipInfo): Promise<void> {
+export async function addClip(clip: ClipInfo, fill = false): Promise<void> {
   const state = getRenderedCanvas()?.state;
   if (!state) return;
-  const scale = Math.min(state.width / clip.width, state.height / clip.height);
-  const width = Math.round(clip.width * scale);
-  const height = Math.round(clip.height * scale);
+  // Fitted inside the canvas, or (`fill`) covering all of it, cropped to its ratio.
+  const scale = fill ? 1 : Math.min(state.width / clip.width, state.height / clip.height);
+  const width = fill ? state.width : Math.round(clip.width * scale);
+  const height = fill ? state.height : Math.round(clip.height * scale);
   const slide = state.slides[state.activeSlide - 1]!;
   const firstClip = !slide.elements.some(isClip);
   const added = await postAction({
@@ -707,7 +858,8 @@ export async function addClip(clip: ClipInfo): Promise<void> {
 export function uploadClip(file: File, query = '', onProgress?: (percent: number) => void): Promise<ClipInfo> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open('POST', `/api/videos${query}`);
+    // The file name goes along so the user (and the agent) can tell clips apart by it.
+    request.open('POST', `/api/videos${query}${query.includes('?') ? '&' : '?'}name=${encodeURIComponent(file.name)}`);
     request.setRequestHeader('content-type', file.type || 'application/octet-stream');
     request.upload.addEventListener('progress', (event) => {
       if (!event.lengthComputable) return;
@@ -748,10 +900,10 @@ interface Scene {
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 /** Text widths for the subtitles, measured the way the browser will draw them. */
-const measureText: Measure = (text, size, bold) => {
+const measureText: Measure = (text, size, bold, family = 'sans') => {
   measureContext ??= document.createElement('canvas').getContext('2d');
-  if (!measureContext) return text.length * size * 0.56;
-  measureContext.font = `${bold ? 700 : 400} ${size}px ${FONT_STACKS.sans}`;
+  if (!measureContext) return text.length * size * (family === 'mono' ? 0.62 : 0.56);
+  measureContext.font = `${bold ? 700 : 400} ${size}px ${FONT_STACKS[family] ?? FONT_STACKS.sans}`;
   return measureContext.measureText(text).width;
 };
 
@@ -845,6 +997,12 @@ function animate(scene: Playing, seconds: number): void {
   }
 }
 
+/** A clip of the music or of the voice-over in the preview, with its player. */
+interface Player<C extends { duration: number; start: number; offset: number; length: number; loop?: boolean } = CanvasState['music'][number]> {
+  clip: C;
+  audio: HTMLAudioElement;
+}
+
 let preview: {
   state: CanvasState;
   /** Second at which each scene starts. */
@@ -857,10 +1015,10 @@ let preview: {
   current: Playing | null;
   /** The previous scene while a transition plays over it (it keeps moving underneath). */
   leaving: Playing | null;
-  /** The background music, if the design has any. */
-  music: HTMLAudioElement | null;
-  /** The voice-over, if the design has one: it starts at its own second. */
-  voice: HTMLAudioElement | null;
+  /** The clips of the background music, each with its own player. */
+  music: Player[];
+  /** The clips of the voice-over, each with its own player. */
+  voice: Player<CanvasState['voice'][number]>[];
   /** Transcripts of the clips and of the voice-over, for the subtitles. */
   words: Map<string, Word[]>;
   frame: number;
@@ -895,59 +1053,61 @@ function reportPlayback(playing: boolean): void {
   document.dispatchEvent(new CustomEvent('mini-canvas:playback', { detail: { playing, scene: scene + 1, second: Math.max(0, seconds - preview.starts[scene]!) } }));
 }
 
-/** Seconds over which the music fades out at the end (as in the exported file). */
+/** Seconds over which the music fades out at the end, unless set (as in the exported file). */
 const MUSIC_FADE_SECONDS = 1;
 
-/** The seconds of the video during which the voice-over plays: [from, until). */
-function voiceWindow(): { from: number; until: number } | null {
-  const voice = preview?.state.voice;
-  if (!preview?.voice || !voice) return null;
-  const length = Number.isFinite(preview.voice.duration) && preview.voice.duration > 0 ? preview.voice.duration : voice.duration || preview.total;
-  return { from: voice.start, until: Math.min(preview.total, voice.start + length) };
+/** Length of a music clip's file: as the player knows it once loaded, else as stored. */
+const fileSeconds = (audio: HTMLAudioElement, clip: { duration: number }) => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : clip.duration);
+
+/** The seconds of the video a sound clip plays in (audio-mix.ts, as in the exported file). */
+function clipSpan(m: Player<{ duration: number; start: number; offset: number; length: number; loop?: boolean }>): { from: number; until: number } {
+  return musicSpan(m.clip, preview?.total ?? 0, fileSeconds(m.audio, m.clip));
 }
 
+/** Every sound clip of the preview: the music and the voice-over. */
+const players = (): Player<{ duration: number; start: number; offset: number; length: number; loop?: boolean }>[] => (preview ? [...preview.music, ...preview.voice] : []);
+
 /**
- * Keep the loudness in step with the position: the music fades out at the end and is turned
- * down while a voice-over that ducks it plays (as in the exported file).
+ * Keep the loudness in step with the position: every clip fades in and out at its own ends, and
+ * the music is turned down while a voice-over clip that ducks it plays (as in the exported file).
  */
 function setMusicVolume(seconds: number): void {
   if (!preview) return;
-  const window = voiceWindow();
-  if (preview.voice) preview.voice.volume = preview.state.voice?.volume ?? 1;
-  if (!preview.music) return;
-  const fade = Math.min(MUSIC_FADE_SECONDS, preview.total / 2);
-  const left = preview.total - seconds;
-  const duck = window && preview.state.voice?.duck ? duckAt(seconds, window.from, window.until) : 1;
-  preview.music.volume = Math.max(0, Math.min(1, (preview.state.music?.volume ?? 1) * Math.min(1, left / fade) * duck));
+  let duck = 1;
+  for (const v of preview.voice) {
+    const { from, until } = clipSpan(v);
+    const half = (until - from) / 2;
+    const faded = fadeAt(seconds, from, until, Math.min(v.clip.fadeIn ?? 0, half), Math.min(v.clip.fadeOut ?? 0, half));
+    v.audio.volume = Math.max(0, Math.min(1, v.clip.volume * faded));
+    if (v.clip.duck) duck = Math.min(duck, duckAt(seconds, from, until, v.clip.duckLevel));
+  }
+  for (const m of preview.music) {
+    const { from, until } = clipSpan(m);
+    const half = (until - from) / 2;
+    const fades = fadeAt(seconds, from, until, Math.min(m.clip.fadeIn ?? 0, half), Math.min(m.clip.fadeOut ?? MUSIC_FADE_SECONDS, half));
+    m.audio.volume = Math.max(0, Math.min(1, m.clip.volume * fades * duck));
+  }
+}
+
+/** While playing: start each sound clip when the position reaches it, stop it at its end. */
+function runMusic(seconds: number): void {
+  for (const m of players()) {
+    const { from, until } = clipSpan(m);
+    const inside = seconds >= from && seconds < until;
+    if (inside && m.audio.paused) {
+      m.audio.currentTime = musicFileTime(m.clip, seconds, fileSeconds(m.audio, m.clip));
+      void m.audio.play().catch(() => undefined);
+    } else if (!inside && !m.audio.paused) m.audio.pause();
+  }
 }
 
 /** Move the music and the voice-over to the position; outside their time they stay silent. */
 function seekMusic(seconds: number): void {
-  const music = preview?.music;
-  if (music) {
-    const length = Number.isFinite(music.duration) ? music.duration : Infinity;
-    if (seconds < length) music.currentTime = seconds;
-    else music.pause();
+  for (const m of players()) {
+    const { from, until } = clipSpan(m);
+    if (seconds >= from && seconds < until) m.audio.currentTime = musicFileTime(m.clip, seconds, fileSeconds(m.audio, m.clip));
+    else m.audio.pause();
   }
-  const window = voiceWindow();
-  if (preview?.voice && window) {
-    if (seconds >= window.from && seconds < window.until) preview.voice.currentTime = seconds - window.from;
-    else {
-      preview.voice.pause();
-      preview.voice.currentTime = 0;
-    }
-  }
-}
-
-/** While playing: start the voice-over when the position reaches it, stop it at its end. */
-function runVoice(seconds: number): void {
-  const window = voiceWindow();
-  if (!preview?.voice || !window) return;
-  const inside = seconds >= window.from && seconds < window.until;
-  if (inside && preview.voice.paused) {
-    preview.voice.currentTime = seconds - window.from;
-    void preview.voice.play().catch(() => undefined);
-  } else if (!inside && !preview.voice.paused) preview.voice.pause();
 }
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"></path></svg>';
@@ -1018,7 +1178,7 @@ function tick(): void {
   else if (preview.current) animate(preview.current, seconds);
   if (preview.leaving) animate(preview.leaving, seconds);
   setMusicVolume(seconds);
-  runVoice(seconds);
+  runMusic(seconds);
   showTime(seconds);
   reportPlayback(true);
   preview.frame = requestAnimationFrame(tick);
@@ -1029,13 +1189,9 @@ function playPreview(): void {
   if (preview.position >= preview.total) seekPreview(0); // at the end: start over
   preview.startedAt = performance.now();
   for (const { video } of preview.current?.videos ?? []) void video.play().catch(() => undefined);
-  if (preview.music) {
-    seekMusic(preview.position);
-    setMusicVolume(preview.position);
-    const length = Number.isFinite(preview.music.duration) ? preview.music.duration : Infinity;
-    if (preview.position < length) void preview.music.play().catch(() => undefined);
-  } else seekMusic(preview.position);
-  runVoice(preview.position);
+  seekMusic(preview.position);
+  setMusicVolume(preview.position);
+  runMusic(preview.position);
   playButton.innerHTML = PAUSE_ICON;
   playButton.setAttribute('aria-label', 'Pause');
   preview.frame = requestAnimationFrame(tick);
@@ -1047,8 +1203,7 @@ function pausePreview(): void {
   preview.startedAt = null;
   cancelAnimationFrame(preview.frame);
   stage.querySelectorAll('video').forEach((video) => video.pause());
-  preview.music?.pause();
-  preview.voice?.pause();
+  for (const m of players()) m.audio.pause();
   playButton.innerHTML = PLAY_ICON;
   playButton.setAttribute('aria-label', 'Play');
 }
@@ -1063,7 +1218,7 @@ function seekPreview(seconds: number): void {
   preview.current = preview.leaving = null;
   seekMusic(preview.position);
   setMusicVolume(preview.position);
-  if (playing && preview.music?.paused && preview.position < (preview.music.duration || Infinity)) void preview.music.play().catch(() => undefined);
+  if (playing) runMusic(preview.position);
   enterScene(sceneAt(Math.min(preview.position, preview.total - 0.001)), preview.position, false);
   showTime(preview.position);
 }
@@ -1083,7 +1238,7 @@ export async function openPreview(at?: number, paused = false): Promise<void> {
   // Subtitles need the transcripts of every clip in the design.
   const words = new Map<string, Word[]>();
   if (state.captions) {
-    const videos = [...new Set([...state.slides.flatMap((s) => s.elements.filter(isClip).map((c) => c.video)), ...(state.voice ? [state.voice.src] : [])])];
+    const videos = [...new Set([...state.slides.flatMap((s) => s.elements.filter(isClip).map((c) => c.video)), ...state.voice.map((v) => v.src)])];
     await Promise.all(
       videos.map(async (video) => {
         const found = await fetchSpeech(video, true);
@@ -1098,10 +1253,17 @@ export async function openPreview(at?: number, paused = false): Promise<void> {
     starts.push(total);
     total += slide.duration;
   }
-  const music = state.music ? new Audio(state.music.src) : null;
-  if (music) music.preload = 'auto';
-  const voice = state.voice ? new Audio(state.voice.src) : null;
-  if (voice) voice.preload = 'auto';
+  const music = state.music.map((clip) => {
+    const audio = new Audio(clip.src);
+    audio.preload = 'auto';
+    audio.loop = Boolean(clip.loop); // starts again by itself when its file ends before the clip
+    return { clip, audio };
+  });
+  const voice = state.voice.map((clip) => {
+    const audio = new Audio(clip.src);
+    audio.preload = 'auto';
+    return { clip, audio };
+  });
   preview = { state, starts, total, position: 0, startedAt: null, current: null, leaving: null, music, voice, words, frame: 0 };
   inline = !timelinePanel.hidden;
   if (inline) {
@@ -1166,8 +1328,8 @@ export function closePreview(): void {
     stage.removeAttribute('title');
     dialog.prepend(stage);
   }
-  preview.music?.removeAttribute('src'); // stop loading the music
-  preview.voice?.removeAttribute('src');
+  for (const m of players()) m.audio.removeAttribute('src'); // stop loading the sound
+
   preview = null;
   stage.replaceChildren(); // also stops and frees the <video> elements
   if (dialog.open) dialog.close();
@@ -1230,8 +1392,6 @@ export function initVideo(): void {
     syncInspector();
   });
   $('#scene-open').addEventListener('click', () => inspect('scene'));
-  voiceOpen.addEventListener('click', () => inspect('voice'));
-  musicOpen.addEventListener('click', () => inspect('music'));
   document.addEventListener('mini-canvas:inspect', (event) => inspect((event as CustomEvent<Inspect>).detail));
   // The keyframe being edited is the one the frame on the canvas shows.
   camList.addEventListener('focusin', (event) => {
@@ -1254,15 +1414,43 @@ export function initVideo(): void {
   animDuration.addEventListener('change', () => saveAnimNumber(animDuration, 'animDuration'));
   animEnd.addEventListener('change', () => saveAnimNumber(animEnd, 'animEnd'));
 
-  musicVolume.addEventListener('change', () => {
-    const music = getRenderedCanvas()?.state.music;
-    if (music) void postAction({ action: 'set_music', music: { ...music, volume: Number(musicVolume.value) / 100 } });
+  /** File, Split and Delete work the same for a music clip and a voice-over clip. */
+  const clipControls = (track: Track, file: HTMLSelectElement, split: HTMLButtonElement, remove: HTMLButtonElement) => {
+    // Another file in the same place: it plays from its own start, as long as the clip was.
+    file.addEventListener('change', () => {
+      const files = JSON.parse(file.dataset.files ?? '[]') as [string, string, number][];
+      const picked = files.find(([src]) => src === file.value);
+      if (picked && soundClip[track]) void updateSoundClip(track, soundClip[track], { src: picked[0], name: picked[1].slice(0, 120), duration: picked[2], offset: 0 });
+    });
+    split.addEventListener('click', () => {
+      if (soundClip[track]) void splitSoundClip(track, soundClip[track], Number(document.body.dataset.playhead) || 0);
+    });
+    remove.addEventListener('click', () => {
+      if (soundClip[track]) void deleteSoundClip(track, soundClip[track]);
+    });
+  };
+  clipControls('music', musicFile, musicSplit, musicRemove);
+  clipControls('voice', voiceFile, voiceSplit, voiceRemove);
+  const saveMusic = (change: Partial<CanvasState['music'][number]>) => {
+    if (soundClip.music) void updateSoundClip('music', soundClip.music, change);
+  };
+  musicStart.addEventListener('change', () => {
+    const start = Number(musicStart.value);
+    if (musicStart.value !== '' && Number.isFinite(start) && start >= 0) saveMusic({ start: Math.round(start * 10) / 10 });
   });
-  musicRemove.addEventListener('click', () => void removeSound('music'));
+  musicVolume.addEventListener('change', () => saveMusic({ volume: Number(musicVolume.value) / 100 }));
+  musicFadeIn.addEventListener('change', () => {
+    const value = fadeSeconds(musicFadeIn);
+    if (value !== null) saveMusic({ fadeIn: value });
+  });
+  musicFadeOut.addEventListener('change', () => {
+    const value = fadeSeconds(musicFadeOut);
+    if (value !== null) saveMusic({ fadeOut: value });
+  });
+  musicLoop.addEventListener('change', () => saveMusic({ loop: musicLoop.checked }));
 
-  const saveVoice = (change: Record<string, unknown>) => {
-    const voice = getRenderedCanvas()?.state.voice;
-    if (voice) void postAction({ action: 'set_voice', voice: { ...voice, ...change } });
+  const saveVoice = (change: Partial<CanvasState['voice'][number]>) => {
+    if (soundClip.voice) void updateSoundClip('voice', soundClip.voice, change);
   };
   voiceVolume.addEventListener('change', () => saveVoice({ volume: Number(voiceVolume.value) / 100 }));
   voiceStart.addEventListener('change', () => {
@@ -1270,10 +1458,20 @@ export function initVideo(): void {
     if (Number.isFinite(start) && start >= 0) saveVoice({ start: Math.round(start * 10) / 10 });
   });
   voiceDuck.addEventListener('change', () => saveVoice({ duck: voiceDuck.checked }));
-  voiceRemove.addEventListener('click', () => void removeSound('voice'));
+  voiceDuckLevel.addEventListener('change', () => saveVoice({ duckLevel: Number(voiceDuckLevel.value) / 100 }));
+  voiceFadeIn.addEventListener('change', () => {
+    const value = fadeSeconds(voiceFadeIn);
+    if (value !== null) saveVoice({ fadeIn: value });
+  });
+  voiceFadeOut.addEventListener('change', () => {
+    const value = fadeSeconds(voiceFadeOut);
+    if (value !== null) saveVoice({ fadeOut: value });
+  });
 
   capOn.addEventListener('change', () => saveCaptions(capOn.checked));
-  for (const input of [capSize, capWords, capPosition, capPlate, capHighlight, capHighlightColor]) input.addEventListener('change', () => saveCaptions());
+  for (const input of [capSize, capWords, capPosition, capPlate, capHighlight, capHighlightColor, capX, capFont, capColor, capBold, capUpper, capPlateColor, capPlateOpacity]) {
+    input.addEventListener('change', () => saveCaptions());
+  }
 
   camAdd.addEventListener('click', () => {
     const state = getRenderedCanvas()?.state;

@@ -314,6 +314,7 @@ async function applyStore(store: DesignStore): Promise<void> {
   if (changed) {
     restoreHistory();
     await refreshCanvas(); // the working canvas on the server already belongs to the new design
+    document.dispatchEvent(new CustomEvent('mini-canvas:design-changed'));
   }
 }
 

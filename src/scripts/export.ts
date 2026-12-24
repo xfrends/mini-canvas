@@ -7,6 +7,9 @@
  * - "Download all slides (ZIP)"  : all carousel slides in one archive (slide-01.png, ...)
  * - "Download as PowerPoint (PPTX)": built on the server (lib/export-pptx.ts), all slides, editable
  *
+ * Which of them the menu offers depends on the canvas size (see DOWNLOADS): a video size only
+ * downloads the video (MP4, video.ts), IG Feed PNG and ZIP, a slide PNG, ZIP and PPTX.
+ *
  * File size = the current canvas size. For another size, convert the canvas
  * first with the Convert button.
  */
@@ -18,7 +21,17 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const button = document.querySelector<HTMLButtonElement>('#download')!;
 const allButton = document.querySelector<HTMLButtonElement>('#download-all')!;
 const pptxButton = document.querySelector<HTMLButtonElement>('#download-pptx')!;
+const videoButton = document.querySelector<HTMLButtonElement>('#download-video')!;
 const shareButton = document.querySelector<HTMLButtonElement>('#share')!;
+
+type Download = 'png' | 'zip' | 'pptx' | 'video';
+/** The downloads each canvas size offers in the Share menu. */
+const DOWNLOADS: Record<CanvasState['preset'], Download[]> = {
+  youtube: ['video'],
+  'ig-reels': ['video'],
+  'ig-feed': ['png', 'zip'],
+  thumbnail: ['png', 'zip', 'pptx'],
+};
 const menu = document.querySelector<HTMLElement>('#pop-share')!;
 
 interface Target {
@@ -238,8 +251,12 @@ export function initExport(): void {
     menu.hidePopover();
     void downloadPptx();
   });
-  // The "all slides" option is only relevant for a carousel.
+  // Only the downloads that suit the canvas size.
   onCanvasChange((state) => {
-    allButton.hidden = state.slides.length < 2;
+    const offered = new Set(DOWNLOADS[state.preset] ?? ['png', 'zip', 'pptx', 'video']);
+    button.hidden = !offered.has('png');
+    allButton.hidden = !offered.has('zip');
+    pptxButton.hidden = !offered.has('pptx');
+    videoButton.hidden = !offered.has('video');
   });
 }

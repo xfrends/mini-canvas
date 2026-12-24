@@ -120,7 +120,7 @@ export function isVideoDesign(state: CanvasState): boolean {
   return (
     state.preset === 'youtube' ||
     state.preset === 'ig-reels' ||
-    Boolean(state.music || state.voice || state.captions) ||
+    Boolean(state.music.length > 0 || state.voice.length > 0 || state.captions) ||
     state.slides.some(
       (s) =>
         s.duration !== 4 ||

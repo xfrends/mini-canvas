@@ -336,6 +336,7 @@ export function deleteDesign(id: string): Promise<DesignStore | null> {
     if (!removed) return null;
     store.designs = store.designs.filter((s) => s.id !== id);
     await rm(canvasFileOf(id), { force: true });
+    await rm(dataPath(`voice-scripts/${id}.txt`), { force: true }); // its voice-over script (voice-script.ts)
 
     if (store.activeId === id) {
       // Stay in the same project: its next newest design, or a new empty one.

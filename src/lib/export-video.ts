@@ -37,7 +37,7 @@ import path from 'node:path';
 import type { Writable } from 'node:stream';
 import { cameraTrack, hasCamera, isAnimated, isTimedStill, timeWindow, type Ease, type Resolved } from '../scripts/animation.ts';
 import { captionElements, type Word } from '../scripts/captions.ts';
-import { DUCK_LEVEL, DUCK_RAMP_SECONDS } from '../scripts/audio-mix.ts';
+import { DUCK_LEVEL, DUCK_RAMP_SECONDS, musicSpan } from '../scripts/audio-mix.ts';
 import { audioFileOf, audioSeconds } from './audio.ts';
 import { TRANSITION_SECONDS, type CanvasState } from './canvas.ts';
 import { createMotionRenderer, createTextMeasure, renderLayerPng, slideBackgroundHex } from './render-png.ts';
@@ -331,54 +331,77 @@ async function renderScene(state: CanvasState, slide: Slide, captions: Element[]
   );
 }
 
-/** Seconds over which the music fades out at the end of the video. */
+/** Seconds over which the music fades out at the end of the video, unless it says otherwise. */
 const MUSIC_FADE_SECONDS = 1;
+
+/** Index of the input just added to `inputs` (the joined scenes are input 0). */
+const inputIndex = (inputs: string[]) => inputs.filter((arg) => arg === '-i').length;
 
 /**
  * The joined scenes as the final MP4: sound encoded once, with the two extra tracks mixed in.
- * The music runs under the whole video and fades out at the end; the voice-over starts at its
- * second and plays once, and (if it ducks) the music is turned down while it plays.
+ * Each music and voice-over clip plays in its own stretch of the video, from its own second of its
+ * file (again from the start of the file if it loops), with its fades, and the music is turned
+ * down while a voice-over clip that ducks it plays. The same rules as the preview (scripts/audio-mix.ts).
  */
 async function finish(state: CanvasState, total: number, joined: string, output: string) {
-  // null: no such track, or its file is gone.
-  const music = state.music ? await audioFileOf(state.music.src) : null;
-  const voice = state.voice && state.voice.start < total ? await audioFileOf(state.voice.src) : null;
-  const fade = Math.min(MUSIC_FADE_SECONDS, total / 2);
+  // Clips whose file is gone are left out.
+  const found = async <C extends { src: string }>(clips: C[]) =>
+    (await Promise.all(clips.map(async (clip) => ({ clip, file: await audioFileOf(clip.src) })))).filter((m): m is { clip: C; file: string } => m.file !== null);
+  const music = await found(state.music);
+  const voice = await found(state.voice);
   const inputs: string[] = [];
   const graph: string[] = [];
   const mixed = ['[0:a]'];
   const clean = 'aresample=48000,aformat=channel_layouts=stereo';
 
-  if (music) {
-    inputs.push('-i', music);
-    let duck = '';
-    if (voice && state.voice!.duck) {
-      // The same curve as duckAt() in scripts/audio-mix.ts, written for ffmpeg. Numbers go in
-      // brackets: the ramp may start before 0, and "t--0.4" is not an expression.
-      const from = state.voice!.start;
-      const until = Math.min(total, from + ((await audioSeconds(voice)) || total));
-      const n = (value: number) => `(${value.toFixed(3)})`;
-      const r = DUCK_RAMP_SECONDS;
-      const low = DUCK_LEVEL;
+  /** The seconds of the video each clip plays in, from the real length of its file. */
+  const spans = async <C extends { duration: number; start: number; offset: number; length: number; loop?: boolean }>(clips: { clip: C; file: string }[]) =>
+    Promise.all(clips.map(async (m) => ({ ...m, ...musicSpan(m.clip, total, (await audioSeconds(m.file)) || m.clip.duration) })));
+  const musicClips = await spans(music);
+  const voiceClips = await spans(voice);
+
+  // The music goes down under each voice-over clip that ducks it: the same curve as duckAt() in
+  // scripts/audio-mix.ts, written for ffmpeg over the seconds of the video, and the lowest of
+  // them where clips meet (as the preview does). Numbers go in brackets: the ramp may start
+  // before 0, and "t--0.4" is not an expression.
+  const n = (value: number) => `(${value.toFixed(3)})`;
+  const r = DUCK_RAMP_SECONDS;
+  const curves = voiceClips
+    .filter((v) => v.clip.duck && v.until - v.from > 0.01)
+    .map(({ clip, from, until }) => {
+      const low = clip.duckLevel ?? DUCK_LEVEL;
       const down = `1-${n(1 - low)}*(t-${n(from - r)})/${n(r)}`;
       const up = `${n(low)}+${n(1 - low)}*(t-${n(until)})/${n(r)}`;
-      duck = `,volume='if(lte(t,${n(from - r)})+gte(t,${n(until + r)}),1,if(lt(t,${n(from)}),${down},if(gt(t,${n(until)}),${up},${n(low)})))':eval=frame`;
-    }
+      return `if(lte(t,${n(from - r)})+gte(t,${n(until + r)}),1,if(lt(t,${n(from)}),${down},if(gt(t,${n(until)}),${up},${n(low)})))`;
+    });
+  const duck = curves.length > 0 ? `,volume='${curves.reduce((all, curve) => `min(${all},${curve})`)}':eval=frame` : '';
+
+  /** One clip: cut to its part of the file, faded in its own time, then moved to its second of the video. */
+  const place = (
+    label: string,
+    { clip, file, from, until }: { clip: { offset: number; volume: number; fadeIn?: number; fadeOut?: number; loop?: boolean }; file: string; from: number; until: number },
+    fadeOutDefault: number,
+    after = '',
+  ) => {
+    const length = until - from;
+    if (length <= 0.01) return;
+    // A looping file is read again and again; the part heard starts at `offset` of it.
+    inputs.push(...(clip.loop ? ['-stream_loop', '-1'] : []), '-i', file);
+    const fadeIn = Math.min(clip.fadeIn ?? 0, length / 2);
+    const fadeOut = Math.min(clip.fadeOut ?? fadeOutDefault, length / 2);
+    const fades =
+      (fadeIn > 0 ? `,afade=t=in:st=0:d=${seconds(fadeIn)}` : '') + (fadeOut > 0 ? `,afade=t=out:st=${seconds(length - fadeOut)}:d=${seconds(fadeOut)}` : '');
+    // After adelay, `t` (of the duck) is the second of the video. The samples are numbered again
+    // there: adelay leaves wrong times on a clip cut from the middle of its file, and apad would
+    // then put it at the start of the video.
     graph.push(
-      `[${inputs.length / 2}:a]${clean},volume=${state.music!.volume.toFixed(3)}${duck},` +
-        `atrim=0:${seconds(total)},afade=t=out:st=${seconds(total - fade)}:d=${seconds(fade)},apad[music]`,
+      `[${inputIndex(inputs)}:a]${clean},atrim=start=${seconds(clip.offset)},asetpts=N/SR/TB,atrim=0:${seconds(length)},` +
+        `volume=${clip.volume.toFixed(3)}${fades},adelay=${Math.round(from * 1000)}:all=1,asetpts=N/SR/TB,apad${after},atrim=0:${seconds(total)}[${label}]`,
     );
-    mixed.push('[music]');
-  }
-  if (voice) {
-    inputs.push('-i', voice);
-    const delay = Math.round(state.voice!.start * 1000);
-    graph.push(
-      `[${inputs.length / 2}:a]${clean},volume=${state.voice!.volume.toFixed(3)},adelay=${delay}:all=1,` +
-        `atrim=0:${seconds(total)},apad[voice]`,
-    );
-    mixed.push('[voice]');
-  }
+    mixed.push(`[${label}]`);
+  };
+  musicClips.forEach((m, i) => place(`music${i}`, m, MUSIC_FADE_SECONDS, duck));
+  voiceClips.forEach((v, i) => place(`voice${i}`, v, 0));
   if (mixed.length > 1) graph.push(`${mixed.join('')}amix=inputs=${mixed.length}:normalize=0:duration=first[a]`);
 
   await runTool(ffmpegBin(), [
@@ -442,7 +465,7 @@ async function joinScenes(state: CanvasState, files: string[], lengths: number[]
 async function transcripts(state: CanvasState): Promise<(video: string) => Word[] | undefined> {
   const found = new Map<string, Word[]>();
   if (state.captions) {
-    if (state.voice) found.set(state.voice.src, (await readTranscript(state.voice.src))?.words ?? []);
+    for (const voice of state.voice) if (!found.has(voice.src)) found.set(voice.src, (await readTranscript(voice.src))?.words ?? []);
     for (const slide of state.slides) {
       for (const el of slide.elements) {
         if (el.type !== 'video' || !el.video || found.has(el.video)) continue;
