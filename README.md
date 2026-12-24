@@ -35,9 +35,10 @@ A 36-second reel for Reels / Shorts (1080 × 1920), built and exported in the vi
 ![Chat panel with a conversation next to the canvas](docs/screenshots/ui-chat.png)
 
 **Uploads.** Images, video and music in the References, Assets and Raw video folders; the agent
-is told what is in each and how to use it.
+is told what is in each and how to use it. **This design** holds the open design's own files,
+**Shared** the ones every design of the project uses. Click a file to choose what to do with it.
 
-![Uploads menu with the three folders next to a Reels canvas](docs/screenshots/ui-uploads.png)
+![Uploads menu with the This design and Shared tabs, and the menu of one picture, next to a Reels canvas](docs/screenshots/ui-uploads.png)
 
 **Elements.** Shapes, lines, flowchart and network items to add by hand; the selected
 element can be edited in the toolbar and in the Properties + Layers panel.
@@ -52,11 +53,12 @@ element can be edited in the toolbar and in the Properties + Layers panel.
 
 ![Designs panel listing saved designs](docs/screenshots/ui-designs.png)
 
-**Video editor.** Every scene with its elements as rows in the timeline under the canvas, with
-Subtitles, Voice-over and Music as the last rows; the Sound tab on the left makes or chooses
-the voice-over and the music.
+**Video editor.** Elements, subtitles, voice-over and music as rows in the timeline under the
+canvas, for one scene or (as here) the whole video. Voice-over and music are clips to move, trim
+and split; the selected one has its settings on the right. The Sound tab on the left lists the
+recordings and music to use, and generates new ones.
 
-![Video editor: the Sound tab, a Reels canvas and the timeline under it](docs/screenshots/ui-video.png)
+![Video editor: the Sound tab, a Reels canvas, and the timeline of the whole video with split voice-over and music](docs/screenshots/ui-video.png)
 
 ## Prerequisites
 
