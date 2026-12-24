@@ -71,7 +71,7 @@ export function startExport(state: CanvasState, title: string, designId: string)
 export function exportStatus(id: string) {
   const job = jobs.get(id);
   if (!job) return null;
-  return { id: job.id, status: job.status, progress: job.progress, seconds: job.seconds, error: job.error };
+  return { id: job.id, designId: job.designId, status: job.status, progress: job.progress, seconds: job.seconds, error: job.error };
 }
 
 /** The finished file of a job as a download; null if the job doesn't exist or isn't done. */

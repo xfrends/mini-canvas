@@ -21,7 +21,7 @@ A 6-slide Instagram feed carousel (1080 × 1440):
 
 ![6-slide feed carousel made by the agent](docs/screenshots/result-feed.png)
 
-A 36-second reel for Reels / Shorts (1080 × 1920), built and exported in the video editor:
+A 46-second reel for Reels / Shorts (1080 × 1920), built and exported in the video editor:
 [docs/videos/reel-fitur-video.mp4](docs/videos/reel-fitur-video.mp4).
 
 ## Screenshots
@@ -556,8 +556,10 @@ another origin are allowed (CORS) as long as they carry the key.
 | `POST /api/v1/designs` | Create a design: `{ title?, preset?, designSystem?, designSystemUrl? }` (it goes into the project of the active design) |
 | `GET /api/v1/designs/:id` | Design details, canvas contents, download links |
 | `DELETE /api/v1/designs/:id` | Delete a design |
-| `POST /api/v1/designs/:id/chat` | Send a message: `{ message, agent?, model?, attachments?, stream? }` |
+| `POST /api/v1/designs/:id/chat` | Send a message: `{ message, agent?, model?, attachments?, stream?, async? }` |
 | `POST /api/v1/uploads` | Upload an image (raw body or multipart field `file`) → `{ src }` |
+| `POST /api/v1/videos` | Upload a video clip (raw body, or multipart field `file` up to 100 MB): `?design=&name=&folder=raw\|asset\|reference&shared=1` → `{ video, poster, duration, … }` |
+| `POST /api/v1/audio` | Upload music or a voice recording, the same way → `{ src, duration, name, folder }` |
 | `POST /api/v1/images/import` | Download an image from a public URL into the uploads: `{ url }` → `{ src, width, height }` (SVG becomes PNG) |
 | `POST /api/v1/images/svg` | Draw SVG markup into a PNG in the uploads: `{ svg, width? }` → `{ src, width, height }` |
 | `GET /api/v1/images/search` | Stock photos: `?query=&orientation=&count=` → `{ providers, photos }`; needs `PEXELS_API_KEY` or `UNSPLASH_ACCESS_KEY` |
@@ -565,6 +567,10 @@ another origin are allowed (CORS) as long as they carry the key.
 | `GET /api/v1/designs/:id/download` | Download all slides as a ZIP of PNGs |
 | `GET /api/v1/designs/:id/pptx` | Download all slides as one editable PowerPoint file (`.pptx`) |
 | `GET /api/v1/designs/:id/video` | Render the design as an MP4 video (each slide a scene); waits until done, so use a long timeout |
+| `POST /api/v1/designs/:id/video` | Render the MP4 as a job: `202 { job }` |
+| `GET /api/v1/jobs/:id` | State of a job; `DELETE` stops a running chat job |
+| `GET /api/v1/jobs/:id/file` | The MP4 of a finished video job (kept for 30 minutes) |
+| `POST /api/v1/mcp` | MCP server over HTTP, see [MCP over HTTP](#mcp-over-http) |
 
 A complete example flow:
 
@@ -596,6 +602,13 @@ Things to know:
 - **Chat reply** (without `stream`): `{ ok, reply, steps: [{ tool, ok }], errors, design, canvas }`;
   `canvas.slides[].png` holds the download link for each slide. With `"stream": true` the reply is
   Server-Sent Events: `start`, `text`, `tool`, `error`, then `done`. The shape is the same for all three agents.
+- **Jobs.** With `"async": true` a chat answers `202 { job }` as soon as the agent has started and goes
+  on without the connection. Ask `GET /api/v1/jobs/:id` every 10 seconds or so until `status` is no
+  longer `running` (`done`, `error` or `canceled`); `result` then holds the normal chat reply. Without
+  `async`, closing the connection stops the agent. Jobs are kept in memory: a server restart forgets
+  them, and a chat's answer is kept for 24 hours.
+- **Editing raw video**: upload the clip with `POST /api/v1/videos?design=<id>`, then ask for the edit in
+  a chat on that design; the agent finds the clip by itself. `design` is the active design if left out.
 - **One agent at a time.** There is only one working canvas, so a second chat while the agent is
   still working gets a `409`. Sending a chat to another design makes that design active; the UI in
   the browser switches over within a few seconds.
@@ -608,6 +621,28 @@ Things to know:
 - Status codes: `400` invalid body, `401` wrong key, `404` design/slide not found,
   `409` the agent is working, `415` unsupported upload format, `422` the design system website
   could not be read.
+
+### MCP over HTTP
+
+`/api/v1/mcp` is an MCP server (Streamable HTTP, same API key) for agents such as Hermes or n8n's
+AI Agent. Its tools work on whole designs: `create_design`, `list_designs`, `generate` (returns a
+job), `get_status`, `export` (`png`, `zip`, `pptx`, `mp4`). Video and audio files are uploaded through the REST
+endpoints above. (The stdio server in `mcp-server/` is another one: it edits single elements of
+the active design and is meant for the agent CLIs this app starts.)
+
+- **Hermes** (`~/.hermes/config.yaml`):
+
+  ```yaml
+  mcp_servers:
+    mini_canvas:
+      url: http://127.0.0.1:4321/api/v1/mcp
+      headers:
+        Authorization: "Bearer <key>"
+      timeout: 120
+  ```
+
+- **n8n**: *MCP Client Tool* node, transport *HTTP Streamable*, the same address, authentication
+  *Bearer* or *Header Auth*. This needs an n8n version whose node offers HTTP Streamable.
 
 ### Calling the API from another server (n8n, Hermes, etc.)
 
@@ -696,6 +731,8 @@ A `401` reply means the key is wrong; `403` means the domain is not in `CANVAS_A
 | Send a chat | `POST .../designs/{{ $json.design.id }}/chat`, JSON body `{ "message": "...", "agent": "claude" }`; raise **Options → Timeout** to 600000 ms |
 | Attach an image | `POST .../uploads`, Body Content Type *Form-Data*, field `file` of type *n8n Binary File*; use the `src` from the reply in `attachments` |
 | Download the result | `GET` to `canvas.slides[0].png` from the chat reply, **Response Format** = *File* |
+| Upload raw video | `POST .../videos?design=<id>&name=clip.mp4`, Body Content Type *n8n Binary File* |
+| Long work as a job | Add `"async": true` to the chat body (or `POST .../video`), then loop *Wait* 10 s → `GET {{ $json.job.url }}` until `job.status` is not `running` |
 
 Notes:
 

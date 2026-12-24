@@ -92,7 +92,7 @@ export async function libraryNote(message = ''): Promise<{ note: string; hasFile
   };
   const describe = async (item: LibraryItem): Promise<string> => {
     const where = `[${pathOf(item.folder)}${item.shared ? ', shared by the designs of this project' : ''}]`;
-    if (item.kind === 'audio') return `${where} music "${item.audio?.name || 'Music'}" (the user sets the video's music, you cannot)`;
+    if (item.kind === 'audio') return `${where} sound "${item.audio?.name || 'Music'}"${item.audio ? ` ${item.audio.duration}s` : ''}, src: ${item.src} (goes on the video as music or voice-over with set_sound, when the user asks for it)`;
     // A clip is looked at through its poster frame, which is an uploaded image.
     const file = await uploadFileOf(item.src);
     const look = file ? `, file: ${file}` : '';

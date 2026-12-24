@@ -1,7 +1,7 @@
 /** Shared data shapes and helpers for the /api/v1 endpoints (API for other applications). */
 import type { CanvasState } from './canvas.ts';
 import { json } from './http.ts';
-import { DESIGN_ID_RE, getDesigns, isChatRunning, switchDesign, type Design } from './designs.ts';
+import { DESIGN_ID_RE, getDesigns, type Design } from './designs.ts';
 import './env.ts';
 
 export const notFound = () => json({ error: 'Design not found.' }, 404);
@@ -61,14 +61,4 @@ export async function findDesign(id: string | undefined): Promise<{ design: Desi
   const store = await getDesigns();
   const design = store.designs.find((s) => s.id === id);
   return design ? { design, activeId: store.activeId } : undefined;
-}
-
-/**
- * Make design `id` active (its working canvas is loaded too). Returns an error
- * Response if that's not possible, or null on success.
- */
-export async function activate(id: string, activeId: string): Promise<Response | null> {
-  if (id === activeId) return null;
-  if (isChatRunning()) return busy();
-  return (await switchDesign(id)) ? null : notFound();
 }

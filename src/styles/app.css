@@ -2703,6 +2703,8 @@ input[type='range']:disabled {
 
 .ds-origin span {
   flex: 1;
+  /* no width of its own: a long address must not widen the dialog */
+  width: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

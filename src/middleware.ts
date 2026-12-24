@@ -27,7 +27,7 @@ const isPublicPath = (pathname: string) =>
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type, x-api-key',
+  'access-control-allow-headers': 'authorization, content-type, x-api-key, mcp-protocol-version',
   'access-control-expose-headers': 'content-disposition',
   'access-control-max-age': '600',
 };

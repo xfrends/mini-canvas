@@ -83,7 +83,7 @@ change, attach images, and download the finished slides as PNG. Use only what is
                                  elements = [{ slide, elements: [{ id, type, x, y, width, height, fill, text, ... }] }]
                                  (read-only: positions in px from the top-left corner of the canvas)
 - DELETE /designs/:id            -> { deleted: id }
-- POST /designs/:id/chat         body: { message, agent?, model?, attachments?, stream? }  (see "Chat")
+- POST /designs/:id/chat         body: { message, agent?, model?, attachments?, stream?, async? }  (see "Chat")
 - GET /designs/:id/slides/:n.png -> slide n (from 1) as PNG at canvas size; ":n.svg" for SVG
 - GET /designs/:id/download      -> ZIP of all slides (slide-01.png, slide-02.png, ...)
 - GET /designs/:id/pptx          -> all slides as one editable PowerPoint file (.pptx); text, shapes,
@@ -92,6 +92,18 @@ change, attach images, and download the finished slides as PNG. Use only what is
                                     seconds with its "transition" (the agent sets both when asked for a video).
                                     The request waits while the video renders (about as long as the video): use
                                     a timeout of several minutes
+- POST /designs/:id/video        -> 202 { job }: the same render as a job (see "Jobs"); prefer this to the GET
+- GET /jobs/:id                  -> { job } (see "Jobs"); DELETE /jobs/:id stops a running chat job
+- GET /jobs/:id/file             -> the MP4 of a finished video job (kept for 30 minutes)
+- POST /videos                   a video clip as the raw body (up to 500 MB) or multipart field "file" (up to 100 MB)
+                                 ?design=<id> (default: the active design) &name=<file name>
+                                 &folder=raw|asset|reference (default raw = footage to edit) &shared=1 (all designs of the project)
+                                 -> 201 { video, poster, duration, width, height, hasAudio, name, folder }
+                                 The agent of that design finds the clip by itself: just ask for the edit in a chat.
+- POST /audio                    music or a voice recording, up to 100 MB, same query -> 201 { src, duration, name, folder }
+                                 Ask in a chat to use it as the music or the voice-over.
+- POST /mcp                      an MCP server (Streamable HTTP, same key) with the tools create_design, list_designs,
+                                 generate, get_status and export, for AI agents that speak MCP
 - POST /uploads                  raw image body (Content-Type: image/png etc.), or multipart/form-data
                                  with a field named "file" -> 201 { src }
 - POST /images/import            { url } -> 201 { src, width, height }
@@ -152,6 +164,13 @@ the language of the message.
   code 0 means the agent finished normally; anything else means it stopped with an error.
 - To refine, send another chat to the same design id; the agent remembers the conversation.
 
+## Jobs (long work without an open connection)
+Add "async": true to a chat, or POST /designs/:id/video. The reply is 202 { job: { id, type, designId,
+status, url } }. GET the job's "url" every 10 seconds until "status" is not "running": "done", "error"
+(see "error") or "canceled". A finished chat has the normal chat reply in "result"; a finished video
+has the address of the MP4 in "file". Jobs are lost when the server restarts (404). One video render
+runs at a time (409). Without "async", closing the connection stops the agent.
+
 ## Rules you must design around
 - One chat at a time for the whole server. A chat sent while another is running returns 409:
   wait a few seconds and retry (up to several minutes), and never send chats in parallel.
@@ -162,8 +181,8 @@ the language of the message.
 - Errors are JSON { "error": "message" }; a 400 for an invalid body also has "details" listing the
   fields that were wrong. Status codes: 400 invalid body, 401 bad key,
   403 host not allowed or private image address, 404 design or slide not found, 409 agent busy,
-  413 image too large, 415 unsupported image, 422 design system site unreadable,
-  501 stock search not configured, 502 a remote site could not be reached.
+  411 multipart without Content-Length, 413 file too large, 415 unsupported file, 422 design system site unreadable,
+  501 stock search or ffmpeg not available, 502 a remote site could not be reached.
   Surface the "error" text to the user instead of failing silently.
 
 ## Typical flow
@@ -180,6 +199,9 @@ Use HTTP Request nodes:
 - Create design: POST ${api}/designs, Send Body = JSON.
 - Chat: POST ${api}/designs/{{ $json.design.id }}/chat, Send Body = JSON,
   Options -> Timeout = 600000. Retry on 409 with a Wait node (10 seconds) in a loop.
+  For long work (video, big carousels) add "async": true and loop Wait (10 seconds) -> GET {{ $json.job.url }}
+  until job.status is not "running".
+- Upload raw video: POST ${api}/videos?design=<id>&name=clip.mp4, Body Content Type = n8n Binary File.
 - Upload a binary: POST ${api}/uploads, Body Content Type = Form-Data, parameter "file" of type
   "n8n Binary File"; use the returned "src" in "attachments".
 - Download: GET the URL in {{ $json.canvas.slides[0].png }} with the same credential,
@@ -191,6 +213,13 @@ Ask me what I want to build if I have not said so. Then implement the integratio
 API above: a small client module (or the n8n workflow) with functions to create a design, send a
 chat with retry on 409 and a 10-minute timeout, upload or import an image, and download the slide
 PNGs. Read the API key from configuration, handle the error statuses listed, and show me how to run it.`;
+
+const hermesExample = `mcp_servers:
+  mini_canvas:
+    url: ${api}/mcp
+    headers:
+      Authorization: "Bearer YOUR_API_KEY"
+    timeout: 120`;
 
 const jsExample = `const API = '${api}';
 const headers = { authorization: 'Bearer YOUR_API_KEY', 'content-type': 'application/json' };
@@ -392,10 +421,16 @@ CANVAS_API_KEY=a-long-random-string`;
               <tr><td><code>POST /designs</code></td><td>Create a design. Body (all optional): <code>title</code>, <code>preset</code>, <code>designSystem</code> or <code>designSystemUrl</code>. Replies <code>201 {'{ design, canvas }'}</code>.</td></tr>
               <tr><td><code>GET /designs/:id</code></td><td>One design with its canvas, elements and download links: <code>{'{ design, canvas, designSystem, elements }'}</code>.</td></tr>
               <tr><td><code>DELETE /designs/:id</code></td><td>Delete a design and its canvas.</td></tr>
-              <tr><td><code>POST /designs/:id/chat</code></td><td>Send a message to the agent. Body: <code>message</code>, optional <code>agent</code>, <code>model</code>, <code>attachments</code>, <code>stream</code>. See <a href="#chat">Sending a chat</a>.</td></tr>
+              <tr><td><code>POST /designs/:id/chat</code></td><td>Send a message to the agent. Body: <code>message</code>, optional <code>agent</code>, <code>model</code>, <code>attachments</code>, <code>stream</code>, <code>async</code>. See <a href="#chat">Sending a chat</a>.</td></tr>
               <tr><td><code>GET /designs/:id/slides/:n.png</code></td><td>Slide <code>n</code> (from 1) as a PNG at canvas size. Use <code>:n.svg</code> for SVG.</td></tr>
               <tr><td><code>GET /designs/:id/download</code></td><td>Every slide as PNG in one ZIP.</td></tr>
               <tr><td><code>GET /designs/:id/video</code></td><td>The design as an MP4 video: every slide is a scene with its own length and transition. Waits until the video is rendered, so give it a timeout of several minutes.</td></tr>
+              <tr><td><code>POST /designs/:id/video</code></td><td>The same video as a job: replies <code>202 {'{ job }'}</code> at once. See <a href="#jobs">Jobs</a>.</td></tr>
+              <tr><td><code>GET /jobs/:id</code></td><td>State of a job, with its result once it is done. <code>DELETE</code> stops a running chat job.</td></tr>
+              <tr><td><code>GET /jobs/:id/file</code></td><td>The MP4 of a finished video job, kept for 30 minutes.</td></tr>
+              <tr><td><code>POST /videos</code></td><td>Upload a video clip: raw body (up to 500 MB) or multipart field <code>file</code> (up to 100 MB). Optional <code>?design=&amp;name=&amp;folder=raw|asset|reference&amp;shared=1</code>. The agent of that design finds it by itself.</td></tr>
+              <tr><td><code>POST /audio</code></td><td>Upload music or a voice recording the same way (up to 100 MB), then ask in a chat to use it.</td></tr>
+              <tr><td><code>POST /mcp</code></td><td>MCP server for AI agents. See <a href="#recipes">Recipes</a>.</td></tr>
               <tr><td><code>GET /designs/:id/pptx</code></td><td>Every slide in one editable PowerPoint file (.pptx). Text, shapes, lines, tables and pictures stay editable; charts and diagrams are placed as pictures.</td></tr>
               <tr><td><code>POST /uploads</code></td><td>Upload an image: raw body, or multipart field <code>file</code>. Replies <code>201 {'{ src }'}</code>.</td></tr>
               <tr><td><code>POST /images/import</code></td><td>Download an image from a public URL into the uploads. Body <code>{'{ url }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
@@ -485,6 +520,14 @@ CANVAS_API_KEY=a-long-random-string`;
           </p>
           <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{streamExample}</code></pre></div>
 
+          <h3 id="jobs">Jobs</h3>
+          <p>
+            With <code>"async": true</code> the chat answers <code>202 {'{ job }'}</code> as soon as the agent has started and
+            goes on without the connection. Ask <code>GET /jobs/:id</code> (the job's <code>url</code>) every 10 seconds until
+            <code>status</code> is no longer <code>running</code>; <code>result</code> then holds the reply shown above. Without
+            <code>async</code>, closing the connection stops the agent. A server restart forgets its jobs.
+          </p>
+
           <h3>One at a time</h3>
           <p>
             There is one working canvas, so only one chat runs at a time. A second chat while the agent is
@@ -564,6 +607,14 @@ CANVAS_API_KEY=a-long-random-string`;
             this same computer can use <code>--network host</code> and call the local address directly.
           </p>
 
+          <h3>MCP (Hermes, n8n AI Agent and other agents)</h3>
+          <p>
+            Address <code>{api}/mcp</code>, transport <em>HTTP Streamable</em>, header <code>Authorization: Bearer &lt;key&gt;</code>.
+            Tools: <code>create_design</code>, <code>list_designs</code>, <code>generate</code>, <code>get_status</code>, <code>export</code>.
+            For Hermes, in <code>~/.hermes/config.yaml</code>:
+          </p>
+          <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{hermesExample}</code></pre></div>
+
           <h3>A typical automation</h3>
           <ol>
             <li>Trigger: a new row in a sheet, a form, a schedule.</li>
@@ -608,11 +659,11 @@ CANVAS_API_KEY=a-long-random-string`;
               <tr><td><code>400</code></td><td>The body or query is not valid.</td></tr>
               <tr><td><code>401</code></td><td>The API key is missing or wrong.</td></tr>
               <tr><td><code>403</code></td><td>The host is not allowed, or an image address points to a private network.</td></tr>
-              <tr><td><code>404</code></td><td>The design or slide does not exist.</td></tr>
-              <tr><td><code>409</code></td><td>The agent is still working on another chat. Retry later.</td></tr>
-              <tr><td><code>413</code> / <code>415</code></td><td>The image is over 10 MB / not a supported format.</td></tr>
+              <tr><td><code>404</code></td><td>The design, slide or job does not exist.</td></tr>
+              <tr><td><code>409</code></td><td>The agent is still working on another chat, or another video is being rendered. Retry later.</td></tr>
+              <tr><td><code>413</code> / <code>415</code></td><td>The file is too large (images: 10 MB) / not a supported format.</td></tr>
               <tr><td><code>422</code></td><td>The website given as <code>designSystemUrl</code> could not be read.</td></tr>
-              <tr><td><code>501</code></td><td>Stock photo search is not set up on this server.</td></tr>
+              <tr><td><code>501</code></td><td>Stock photo search or ffmpeg is not available on this server.</td></tr>
               <tr><td><code>502</code></td><td>A remote site (image address, stock provider) could not be reached.</td></tr>
             </tbody>
           </table>

@@ -3,10 +3,14 @@
  * Each slide is a scene shown for its `duration`, with its `transition`; video clips on a slide
  * play inside it. The request stays open while the video renders, which takes about as long as
  * the video itself: give the client a long timeout.
+ *
+ * POST /api/v1/designs/:id/video -> render it as a job instead: 202 { job } at once; when
+ * GET /api/v1/jobs/:id says "done", the MP4 is at the job's `file` address.
  */
 import type { APIRoute } from 'astro';
 import { rm } from 'node:fs/promises';
-import { findDesign, notFound } from '../../../../../lib/api-v1.ts';
+import { errorResponse, jobView, startVideoJob } from '../../../../../lib/api-actions.ts';
+import { findDesign, notFound, originOf } from '../../../../../lib/api-v1.ts';
 import { readDesignCanvas } from '../../../../../lib/designs.ts';
 import { renderVideo } from '../../../../../lib/export-video.ts';
 import { json } from '../../../../../lib/http.ts';
@@ -30,5 +34,13 @@ export const GET: APIRoute = async ({ params }) => {
   } catch (err) {
     if (err instanceof VideoError) return json({ error: err.message }, err.status);
     throw err;
+  }
+};
+
+export const POST: APIRoute = async ({ params, request, url }) => {
+  try {
+    return json({ job: jobView(await startVideoJob(params.id ?? ''), originOf(request, url)) }, 202);
+  } catch (err) {
+    return errorResponse(err);
   }
 };

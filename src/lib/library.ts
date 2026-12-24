@@ -180,9 +180,15 @@ interface Where {
   scopeOf: (scope: string | undefined) => string;
 }
 
-/** The design and project being worked on, and how stored scopes count now. */
-async function where(): Promise<Where> {
-  const [{ project, activeId }, all, every] = await Promise.all([getProjectDesigns(), getProjects(), getDesigns()]);
+/**
+ * The design and project being worked on, and how stored scopes count now. With `designId` (an
+ * existing design) that design is meant instead of the active one.
+ */
+async function where(designId?: string): Promise<Where> {
+  const [active, all, every] = await Promise.all([getProjectDesigns(), getProjects(), getDesigns()]);
+  const wanted = every.designs.find((d) => d.id === designId);
+  const activeId = wanted?.id ?? active.activeId;
+  const project = all.projects.find((p) => p.id === wanted?.projectId) ?? active.project;
   const projects = new Set(all.projects.map((p) => p.id));
   const designs = new Map(every.designs.map((d) => [d.id, d.projectId]));
   const design = every.designs.find((d) => d.id === activeId);
@@ -243,10 +249,11 @@ export async function listLibrary(): Promise<Library> {
 /**
  * Put a file (image or music src, or a clip's `video` path) in a folder. A folder the user made
  * decides whose the file is (the folder's scope); for a top folder `shared` says so (true =
- * shared in the project, false = the design being worked on, left out = as it was).
+ * shared in the project, false = the design being worked on, left out = as it was). `designId`
+ * = another design than the active one.
  */
-export async function moveItem(src: string, place: string, shared?: boolean): Promise<void> {
-  const at = await where();
+export async function moveItem(src: string, place: string, shared?: boolean, designId?: string): Promise<void> {
+  const at = await where(designId);
   await ready();
   return change((store) => {
     const root = rootOf(store, place);
@@ -261,16 +268,17 @@ export async function moveItem(src: string, place: string, shared?: boolean): Pr
 /**
  * The folder a new upload goes to: the one asked for if it exists and takes this kind of file,
  * otherwise where such a file sits by default. The file becomes the design's, or shared in the
- * project when `shared` is true or the folder asked for is a shared one.
+ * project when `shared` is true or the folder asked for is a shared one. `designId` = the design
+ * it is for, if not the active one.
  */
-export async function placeUpload(src: string, wanted: string | null, shared = false): Promise<string> {
+export async function placeUpload(src: string, wanted: string | null, shared = false, designId?: string): Promise<string> {
   const fallback: RootId = isVideo(src) ? 'raw' : 'asset';
   try {
-    await moveItem(src, wanted || fallback, shared);
+    await moveItem(src, wanted || fallback, shared, designId);
     return wanted || fallback;
   } catch (err) {
     if (!(err instanceof LibraryError)) throw err;
-    await moveItem(src, fallback, shared);
+    await moveItem(src, fallback, shared, designId);
     return fallback;
   }
 }
