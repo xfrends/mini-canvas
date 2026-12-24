@@ -3202,7 +3202,7 @@ body.resizing-rows {
 .tl-row:has(> .tl-ruler) {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 4;
   background: var(--panel);
 }
 
@@ -5243,7 +5243,7 @@ body:has(#bottom-panel[data-view='timeline']) .props {
   border-left: 2px solid #e5484d;
   margin-left: -1px;
   pointer-events: none;
-  z-index: 2;
+  z-index: 5;
 }
 
 .tl-playhead::before {

@@ -558,6 +558,13 @@ function headShare(): number {
 }
 
 /** Draw the line where the playhead is (the rows are already in place). */
+/** Zoomed in and scrolled sideways, the playhead can be under the names: it is not drawn over them. */
+function hideCoveredHead(): void {
+  const names = tracks.querySelector<HTMLElement>('.tl-name')?.offsetWidth ?? 0;
+  headLine.style.visibility = tracks.scrollLeft > 0 && headLine.offsetLeft - tracks.scrollLeft < names + 8 ? 'hidden' : '';
+}
+tracks.addEventListener('scroll', hideCoveredHead, { passive: true });
+
 function placePlayhead(): void {
   const slide = activeSlide();
   const lane = tracks.querySelector<HTMLElement>('.tl-ruler');
@@ -570,6 +577,7 @@ function placePlayhead(): void {
   // it would never get shorter again and leave empty room to scroll under the last row.
   headLine.style.height = '0';
   headLine.style.height = `${tracks.scrollHeight}px`;
+  hideCoveredHead();
   const state = getRenderedCanvas()?.state;
   // Full view: the time of the video; scene view: the time in the scene.
   timeLabel.textContent = full() && state ? label(round(dragHead ?? sceneSpan(state).start + playhead)) : label(playhead);
