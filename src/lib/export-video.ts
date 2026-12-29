@@ -39,7 +39,7 @@ import { cameraTrack, hasCamera, isAnimated, isTimedStill, timeWindow, type Ease
 import { captionElements, type Word } from '../scripts/captions.ts';
 import { DUCK_LEVEL, DUCK_RAMP_SECONDS, musicSpan } from '../scripts/audio-mix.ts';
 import { audioFileOf, audioSeconds } from './audio.ts';
-import { TRANSITION_SECONDS, type CanvasState } from './canvas.ts';
+import { BASE_EFFECTS, TRANSITION_SECONDS, type CanvasState } from './canvas.ts';
 import { createMotionRenderer, createTextMeasure, renderLayerPng, slideBackgroundHex } from './render-png.ts';
 import { readTranscript } from './transcribe.ts';
 import { VideoError, ffmpegBin, runTool, videoFileOf, videoInfo } from './videos.ts';
@@ -70,8 +70,8 @@ type Layer =
   /** Drawn frame by frame; with `camera`, through the slide's camera. */
   | { kind: 'motion'; elements: Element[]; camera?: boolean }
   | { kind: 'clip'; element: Element; file: string; hasAudio: boolean }
-  /** Everything below this point is seen through the slide's camera. */
-  | { kind: 'camera' };
+  /** Everything below this point is seen through the slide's camera. `soft`: it has no edges to keep sharp. */
+  | { kind: 'camera'; soft?: boolean };
 
 /** More layers than this in one run of elements and the run is drawn the simple way. */
 const MAX_RUN_LAYERS = 24;
@@ -133,17 +133,38 @@ async function stack(elements: Element[]): Promise<Layer[]> {
 }
 
 /**
+ * How many elements at the bottom of the stack are the background and finishing layers (backdrop,
+ * glow, shadow) that do not move, with nothing else between them; 0 if that run holds no picture.
+ * A layer that is only switched on and off with its element (canvas.ts effectTiming) still counts.
+ */
+function softBase(elements: Element[], state: CanvasState): number {
+  const background = (el: Element) => el.type === 'rect' && el.x <= 0 && el.y <= 0 && el.x + el.width >= state.width && el.y + el.height >= state.height;
+  let count = 0;
+  const still = (el: Element) => !isAnimated(el) || isTimedStill(el);
+  while (count < elements.length && still(elements[count]!) && (background(elements[count]!) || BASE_EFFECTS.includes(elements[count]!.effect))) count++;
+  return elements.slice(0, count).some((el) => el.effect) ? count : 0;
+}
+
+/**
  * A slide as layers, bottom to top. With a camera: what the camera moves first, then the pinned
  * elements over its picture. Subtitles lie over everything, clips included.
  */
-async function layersOf(slide: Slide, captions: Element[]): Promise<Layer[]> {
+async function layersOf(state: CanvasState, slide: Slide, captions: Element[]): Promise<Layer[]> {
   const camera = hasCamera(slide.camera);
   const moved = camera ? slide.elements.filter((el) => !el.pinned) : slide.elements;
   let layers = await stack(moved);
   if (camera) {
     // No clips: the whole picture is vector, so it is drawn through the camera and stays sharp.
-    if (!layers.some((layer) => layer.kind === 'clip')) layers = moved.length > 0 ? [{ kind: 'motion', elements: moved, camera: true }] : [];
-    else layers.push({ kind: 'camera' });
+    if (!layers.some((layer) => layer.kind === 'clip')) {
+      // Except the soft finishing layers at the bottom (lib/effects.ts): a picture costs ten times
+      // a vector shape to draw, and these have no edge to keep sharp. They are drawn once and
+      // enlarged by ffmpeg with the same camera, under the vector picture (one that comes and goes
+      // with its element is switched on and off there).
+      const soft = softBase(moved, state);
+      layers = [];
+      if (soft > 0) layers.push(...splitRun(moved.slice(0, soft)), { kind: 'camera', soft: true });
+      if (moved.length > soft) layers.push({ kind: 'motion', elements: moved.slice(soft), camera: true });
+    } else layers.push({ kind: 'camera' });
     layers.push(...(await stack(slide.elements.filter((el) => el.pinned))));
   }
   if (captions.length > 0) layers.push(...splitRun(captions));
@@ -251,7 +272,7 @@ async function renderScene(state: CanvasState, slide: Slide, captions: Element[]
 
   // Subtitles are not part of the slide, but are drawn like its elements.
   const drawn = captions.length > 0 ? { ...slide, elements: [...slide.elements, ...captions] } : slide;
-  for (const [i, layer] of (await layersOf(slide, captions)).entries()) {
+  for (const [i, layer] of (await layersOf(state, slide, captions)).entries()) {
     const next = `base${i + 1}`;
     if (layer.kind === 'camera') {
       // The picture so far, enlarged and moved frame by frame over a plain background.
@@ -259,7 +280,7 @@ async function renderScene(state: CanvasState, slide: Slide, captions: Element[]
       const zoom = trackExpr(track, 'zoom');
       filters.push(
         `color=c=0x${slideBackgroundHex(state, slide)}:s=${width}x${height}:r=${FPS}:d=${seconds(length)}[cambg${i}]`,
-        `[${base}]scale=w='trunc(${width}*${zoom}/2)*2':h='trunc(${height}*${zoom}/2)*2':eval=frame:flags=bicubic[camz${i}]`,
+        `[${base}]scale=w='trunc(${width}*${zoom}/2)*2':h='trunc(${height}*${zoom}/2)*2':eval=frame:flags=${layer.soft ? 'fast_bilinear' : 'bicubic'}[camz${i}]`,
         `[cambg${i}][camz${i}]overlay=x='${width / 2}-${trackExpr(track, 'x', width)}*${zoom}':y='${height / 2}-${trackExpr(track, 'y', height)}*${zoom}':eval=frame:format=auto[${next}]`,
       );
       base = next;

@@ -149,8 +149,10 @@ function elementAt(x: number, y: number): CanvasElement | null {
   for (let i = list.length - 1; i >= 0; i--) {
     if (list[i]!.type === 'connector' && hits(list[i]!, x, y, list)) return list[i]!;
   }
+  // Finishing layers (a vignette or grain covers the whole slide) are not picked by a click, or
+  // nothing under them could be; they are selected in the Layers panel.
   for (let i = list.length - 1; i >= 0; i--) {
-    if (list[i]!.type !== 'connector' && hits(list[i]!, x, y, list)) return list[i]!;
+    if (list[i]!.type !== 'connector' && !list[i]!.effect && hits(list[i]!, x, y, list)) return list[i]!;
   }
   return null;
 }

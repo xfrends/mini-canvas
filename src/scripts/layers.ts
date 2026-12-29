@@ -39,6 +39,8 @@ function setOpen(open: boolean): void {
 
 /** Row name: the text content for text elements, otherwise the shape type. */
 export function layerName(el: CanvasElement): string {
+  // A finishing layer is named for what it does, not for the picture it is made of.
+  if (el.effect) return el.effect[0]!.toUpperCase() + el.effect.slice(1);
   switch (el.type) {
     case 'text':
       return el.text.split('\n')[0]?.trim() || 'Empty text';

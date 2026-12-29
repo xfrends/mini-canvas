@@ -46,7 +46,9 @@ import {
   slideNumberSchema,
   transitionSchema,
   updateElement,
+  effectSchema,
   type CanvasElement,
+  type Effect,
   type Transition,
 } from '../src/lib/canvas.ts';
 import { musicSpan } from '../src/scripts/audio-mix.ts';
@@ -59,8 +61,9 @@ import { frameTimes, sampleFrames, sceneCuts } from '../src/lib/watch.ts';
 import { listLibrary, placeUpload } from '../src/lib/library.ts';
 import { MOOD_IDS, generateMusic, generateMusicApi, readMusicSettings } from '../src/lib/music.ts';
 import { ImageError, drawSvg, importImage, searchStock, stockProviders } from '../src/lib/images.ts';
-import { lintSlide, squeezeProblem, unfinishedSlide } from '../src/lib/lint.ts';
-import { renderSlidePng } from '../src/lib/render-png.ts';
+import { BACKDROP_FROM, EFFECT_ROLES, addEffect, type BackdropFrom, type EffectRole } from '../src/lib/effects.ts';
+import { isVideoDesign, lintSlide, squeezeProblem, unfinishedSlide } from '../src/lib/lint.ts';
+import { renderSlideAtPng, renderSlidePng } from '../src/lib/render-png.ts';
 
 // Data folder: the `--data-dir <path>` argument (used by the web server when running an agent
 // that does not pass environment variables through), then env, then this file's location (not cwd).
@@ -911,6 +914,34 @@ server.registerTool(
 );
 
 server.registerTool(
+  'add_effect',
+  {
+    description:
+      'Give a slide light and depth with a named finishing layer, drawn for you from the design system and put where it ' +
+      'belongs in the stack. A slide of text and solid shapes on one flat color looks like a draft; these are what make it look produced:\n' +
+      '- "backdrop": the background becomes a soft wash of light (`color`, default primary; `from`: top-left, top-right, top, bottom, center). One per slide.\n' +
+      '- "glow": a soft light behind the ONE thing that matters on the slide (`target` = its id; `color`, default accent).\n' +
+      '- "shadow": a soft shadow under a card, panel, picture or chart so it sits above the page (`target` = its id).\n' +
+      '- "vignette": darker edges that pull the eye to the middle; over everything, pinned.\n' +
+      '- "grain": a fine film texture that ties the picture together; over everything, pinned. Add it last.\n' +
+      '`strength` 0..1 (default 0.5) sets how visible it is. Calling it again for the same effect (and target) replaces the old ' +
+      'layer, so you can tune it; `delete_element` with the returned id removes it. backdrop, vignette and grain belong to the ' +
+      'look of the whole design: `add_slide` with `copy_from` + `keep` carries them to the new slide by itself, so add them once, ' +
+      'on slide 1. Glow and shadow are per slide; they move and are deleted with their target, but after you RESIZE the target call add_effect again for it. ' +
+      'These layers are pictures the user selects in the Layers panel; do not move, resize or restack them yourself.',
+    inputSchema: {
+      effect: effectSchema.describe('backdrop, glow, shadow, vignette, or grain'),
+      slide: slideParam,
+      target: z.string().min(1).max(64).optional().describe('glow / shadow: id of the element it belongs to'),
+      color: z.enum(EFFECT_ROLES).optional().describe('backdrop / glow: design-system color of the light (primary, secondary, accent, text, background)'),
+      strength: z.number().min(0).max(1).optional().describe('0..1, how visible (default 0.5)'),
+      from: z.enum(BACKDROP_FROM).optional().describe('backdrop: where the light comes from (default top-left)'),
+    },
+  },
+  handle(async (args: { effect: Effect; slide?: number; target?: string; color?: EffectRole; strength?: number; from?: BackdropFrom }) => addEffect(args)),
+);
+
+server.registerTool(
   'check_slide',
   {
     description:
@@ -919,13 +950,20 @@ server.registerTool(
       'a layout that just repeats the previous slide) ' +
       'and a rendered picture of the slide so you can see the result. You cannot see the canvas otherwise, so call this ' +
       'after finishing every slide, fix every "error" (and the warnings that are real), then call it again until it is clean. ' +
-      'Look at the picture too: check alignment, spacing, balance and hierarchy, which the list cannot judge.',
+      'Look at the picture too: check alignment, spacing, balance and hierarchy, which the list cannot judge. ' +
+      'The list also covers the finish (a slide with no light or depth) and, for a video, its timing (nothing moves, everything arrives at once, ' +
+      'text gone before it can be read, an element that never shows, a late hook). ' +
+      'The picture shows every element at once and at rest. To SEE the motion, pass `at`: up to 4 seconds of the slide, and you get one ' +
+      'picture per moment exactly as the video shows it then (entrances, keyframes and camera applied). Use it on every animated slide, ' +
+      'e.g. `at: [0.4, 1.5, <just before the end>]`: is the hook already there in the first picture, is the frame ever empty or crowded, ' +
+      'does the camera land on what it should?',
     inputSchema: {
       slide: slideParam,
       image: z.boolean().optional().describe('false = problems only, no picture (default true)'),
+      at: z.array(z.number().min(0).max(MAX_SCENE_SECONDS)).min(1).max(4).optional().describe('Video: seconds of the slide to show as it looks at those moments, e.g. [0.4, 1.5, 3.6]'),
     },
   },
-  async ({ slide, image }: { slide?: number; image?: boolean }): Promise<ToolResult> => {
+  async ({ slide, image, at }: { slide?: number; image?: boolean; at?: number[] }): Promise<ToolResult> => {
     try {
       const canvas = await readCanvas();
       const number = slide ?? canvas.activeSlide;
@@ -939,15 +977,27 @@ server.registerTool(
         ok: errors.length === 0,
         errors: errors.map(({ level: _level, ...rest }) => rest),
         warnings: findings.filter((f) => f.level === 'warning').map(({ level: _level, ...rest }) => rest),
+        ...(at ? { pictures: at.map((t) => `second ${Math.min(t, target.duration)} of ${target.duration}`) } : {}),
         next:
           errors.length > 0
             ? 'Fix the errors, then call check_slide again.'
-            : 'No blocking problems. Look at the picture: is the hierarchy clear, is everything aligned, is there breathing room?',
+            : at
+              ? 'No blocking problems. Look at each moment: is the hook there early, is the frame never empty or crowded, does the eye know where to go, does the camera land on the right thing?'
+              : 'No blocking problems. Look at the picture: is the hierarchy clear, is everything aligned, is there breathing room, does one thing have the light?' +
+                (isVideoDesign(canvas) ? ' This is a video: call check_slide with `at` to see its motion too.' : ''),
       };
       const content: Content[] = [{ type: 'text', text: JSON.stringify(report, null, 2) }];
       if (image !== false) {
-        const png = await renderSlidePng(canvas, target, 960);
-        content.push({ type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
+        if (at) {
+          // A moment past the end shows the last frame; several moments are drawn smaller.
+          for (const t of at) {
+            const png = await renderSlideAtPng(canvas, target, Math.min(t, target.duration), at.length > 1 ? 640 : 960);
+            content.push({ type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
+          }
+        } else {
+          const png = await renderSlidePng(canvas, target, 960);
+          content.push({ type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
+        }
       }
       return { content };
     } catch (err) {

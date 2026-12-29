@@ -120,6 +120,8 @@ export interface CanvasElement {
   pinned?: boolean;
   /** true = locked in place in the editor: it cannot be dragged, resized or deleted. */
   locked?: boolean;
+  /** A finishing layer made by the harness (lib/effects.ts): backdrop, glow, shadow, vignette or grain. */
+  effect?: string;
   opacity: number;
   radius: number;
   fontFamily: 'sans' | 'serif' | 'mono';

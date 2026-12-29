@@ -8,7 +8,7 @@
 import { execFile } from 'node:child_process';
 import { Resvg, type ResvgRenderOptions } from '@resvg/resvg-js';
 import { parseHTML } from 'linkedom';
-import { cameraAt, cameraTrack, animationAt, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
+import { cameraAt, cameraTrack, animationAt, hasCamera, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
 import { applyAnimation, cameraTransform, renderAnimated, renderElement, squeezeText } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
 import { readUpload } from './uploads.ts';
@@ -175,6 +175,48 @@ export async function renderSlidePng(state: CanvasState, slide: Slide, maxSide?:
         : { mode: 'height', value: maxSide }
       : { mode: 'original' };
   return new Resvg(svg, { font: (await fonts()).render, fitTo }).render().asPng();
+}
+
+/**
+ * PNG of one slide as the video shows it `t` seconds into its scene: every element where its
+ * entrance, exit and keyframes have it at that moment, seen through the slide's camera (pinned
+ * elements over it). A video clip is shown as its poster frame; subtitles are not drawn.
+ * For the agent harness: `check_slide` uses it to show a moment of the motion.
+ */
+export async function renderSlideAtPng(state: CanvasState, slide: Slide, t: number, maxSide?: number): Promise<Buffer> {
+  const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
+  root.setAttribute('xmlns', SVG_NS);
+  root.setAttribute('width', String(state.width));
+  root.setAttribute('height', String(state.height));
+  root.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+  const bg = serverDocument.createElementNS(SVG_NS, 'rect') as unknown as Element;
+  bg.setAttribute('width', '100%');
+  bg.setAttribute('height', '100%');
+  bg.setAttribute('fill', backgroundFill(state, slide));
+  const view = serverDocument.createElementNS(SVG_NS, 'g') as unknown as Element;
+  const over = serverDocument.createElementNS(SVG_NS, 'g') as unknown as Element;
+  root.append(bg, view, over);
+
+  type RenderEl = Parameters<typeof renderElement>[0];
+  const siblings = slide.elements as unknown as RenderEl[];
+  const track = hasCamera(slide.camera) ? cameraTrack(slide.camera) : null;
+  const parts = slide.elements.map((el) => {
+    const wrapper = renderAnimated(el as unknown as RenderEl, siblings) as unknown as Element;
+    (track && el.pinned ? over : view).append(wrapper);
+    return { el: el as unknown as RenderEl, wrapper, words: el.type === 'text' ? wordCount(el.text) : 0 };
+  });
+  await inlineImages(root);
+  const font = await fonts();
+  fitTexts(root, font.measure);
+  const travel = travelFor(state);
+  for (const part of parts) applyAnimation(part.wrapper, part.el, animationAt(part.el, t, travel, part.words));
+  const seen = track ? cameraTransform(cameraAt(track, t), state.width, state.height) : '';
+  if (seen) view.setAttribute('transform', seen);
+
+  const longer = Math.max(state.width, state.height);
+  const fitTo: ResvgRenderOptions['fitTo'] =
+    maxSide && maxSide < longer ? (state.width >= state.height ? { mode: 'width', value: maxSide } : { mode: 'height', value: maxSide }) : { mode: 'original' };
+  return new Resvg(root.outerHTML, { font: font.render, fitTo }).render().asPng();
 }
 
 /**
