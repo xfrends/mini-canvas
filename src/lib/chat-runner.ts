@@ -62,15 +62,17 @@ const LANGUAGE_NOTE =
 
 /**
  * Harness: a short request ("make a reel about X") names no technique, and the agent then tends to
- * stop at a layout that is correct but still. The passes that finish a design are in its
+ * stop at a layout that is correct but, for a video, flat and still. The passes that finish a design are in its
  * instructions ("Craft"); a reminder next to the user's words is what makes it run them unasked.
  * It is worded so that a small edit stays a small edit.
  */
 const CRAFT_NOTE =
   '\n\n[If this asks for a new design, slide, carousel or video: take it through the passes in "Craft" in your ' +
-  'instructions (structure; for a video also motion and camera) and look at the result with check_slide (an animated ' +
-  'slide also with `at`) before you answer. Keep the look plain: use add_effect only if the user or the design system ' +
-  'asks for an effect or for a look that has them. If it is a small edit or a question, change only what was asked.]';
+  'instructions (structure; for a video also light and depth, motion and camera) and look at the result with check_slide ' +
+  '(an animated slide also with `at`) before you answer. A video gets effects by default: pick one look, say which in a ' +
+  'progress note, and use add_effect, unless the user or the design system asks for a plain one. An image (feed post, ' +
+  'carousel, slides, thumbnail) stays plain: use add_effect there only if the user or the design system asks for an ' +
+  'effect or for a look that has them. If it is a small edit or a question, change only what was asked.]';
 
 /** Files listed per top folder in the note; the agent gets the rest from list_uploads. */
 const LIBRARY_LISTED = 8;

@@ -3,8 +3,9 @@
  * these checks turn the usual visual defects into explicit findings with numbers it can act on:
  * text squeezed into a box that is too narrow, text that is too small, overlapping text,
  * weak contrast, off-palette colors, content hugging the edge, crowded slides, and in a video the
- * timing it cannot watch (nothing moves, everything arrives at once, text gone before it can be
- * read, an element that never shows).
+ * lack of any light or depth (images are plain by default, videos are not) and the timing it cannot
+ * watch (nothing moves, everything arrives at once, text gone before it can be read, an element
+ * that never shows).
  *
  * Used by the MCP server: `add_element` / `update_element` refuse text that would be squeezed,
  * and `check_slide` reports everything for a finished slide.
@@ -347,6 +348,19 @@ function craftFindings(canvas: CanvasState, index: number, texts: CanvasElement[
 
   if (!isVideoDesign(canvas)) return;
   const duration = slide.duration;
+
+  // No light and no depth: text and solid shapes on one flat color. Only a video gets effects by default.
+  const lit = slide.elements.some((el) => el.effect || el.type === 'image' || el.type === 'video');
+  if (!lit) {
+    add(
+      'warning',
+      'flat',
+      [],
+      'If this design is a video: nothing on this slide has light or depth, it is text and solid shapes on one flat color. ' +
+        'Give it a backdrop (add_effect "backdrop") and light the one thing that matters (a "glow" behind the headline or key ' +
+        'number, or a "shadow" under a card or picture). Skip this for a still image, or when the user or the design system asks for a plain look.',
+    );
+  }
 
   // Timing that cannot work.
   for (const el of content) {

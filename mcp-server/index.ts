@@ -918,7 +918,8 @@ server.registerTool(
   {
     description:
       'Add a named finishing layer to a slide, drawn from the design system and put where it belongs in the stack. ' +
-      'ONLY when the user or the design system asks for such an effect, or for a look that has them (cinematic, bold, ...); the default look is plain:\n' +
+      'In a VIDEO use it by default, to give the scenes light and depth, unless the user or the design system asks for a plain look. ' +
+      'In an IMAGE (feed post, carousel, slides, thumbnail) use it ONLY when the user or the design system asks for such an effect or for a look that has them; images are plain by default:\n' +
       '- "backdrop": the background becomes a soft wash of light (`color`, default primary; `from`: top-left, top-right, top, bottom, center). One per slide.\n' +
       '- "glow": a soft light behind the ONE thing that matters on the slide (`target` = its id; `color`, default accent).\n' +
       '- "shadow": a soft shadow under a card, panel, picture or chart so it sits above the page (`target` = its id).\n' +
@@ -951,7 +952,7 @@ server.registerTool(
       'and a rendered picture of the slide so you can see the result. You cannot see the canvas otherwise, so call this ' +
       'after finishing every slide, fix every "error" (and the warnings that are real), then call it again until it is clean. ' +
       'Look at the picture too: check alignment, spacing, balance and hierarchy, which the list cannot judge. ' +
-      'For a video the list also covers its timing (nothing moves, everything arrives at once, ' +
+      'For a video the list also covers light and depth (a slide with none) and its timing (nothing moves, everything arrives at once, ' +
       'text gone before it can be read, an element that never shows, a late hook). ' +
       'The picture shows every element at once and at rest. To SEE the motion, pass `at`: up to 4 seconds of the slide, and you get one ' +
       'picture per moment exactly as the video shows it then (entrances, keyframes and camera applied). Use it on every animated slide, ' +
