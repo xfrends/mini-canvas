@@ -28,9 +28,11 @@ interface AgentInfo {
 interface DesignStore {
   activeId: string;
   designs: DesignInfo[];
-  /** The project these designs are in, and every project there is. */
+  /** The project these designs are in, and every project the user can open. */
   project?: { id: string; name: string };
   projects?: { id: string; name: string }[];
+  /** The user owns the project: they may move and delete its designs. */
+  canManage?: boolean;
 }
 
 const HISTORY_PREFIX = 'mini-canvas:chat:';
@@ -57,8 +59,12 @@ let activeId: string | null = null;
 let designs: DesignInfo[] = [];
 /** Every project (to move a design), and the one this page is for. */
 let projects: { id: string; name: string }[] = [];
+let canManage = true;
 const pageProject = document.querySelector<HTMLElement>('#topbar-project')?.dataset.project ?? '';
-let abort: AbortController | null = null;
+/** The chat turn being shown; null when the agent is not working for this page. */
+let turnId: string | null = null;
+/** The user pressed Stop in this turn. */
+let stopped = false;
 
 // ---------- Designs ----------
 
@@ -106,7 +112,7 @@ function moveAction(design: DesignInfo): HTMLElement {
   select.append(new Option('Move to project…', '', true, true));
   for (const project of projects) if (project.id !== pageProject) select.append(new Option(project.name, project.id));
   select.addEventListener('change', () => {
-    if (select.value && !abort) void postDesign({ action: 'move', id: design.id, projectId: select.value });
+    if (select.value && !turnId) void postDesign({ action: 'move', id: design.id, projectId: select.value });
     select.value = '';
   });
   move.append(select);
@@ -161,8 +167,8 @@ function renderDesigns(): void {
       actions.append(
         designAction('rename', `Rename design "${design.title}"`, 'Rename', () => void renameDesign(design)),
         designAction('duplicate', `Duplicate design "${design.title}"`, 'Duplicate', () => void duplicateDesign(design)),
-        ...(projects.length > 1 ? [moveAction(design)] : []),
-        designAction('remove', `Delete design "${design.title}"`, 'Delete design', () => void removeDesign(design)),
+        ...(canManage && projects.length > 1 ? [moveAction(design)] : []),
+        ...(canManage ? [designAction('remove', `Delete design "${design.title}"`, 'Delete design', () => void removeDesign(design))] : []),
       );
 
       item.append(open, actions);
@@ -262,7 +268,7 @@ function syncAgent(): void {
   const choice = order.find(usable) ?? agents.find((a) => a.available)?.id;
   if (choice) agentSelect.value = choice;
   const none = !choice;
-  agentSelect.disabled = none || Boolean(abort);
+  agentSelect.disabled = none || Boolean(turnId);
   sendBtn.disabled = none;
   sendBtn.title = none ? 'No agent CLI is installed (claude, codex, or agy)' : 'Send';
   showNoAgent(none);
@@ -305,6 +311,7 @@ async function applyStore(store: DesignStore): Promise<void> {
     return;
   }
   projects = store.projects ?? [];
+  canManage = store.canManage ?? true;
   const changed = store.activeId !== activeId;
   designs = store.designs;
   activeId = store.activeId;
@@ -313,6 +320,7 @@ async function applyStore(store: DesignStore): Promise<void> {
   syncAgent();
   if (changed) {
     restoreHistory();
+    void resumeTurn(store.activeId);
     await refreshCanvas(); // the working canvas on the server already belongs to the new design
     document.dispatchEvent(new CustomEvent('mini-canvas:design-changed'));
   }
@@ -344,7 +352,7 @@ const postDesign = (body: Record<string, unknown>) =>
 
 /** Switch designs: its canvas and conversation are loaded too. */
 async function switchDesign(id: string): Promise<void> {
-  if (abort) return; // do not switch while the agent is still answering
+  if (turnId) return; // do not switch while the agent is still answering
   if (id !== activeId) await postDesign({ action: 'switch', id });
   showTab('chat');
   input.focus();
@@ -365,7 +373,7 @@ function askKind(): Promise<string | null> {
 }
 
 async function newDesign(): Promise<void> {
-  if (abort) return;
+  if (turnId) return;
   const preset = await askKind();
   if (!preset) return;
   const designSystem = await askDesignSystem({ title: 'New design: design system', submit: 'Create design' });
@@ -384,7 +392,7 @@ async function renameDesign(design: DesignInfo): Promise<void> {
 
 /** Copy a design (canvas + design system); the copy opens right away with an empty conversation. */
 async function duplicateDesign(design: DesignInfo): Promise<void> {
-  if (abort) return;
+  if (turnId) return;
   if (await postDesign({ action: 'duplicate', id: design.id })) {
     showTab('chat');
     input.focus();
@@ -392,7 +400,7 @@ async function duplicateDesign(design: DesignInfo): Promise<void> {
 }
 
 async function removeDesign(design: DesignInfo): Promise<void> {
-  if (abort) return;
+  if (turnId) return;
   if (!window.confirm(`Delete design "${design.title}" and its canvas? This cannot be undone.`)) return;
   if (await designRequest({ method: 'DELETE' }, `?id=${encodeURIComponent(design.id)}`)) forgetHistory(design.id);
 }
@@ -766,13 +774,25 @@ function createTurnRenderer() {
 
 // ---------- Send a message + read SSE ----------
 
+const SILENCE_MS = 40_000;
+
 /** Split the SSE stream into (event, data) pairs. */
 async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: string; data: string }> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   for (;;) {
-    const { value, done } = await reader.read();
+    // The server sends a ping every 15 seconds: longer silence means the connection is dead.
+    let silent: number | undefined;
+    const silence = new Promise<never>((_, reject) => {
+      silent = window.setTimeout(() => reject(new Error('No answer from the server.')), SILENCE_MS);
+    });
+    const { value, done } = await Promise.race([reader.read(), silence])
+      .catch((err: unknown) => {
+        void reader.cancel().catch(() => undefined);
+        throw err;
+      })
+      .finally(() => clearTimeout(silent));
     if (done) return;
     buffer += decoder.decode(value, { stream: true });
     let sep: number;
@@ -785,7 +805,7 @@ async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<{ even
         if (line.startsWith('event:')) event = line.slice(6).trim();
         else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
       }
-      yield { event, data: data.join('\n') };
+      if (data.length > 0) yield { event, data: data.join('\n') }; // no data = a ping
     }
   }
 }
@@ -805,39 +825,138 @@ async function sendMessage(text: string, files: Attachment[]): Promise<void> {
   if (active?.claudeSessionId && active.agent !== agent) {
     addMessage('note', `Switched to ${agentLabel(agent)}: the conversation starts fresh, the canvas stays.`);
   }
-  setBusy(true);
-  abort = new AbortController();
-  const turn = createTurnRenderer();
-
-  try {
-    const res = await fetch('/api/chat', {
+  // Kept before the answer comes: the page may be closed or reloaded while the agent works.
+  const id = newTurnId();
+  saveHistory();
+  if (activeId) rememberTurn(activeId, id, false);
+  await runTurn(id, () =>
+    fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message, agent, model, attachments }), // the server uses the active design
-      signal: abort.signal,
-    });
-    if (!res.ok || !res.body) {
-      const detail = await res.text().catch(() => '');
-      throw new Error(`Server responded with ${res.status}. ${detail}`.trim());
-    }
+      body: JSON.stringify({ message, agent, model, attachments, turn: id }), // the server uses the active design
+    }),
+  );
+  input.focus();
+}
 
-    for await (const { event, data } of readSse(res.body)) {
-      if (event === 'claude') turn.handle(JSON.parse(data));
-      else if (event === 'agent') turn.handleAgent(JSON.parse(data));
-      else if (event === 'error') addMessage('error', JSON.parse(data).message);
+/** A UUID; crypto.randomUUID exists only on secure pages (HTTPS or localhost). */
+function newTurnId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+// The last turn this browser showed in each design, and whether it was shown to its end.
+const turnKey = (designId: string) => `mini-canvas:turn:${designId}`;
+
+function rememberTurn(designId: string, id: string, done: boolean): void {
+  try {
+    localStorage.setItem(turnKey(designId), JSON.stringify({ id, done }));
+  } catch {
+    /* not remembered: a reload shows the turn again */
+  }
+}
+
+function lastTurn(designId: string): { id: string; done: boolean } | null {
+  try {
+    return JSON.parse(localStorage.getItem(turnKey(designId)) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** Longest wait between two attempts to reach the server again. */
+const MAX_RETRY_MS = 8000;
+
+/**
+ * Show a turn to its end. `send` is the request that starts it (left out to follow one that is
+ * already there). The agent works on the server whatever happens to the connection, so when it
+ * drops (a phone that switched apps, a lost network) this reconnects and reads on.
+ */
+async function runTurn(id: string, send?: () => Promise<Response>): Promise<void> {
+  const designId = activeId;
+  turnId = id;
+  stopped = false;
+  setBusy(true);
+  const turn = createTurnRenderer();
+  let seen = 0; // events read so far
+  let failures = 0;
+  let offline: HTMLElement | null = null;
+
+  try {
+    for (;;) {
+      try {
+        const first = send;
+        send = undefined;
+        const res = await (first?.() ?? fetch(`/api/chat?turn=${id}&from=${seen}`, { cache: 'no-store' }));
+        if (!res.ok && res.status < 500) {
+          const detail = ((await res.json().catch(() => ({}))) as { error?: string }).error;
+          addMessage('error', first ? (detail ?? `Server responded with ${res.status}.`) : 'The connection was lost and this answer could not be picked up again. Check the canvas, then resend your message if needed.');
+          return;
+        }
+        if (!res.ok || !res.body) throw new Error(`Server responded with ${res.status}.`);
+        offline?.remove();
+        offline = null;
+        failures = 0;
+        for await (const { event, data } of readSse(res.body)) {
+          seen += 1;
+          if (event === 'done') return;
+          if (event === 'claude') turn.handle(JSON.parse(data));
+          else if (event === 'agent') turn.handleAgent(JSON.parse(data));
+          else if (event === 'error') addMessage('error', JSON.parse(data).message);
+        }
+      } catch {
+        /* the connection dropped -> try again below */
+      }
+      if (stopped) return;
+      failures += 1;
+      if (failures > 1) offline ??= addMessage('note', 'Connection lost. Reconnecting…');
+      await new Promise((resolve) => setTimeout(resolve, Math.min(MAX_RETRY_MS, 500 * 2 ** (failures - 1))));
+      if (stopped) return;
     }
-  } catch (err) {
-    if (abort.signal.aborted) addMessage('note', 'Stopped.');
-    else addMessage('error', err instanceof Error ? err.message : String(err));
   } finally {
+    offline?.remove();
     turn.end();
-    abort = null;
+    if (stopped) addMessage('note', 'Stopped.');
+    turnId = null;
     setBusy(false);
     saveHistory();
+    if (designId) rememberTurn(designId, id, true);
     void refreshCanvas();
     // The title (from the first message) and the "most recent" order may change.
     await designRequest();
-    input.focus();
+  }
+}
+
+/** Ask the server to stop the agent; the turn then ends by itself. */
+async function stopTurn(): Promise<void> {
+  if (!turnId) return;
+  stopped = true;
+  try {
+    await fetch(`/api/chat?turn=${turnId}`, { method: 'DELETE' });
+  } catch {
+    stopped = false;
+    window.alert('Could not reach the server, so the agent is still working. Try again when you are connected.');
+  }
+}
+
+/** After opening a design: show the turn that is running in it, or that ended while this page was away. */
+async function resumeTurn(designId: string): Promise<void> {
+  const last = lastTurn(designId);
+  const res = await fetch('/api/chat', { cache: 'no-store' }).catch(() => null);
+  if (!res?.ok) return;
+  const { turn } = (await res.json()) as { turn: { id: string; designId: string; message: string } | null };
+  if (turnId || activeId !== designId) return;
+  if (turn?.designId === designId && !(last?.id === turn.id && last.done)) {
+    // Sent from this browser: the message is already in the history.
+    if (last?.id !== turn.id) addMessage('user', turn.message.split('\n\n--- Attachment: ')[0]!);
+    await runTurn(turn.id);
+  } else if (last && !last.done) {
+    addMessage('note', 'The last answer was interrupted and is no longer available.');
+    saveHistory();
+    rememberTurn(designId, last.id, true);
   }
 }
 
@@ -858,7 +977,7 @@ export function initChat(): void {
   void loadAgents();
   noAgentRetry.addEventListener('click', () => void loadAgents());
   agentPop.addEventListener('toggle', (e) => {
-    if ((e as ToggleEvent).newState === 'open' && !abort) void loadAgents();
+    if ((e as ToggleEvent).newState === 'open' && !turnId) void loadAgents();
   });
   agentSelect.addEventListener('change', () => {
     pickedAgent = agentSelect.value;
@@ -881,9 +1000,13 @@ export function initChat(): void {
   });
   // The active design can be changed from outside (API v1); follow the change without disturbing the user.
   setInterval(() => {
-    if (abort || document.hidden) return;
+    if (turnId || document.hidden) return;
     fetch('/api/designs', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        // No design is left to work on: this user was taken out of the project, or it was deleted.
+        if (res.status === 404) location.assign('/');
+        return res.ok ? res.json() : null;
+      })
       .then((store) => store && applyStore(store as DesignStore))
       .catch(() => undefined);
   }, 3000);
@@ -892,7 +1015,7 @@ export function initChat(): void {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (abort || uploading > 0 || (!text && pending.length === 0)) return;
+    if (turnId || uploading > 0 || (!text && pending.length === 0)) return;
     // Enter submits even while the Send button is disabled: keep the text and show why instead.
     if (!agentReady()) {
       showNoAgent(true); // stays hidden while the first list is still loading; loadAgents shows it
@@ -954,8 +1077,7 @@ export function initChat(): void {
     void attachFiles(files);
   });
 
-  // Abort the fetch -> the server receives the cancel signal and kills the agent process.
-  stopBtn.addEventListener('click', () => abort?.abort());
+  stopBtn.addEventListener('click', () => void stopTurn());
   newDesignBtn.addEventListener('click', () => void newDesign());
   // The address may say which design to open (done by the server) or ask for a new one; either
   // way it is tidied, so reloading the page does not repeat it.

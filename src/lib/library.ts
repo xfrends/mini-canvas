@@ -10,8 +10,8 @@
  * Every file and every folder the user made has a scope:
  * - `<project id>/<design id>`: it belongs to that one design;
  * - `<project id>`: it is shared by every design of that project;
- * - `SHARED`: seen everywhere. Only files from before scopes were kept per project and design
- *   that no single project used, and files whose project is gone.
+ * - `SHARED`: seen in every project of the main user. Only files from before scopes were kept per
+ *   project and design that no single project used, and files whose project is gone.
  * The design being worked on sees its own files and those shared in its project (and SHARED);
  * the agent likewise. A file whose design is gone becomes shared in its project, so deleting a
  * design or a project never hides files for good.
@@ -23,7 +23,8 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { listAudio, type AudioInfo } from './audio.ts';
-import { getDesigns, getProjectDesigns, getProjects } from './designs.ts';
+import { MAIN_USER, currentDesignId } from './context.ts';
+import { getEverything } from './designs.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 import { UPLOAD_SRC_RE, listUploads, uploadSrc } from './uploads.ts';
 import { listVideos, type VideoInfo } from './videos.ts';
@@ -123,13 +124,10 @@ async function ready(): Promise<Store> {
  * New uploads belong to the design they were made in.
  */
 async function sortIntoProjects(store: Store): Promise<void> {
-  const designs = (await readJson(dataPath('designs.json'))) as { activeId?: string; designs?: { id: string; projectId?: string }[] } | null;
   const canvases: { project: string; text: string }[] = [];
-  for (const design of designs?.designs ?? []) {
-    // The active design's canvas is the working file; the others are the copies kept per design.
-    const from = design.id === designs?.activeId ? dataPath('canvas.json') : dataPath(`canvases/${design.id}.json`);
-    const text = await readFile(from, 'utf8').catch(() => '');
-    if (text && design.projectId) canvases.push({ project: design.projectId, text });
+  for (const design of (await getEverything()).designs) {
+    const text = await readFile(dataPath(`canvases/${design.id}.json`), 'utf8').catch(() => '');
+    if (text) canvases.push({ project: design.projectId, text });
   }
   const [images, videos, music] = await Promise.all([listUploads(), listVideos(), listAudio()]);
   const srcs = [...images.map(uploadSrc), ...videos.map((v) => v.video), ...music.map((a) => a.src)];
@@ -178,20 +176,18 @@ interface Where {
   ours: string;
   /** A stored scope as it counts now: a design or project that is gone hands it on (see the top). */
   scopeOf: (scope: string | undefined) => string;
+  /** True if this design sees files of that (current) scope. */
+  seen: (scope: string) => boolean;
 }
 
-/**
- * The design and project being worked on, and how stored scopes count now. With `designId` (an
- * existing design) that design is meant instead of the active one.
- */
-async function where(designId?: string): Promise<Where> {
-  const [active, all, every] = await Promise.all([getProjectDesigns(), getProjects(), getDesigns()]);
-  const wanted = every.designs.find((d) => d.id === designId);
-  const activeId = wanted?.id ?? active.activeId;
-  const project = all.projects.find((p) => p.id === wanted?.projectId) ?? active.project;
+/** The design being worked on (or `designId`) and its project, and how stored scopes count now. */
+async function where(designId = currentDesignId()): Promise<Where> {
+  const all = await getEverything();
+  const design = all.designs.find((d) => d.id === designId);
+  const project = all.projects.find((p) => p.id === design?.projectId);
+  if (!design || !project) throw new LibraryError('That design does not exist (any more).');
   const projects = new Set(all.projects.map((p) => p.id));
-  const designs = new Map(every.designs.map((d) => [d.id, d.projectId]));
-  const design = every.designs.find((d) => d.id === activeId);
+  const designs = new Map(all.designs.map((d) => [d.id, d.projectId]));
   const scopeOf = (scope: string | undefined): string => {
     if (!scope || scope === SHARED) return SHARED;
     const [p = '', d] = scope.split('/');
@@ -200,10 +196,12 @@ async function where(designId?: string): Promise<Where> {
   };
   return {
     project: { id: project.id, name: project.name },
-    design: { id: activeId, title: design?.title ?? '' },
-    mine: `${project.id}/${activeId}`,
+    design: { id: design.id, title: design.title },
+    mine: `${project.id}/${design.id}`,
     ours: project.id,
     scopeOf,
+    // Files of no project in particular are the main user's: other users' projects don't show them.
+    seen: (scope) => scope === project.id || scope === `${project.id}/${design.id}` || (scope === SHARED && project.ownerId === MAIN_USER),
   };
 }
 
@@ -212,7 +210,7 @@ export async function listLibrary(): Promise<Library> {
   const [store, images, videos, music, at] = await Promise.all([ready(), listUploads(), listVideos(), listAudio(), where()]);
   // A clip's poster frame is an uploaded image too, but it is shown as the clip, not on its own.
   const posters = new Set(videos.map((v) => v.poster));
-  const seen = (scope: string) => scope === SHARED || scope === at.ours || scope === at.mine;
+  const { seen } = at;
   const folders = store.folders.map((f) => ({ ...f, scope: at.scopeOf(f.scope) }));
   const entry = (src: string, fallback: RootId): { folder: string; shared: boolean } | null => {
     const scope = at.scopeOf(store.scopes[src]);
@@ -260,6 +258,10 @@ export async function moveItem(src: string, place: string, shared?: boolean, des
     if (!root) throw new LibraryError('That folder does not exist.');
     if (root === 'raw' && !isVideo(src)) throw new LibraryError('Raw video holds video only.');
     const folder = store.folders.find((f) => f.id === place);
+    if (folder && !at.seen(at.scopeOf(folder.scope))) throw new LibraryError('That folder does not exist.');
+    const now = store.scopes[src];
+    // A file of another project is not this one's to take.
+    if (now !== undefined && !at.seen(at.scopeOf(now))) throw new LibraryError('That file is not in this project.');
     store.items[src] = place as Store['items'][string];
     store.scopes[src] = folder ? at.scopeOf(folder.scope) : shared === undefined ? (store.scopes[src] ?? at.mine) : shared ? at.ours : at.mine;
   });
@@ -300,9 +302,10 @@ export async function createFolder(parent: RootId, name: string, shared = false)
   });
 }
 
-export function renameFolder(id: string, name: string): Promise<void> {
+export async function renameFolder(id: string, name: string): Promise<void> {
+  const at = await where();
   return change((store) => {
-    const folder = store.folders.find((f) => f.id === id);
+    const folder = store.folders.find((f) => f.id === id && at.seen(at.scopeOf(f.scope)));
     if (!folder) throw new LibraryError('That folder does not exist.');
     const clean = folderNameSchema.parse(name);
     if (store.folders.some((f) => f !== folder && f.parent === folder.parent && f.scope === folder.scope && f.name.toLowerCase() === clean.toLowerCase())) {
@@ -313,9 +316,10 @@ export function renameFolder(id: string, name: string): Promise<void> {
 }
 
 /** Remove a folder the user made; what was in it moves up to its top folder. */
-export function deleteFolder(id: string): Promise<void> {
+export async function deleteFolder(id: string): Promise<void> {
+  const at = await where();
   return change((store) => {
-    const folder = store.folders.find((f) => f.id === id);
+    const folder = store.folders.find((f) => f.id === id && at.seen(at.scopeOf(f.scope)));
     if (!folder) throw new LibraryError('That folder does not exist.');
     store.folders = store.folders.filter((f) => f !== folder);
     for (const [src, place] of Object.entries(store.items)) {

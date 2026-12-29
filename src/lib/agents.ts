@@ -12,9 +12,9 @@
  */
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, mkdir, stat } from 'node:fs/promises';
+import { access, mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { dataDir, writeJsonAtomic } from './store.ts';
+import { dataDir, dataPath, writeJsonAtomic } from './store.ts';
 import { uploadsDirectory } from './uploads.ts';
 import './env.ts';
 
@@ -65,6 +65,13 @@ export interface RunContext {
   readUploads: boolean;
   /** Id of the previous conversation in this CLI (to resume), or null. */
   resumeId: string | null;
+  /** The design the canvas tools work on. */
+  designId: string;
+  /**
+   * True = the message comes from an invited user: leave out the settings and tools the main user
+   * added to this CLI for themselves (their other MCP servers, connected apps).
+   */
+  guest: boolean;
   /** Project root: where mcp.json, mcp-server/, and the agent instruction files live. */
   root: string;
 }
@@ -72,6 +79,11 @@ export interface RunContext {
 export interface AgentDef {
   id: AgentId;
   label: string;
+  /**
+   * True = invited users cannot choose it: it can read any file in this folder, and there is no
+   * sure way to keep it from the accounts and keys.
+   */
+  mainUserOnly?: boolean;
   /** Command name on PATH (can be overridden with an environment variable). */
   bin: string;
   /** CLI arguments. Always an array without a shell, so the message is never interpreted by a shell. */
@@ -104,15 +116,25 @@ function run(bin: string, args: string[]): Promise<string> {
 }
 
 /**
- * Canvas MCP server command for Codex and Antigravity (Claude Code uses mcp.json).
- * The data folder is passed as an argument, not only via env: not every CLI forwards
- * environment variables to the MCP server, and without it the server could write to the wrong folder.
+ * Canvas MCP server command. The data folder and the design are passed as arguments, not via env:
+ * not every CLI forwards environment variables to the MCP server, and without them the server
+ * could write to the wrong folder or design.
  */
 const MCP_COMMAND = 'node';
-const mcpArgs = (root: string) => [
+const mcpArgs = (root: string, design: string[]) => [
   '--import', 'tsx',
   path.join(root, 'mcp-server/index.ts'),
   '--data-dir', dataDir(),
+  ...design,
+];
+
+/**
+ * Files the agents must not read, although they are in the folder the agents run in: the accounts
+ * and keys, and the designs of other users. (The canvas tools give an agent its own design.)
+ */
+const privateFiles = (root: string) => [
+  path.join(root, '.env*'),
+  ...['*.json', 'canvases/**', 'history/**', 'voice-scripts/**'].map((name) => dataPath(name)),
 ];
 
 // ---------- Claude Code ----------
@@ -122,15 +144,20 @@ const claude: AgentDef = {
   label: 'Claude Code',
   bin: process.env.CLAUDE_BIN ?? 'claude',
   // The message goes after "--" so a message starting with "-" isn't taken as a CLI option.
-  args: ({ message, model, images, readUploads, resumeId, root }) => [
+  args: ({ message, model, readUploads, resumeId, root, designId, guest }) => [
     '-p',
     ...(model ? ['--model', model] : []),
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages', // per-token text deltas -> smooth streaming in the UI
-    '--mcp-config', path.join(root, 'mcp.json'),
+    '--mcp-config', JSON.stringify({ mcpServers: { canvas: { command: MCP_COMMAND, args: mcpArgs(root, ['--design', designId]) } } }),
     '--strict-mcp-config', // only the canvas MCP server; ignore the user's other MCP servers
-    // Only the canvas tools and web reading (read-only); Bash, file edits, etc. stay denied.
+    // The only built-in tools there are: no terminal, no searching or writing files, whatever this
+    // computer's own Claude Code settings allow.
+    '--tools', 'Read,WebFetch,WebSearch,ToolSearch',
+    '--disallowedTools', ...privateFiles(root).map((file) => `Read(/${file})`),
+    ...(guest ? ['--setting-sources', 'project'] : []),
+    // Only the canvas tools and web reading (read-only) need no permission; anything else is denied.
     '--allowedTools', 'mcp__canvas__*', 'WebFetch', 'WebSearch',
     // Attachments or library files -> may read the uploads folder ("//" = absolute path), nothing more.
     ...(readUploads ? [`Read(/${uploadsDirectory()}/**)`] : []),
@@ -201,13 +228,18 @@ export function createClaudeTranslator(): (event: any) => AgentEvent[] {
 /** TOML value for the `-c key=value` option; JSON strings/arrays are valid TOML too. */
 const toml = (value: unknown) => JSON.stringify(value);
 
+/** Codex features that are off: running commands, and what reaches beyond the canvas. */
+export const CODEX_LOCKED = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'browser_use', 'computer_use', 'in_app_browser', 'multi_agent'].flatMap((feature) => ['--disable', feature]);
+
 const codex: AgentDef = {
   id: 'codex',
   label: 'Codex CLI',
   bin: process.env.CODEX_BIN ?? 'codex',
-  args: ({ message, model, images, readUploads, resumeId, root }) => [
+  args: ({ message, model, images, resumeId, root, designId, guest }) => [
     'exec',
     ...(resumeId ? ['resume'] : []),
+    ...CODEX_LOCKED,
+    ...(guest ? ['--ignore-user-config'] : []),
     '--json',
     '--skip-git-repo-check',
     ...images.flatMap((file) => ['-i', file]), // attached images are sent to the model too
@@ -217,7 +249,7 @@ const codex: AgentDef = {
     ...(model ? ['-c', `model=${toml(model)}`] : []),
     // ...except the canvas MCP server's tools, which are approved up front.
     '-c', `mcp_servers.canvas.command=${toml(MCP_COMMAND)}`,
-    '-c', `mcp_servers.canvas.args=${toml(mcpArgs(root))}`,
+    '-c', `mcp_servers.canvas.args=${toml(mcpArgs(root, ['--design', designId]))}`,
     '-c', `mcp_servers.canvas.cwd=${toml(root)}`,
     '-c', `mcp_servers.canvas.env={CANVAS_DATA_DIR=${toml(dataDir())}}`,
     '-c', 'mcp_servers.canvas.default_tools_approval_mode="approve"',
@@ -288,9 +320,17 @@ const AGY_RULES =
   'or open a browser: all of these are denied and your turn will end without an answer. If something ' +
   'cannot be done with the allowed tools, just explain that to the user.]';
 
+/**
+ * The design Antigravity's canvas tools work on, named in a file: the CLI may keep its MCP server
+ * running between turns, so an argument could be of an earlier turn. One Antigravity turn runs at a
+ * time (lib/chat-runner.ts).
+ */
+const agyDesignFile = () => dataPath('antigravity-design.txt');
+
 const antigravity: AgentDef = {
   id: 'antigravity',
   label: 'Antigravity',
+  mainUserOnly: true,
   bin: process.env.AGY_BIN ?? 'agy',
   args: ({ message, model, readUploads, resumeId }) => [
     '--output-format', 'stream-json',
@@ -302,7 +342,7 @@ const antigravity: AgentDef = {
         allow: ['mcp(canvas/*)', 'read_url(*)', ...(readUploads ? [`read_file(${uploadsDirectory()})`] : [])],
         // Not allowed: shell commands, writing files (allowed by default inside the project),
         // and controlling the browser.
-        deny: ['command(*)', 'write_file(*)', 'execute_url(*)'],
+        deny: ['command(*)', 'write_file(*)', 'execute_url(*)'], // reading: see mainUserOnly
       },
     }),
     ...(resumeId ? ['--conversation', resumeId] : []),
@@ -319,12 +359,13 @@ const antigravity: AgentDef = {
       .map((cols) => ({ id: cols[0]!.trim(), label: cols[1]!.trim() }));
   },
   // Antigravity reads the MCP server list from <workspace>/.agents/mcp_config.json.
-  async prepare({ root }) {
+  async prepare({ root, designId }) {
+    await writeFile(agyDesignFile(), designId, 'utf8');
     const dir = path.join(root, '.agents');
     await mkdir(dir, { recursive: true });
     await writeJsonAtomic(path.join(dir, 'mcp_config.json'), {
       mcpServers: {
-        canvas: { command: MCP_COMMAND, args: mcpArgs(root), cwd: root, env: { CANVAS_DATA_DIR: dataDir() } },
+        canvas: { command: MCP_COMMAND, args: mcpArgs(root, ['--design-file', agyDesignFile()]), cwd: root, env: { CANVAS_DATA_DIR: dataDir() } },
       },
     });
   },

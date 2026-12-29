@@ -18,12 +18,14 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { AGENTS, AGENT_IDS, MODEL_RE, isAgentAvailable, type AgentDef, type RunContext } from './agents.ts';
+import { isMainUser } from './context.ts';
 import {
+  BUSY,
   chatFinished,
   chatStarted,
   forgetClaudeSession,
   getActiveDesign,
-  isChatRunning,
+  isAgentRunning,
   recordChat,
   setDesignAgent,
   type Design,
@@ -59,6 +61,20 @@ export type ChatInput = z.infer<typeof chatInputSchema>;
 const LANGUAGE_NOTE =
   "\n\n[Reply in the same language as the user's message above, including any progress notes " +
   'between tool calls. Write slide text in that language too unless the user asked for another.]';
+
+/**
+ * Harness: a short request ("make a reel about X") names no technique, and the agent then tends to
+ * stop at a layout that is correct but, for a video, flat and still. The passes that finish a design are in its
+ * instructions ("Craft"); a reminder next to the user's words is what makes it run them unasked.
+ * It is worded so that a small edit stays a small edit.
+ */
+const CRAFT_NOTE =
+  '\n\n[If this asks for a new design, slide, carousel or video: take it through the passes in "Craft" in your ' +
+  'instructions (structure; for a video also light and depth, motion and camera) and look at the result with check_slide ' +
+  '(an animated slide also with `at`) before you answer. A video gets effects by default: pick one look, say which in a ' +
+  'progress note, and use add_effect, unless the user or the design system asks for a plain one. An image (feed post, ' +
+  'carousel, slides, thumbnail) stays plain: use add_effect there only if the user or the design system asks for an ' +
+  'effect or for a look that has them. If it is a small edit or a question, change only what was asked.]';
 
 /** Files listed per top folder in the note; the agent gets the rest from list_uploads. */
 const LIBRARY_LISTED = 8;
@@ -159,17 +175,31 @@ const PROJECT_ROOT = process.cwd();
 const STDERR_LIMIT = 4000;
 
 /**
- * Check the request and prepare its CLI command. Throws ChatRejected if the
- * agent is not installed, an attachment is missing, or another agent is still working.
+ * Check the request and prepare its CLI command, for the design being worked on. Throws
+ * ChatRejected if the agent is not installed, an attachment is missing, or an agent is still
+ * working on this design. From here on the design is reserved: runChat() must follow right away.
  */
 export async function prepareChat(input: ChatInput): Promise<PreparedChat> {
-  // Only one agent may edit the working canvas at a time.
-  if (isChatRunning()) throw new ChatRejected('The agent is still working. Wait for it to finish or stop it first.', 409);
-
-  // The design is fixed once at the start; while the chat runs, the server rejects switching designs.
   const design = await getActiveDesign();
   const agentId = input.agent ?? design.agent;
+  if (agentId === 'antigravity' && isAgentRunning(agentId)) {
+    throw new ChatRejected('Antigravity is working on another design, and does one at a time. Wait for it, or choose another agent.', 409);
+  }
+  if (!chatStarted(design.id, agentId)) throw new ChatRejected(BUSY, 409);
+  try {
+    return await prepare(design, input);
+  } catch (err) {
+    chatFinished(design.id);
+    throw err;
+  }
+}
+
+async function prepare(design: Design, input: ChatInput): Promise<PreparedChat> {
+  const agentId = input.agent ?? design.agent;
   const agent = AGENTS[agentId];
+  if (agent.mainUserOnly && !isMainUser()) {
+    throw new ChatRejected(`Only the owner of this Mini Canvas can use ${agent.label}. Choose another agent (the pill at the bottom of the Chat panel).`, 403);
+  }
   if (!(await isAgentAvailable(agentId))) {
     throw new ChatRejected(
       `${agent.label} is not installed on this computer (command \`${agent.bin}\` not found).`,
@@ -196,7 +226,7 @@ export async function prepareChat(input: ChatInput): Promise<PreparedChat> {
         '\nView the image contents via the file path if needed. To place it on the canvas, use add_element ' +
         'with type "image" and the src above, and keep its original aspect ratio.';
   const library = await libraryNote(input.message);
-  const prompt = input.message + attachmentNote + library.note + LANGUAGE_NOTE;
+  const prompt = input.message + attachmentNote + library.note + CRAFT_NOTE + LANGUAGE_NOTE;
 
   await setDesignAgent(design.id, agentId, model);
   const context: RunContext = {
@@ -205,6 +235,8 @@ export async function prepareChat(input: ChatInput): Promise<PreparedChat> {
     images: images.map((img) => img.file),
     readUploads: images.length > 0 || library.hasFiles,
     resumeId,
+    designId: design.id,
+    guest: !isMainUser(),
     root: PROJECT_ROOT,
   };
   try {
@@ -240,6 +272,7 @@ export function runChat(chat: PreparedChat, signal: AbortSignal, emit: ChatEmit)
         stdio: ['ignore', 'pipe', 'pipe'], // stdin closed: the CLI doesn't wait for input
       });
     } catch (err) {
+      chatFinished(design.id);
       emit('error', { message: `Failed to run ${agent.label}: ${String(err)}` });
       finish(null);
       return;
@@ -256,13 +289,12 @@ export function runChat(chat: PreparedChat, signal: AbortSignal, emit: ChatEmit)
     if (signal.aborted) killChild();
     else signal.addEventListener('abort', killChild, { once: true });
 
-    // Mark the agent as working until its process has really ended.
-    chatStarted();
+    // The design stays reserved (prepareChat) until the agent's process has really ended.
     let released = false;
     const release = () => {
       if (!released) {
         released = true;
-        chatFinished();
+        chatFinished(design.id);
       }
     };
     child.once('close', release);
@@ -354,8 +386,122 @@ export function runChat(chat: PreparedChat, signal: AbortSignal, emit: ChatEmit)
   });
 }
 
+const SSE_HEADERS = {
+  'content-type': 'text/event-stream; charset=utf-8',
+  'cache-control': 'no-cache, no-transform',
+  'x-accel-buffering': 'no',
+};
+
+const encoder = new TextEncoder();
+const sseBlock = (event: string, data: unknown) =>
+  encoder.encode(`event: ${event}\ndata: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`);
+
+// ---------- Turns of the Chat panel ----------
+//
+// A turn runs on its own, not tied to the request that started it: a phone drops its connections
+// when the user switches apps, and that must not stop the agent. Its events are kept, so the
+// panel can come back (GET /api/chat?turn=...&from=N) and read on from where it was.
+
+interface Turn {
+  id: string;
+  designId: string;
+  message: string;
+  events: Uint8Array[];
+  done: boolean;
+  abort: AbortController;
+  /** Readers waiting for the next event. */
+  wake: Set<() => void>;
+}
+
+/** The latest turn of each design, running or finished. */
+const turns = new Map<string, Turn>();
+/** Finished turns are kept for a panel that comes back; the oldest go once there are more than this. */
+const MAX_TURNS = 50;
+const turnById = (id: string) => [...turns.values()].find((turn) => turn.id === id);
+
+const PING_MS = 15_000;
+
+/** Pictures inside tool results (check_slide, watch_video) are not shown in the panel: don't keep them. */
+function withoutImages(data: unknown): unknown {
+  if (typeof data !== 'string' || !data.includes('"base64"')) return data;
+  return JSON.stringify(JSON.parse(data), (_key, value) => (value?.type === 'image' && value.source ? { type: 'image' } : value));
+}
+
+/** Start a turn; `id` is chosen by the panel, so it can find the turn even if the answer never reached it. */
+export function startTurn(chat: PreparedChat, id: string): void {
+  const turn: Turn = {
+    id,
+    designId: chat.design.id,
+    message: chat.message,
+    events: [],
+    done: false,
+    abort: new AbortController(),
+    wake: new Set(),
+  };
+  turns.delete(turn.designId); // so that it moves to the end: the newest
+  turns.set(turn.designId, turn);
+  for (const old of turns.values()) {
+    if (turns.size <= MAX_TURNS) break;
+    if (old.done) turns.delete(old.designId);
+  }
+  const notify = () => {
+    for (const wake of [...turn.wake]) wake();
+  };
+  void runChat(chat, turn.abort.signal, (event, data) => {
+    turn.events.push(sseBlock(event, withoutImages(data)));
+    notify();
+  }).then(() => {
+    turn.done = true;
+    notify();
+  });
+}
+
+/** The latest turn of a design, for a panel that has just opened. */
+export function turnInfo(designId: string) {
+  const turn = turns.get(designId);
+  return turn ? { id: turn.id, designId, message: turn.message, running: !turn.done } : null;
+}
+
+/** The design a turn belongs to; undefined if the turn is not known (any more). */
+export const designOfTurn = (id: string): string | undefined => turnById(id)?.designId;
+
+/** Stop a running turn (the Stop button). */
+export function stopTurn(id: string): void {
+  turnById(id)?.abort.abort();
+}
+
+/** Follow a turn as Server-Sent Events, from event number `from` on; null if it is not known (any more). */
+export function followTurn(id: string, from = 0): Response | null {
+  const turn = turnById(id);
+  if (!turn) return null;
+  let next = from;
+  let wake: (() => void) | null = null;
+  let ping: ReturnType<typeof setInterval> | undefined;
+  const leave = () => {
+    clearInterval(ping);
+    if (wake) turn.wake.delete(wake);
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      wake = () => {
+        while (next < turn.events.length) controller.enqueue(turn.events[next++]!);
+        if (!turn.done) return;
+        leave();
+        controller.close();
+      };
+      turn.wake.add(wake);
+      // Tells the panel (and a proxy) that the connection is alive while the agent is thinking.
+      ping = setInterval(() => controller.enqueue(encoder.encode(': ping\n\n')), PING_MS);
+      wake();
+    },
+    cancel: leave,
+  });
+  return new Response(stream, { headers: SSE_HEADERS });
+}
+
 /**
- * Wrap the chat run as a Server-Sent Events Response. `map` transforms each
+ * Wrap the chat run as a Server-Sent Events Response, for the API: closing the connection stops
+ * the agent. `map` transforms each
  * event before it is sent (return an empty list to drop it).
  */
 export function chatEventStream(
@@ -363,7 +509,6 @@ export function chatEventStream(
   request: Request,
   map: (event: ChatEventName, data: unknown) => { event: string; data: unknown }[] = (event, data) => [{ event, data }],
 ): Response {
-  const encoder = new TextEncoder();
   const abort = new AbortController();
   request.signal.addEventListener('abort', () => abort.abort(), { once: true });
   let closed = false;
@@ -373,9 +518,8 @@ export function chatEventStream(
       const emit: ChatEmit = (name, payload) => {
         for (const { event, data } of map(name, payload)) {
           if (closed) return;
-          const text = typeof data === 'string' ? data : JSON.stringify(data);
           try {
-            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${text}\n\n`));
+            controller.enqueue(sseBlock(event, data));
           } catch {
             closed = true; // the client is gone
           }
@@ -398,11 +542,5 @@ export function chatEventStream(
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-cache, no-transform',
-      'x-accel-buffering': 'no',
-    },
-  });
+  return new Response(stream, { headers: SSE_HEADERS });
 }

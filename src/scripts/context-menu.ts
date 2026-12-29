@@ -10,6 +10,7 @@ import {
   copySelected,
   deleteSelected,
   duplicateSelected,
+  editText,
   elementAtEvent,
   getSelected,
   hasClipboard,
@@ -106,6 +107,7 @@ export function openElementMenu(event: MouseEvent, id: string, extra: MenuItem[]
   }
 
   open(event, [
+    el.type === 'text' ? [{ label: 'Edit text', run: editText }] : [],
     [
       { label: 'Copy', keys: 'Ctrl+C', run: () => void copySelected() },
       paste(),

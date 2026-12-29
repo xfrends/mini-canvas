@@ -26,6 +26,7 @@
  * - Download MP4: the server renders the file with ffmpeg as a background job (lib/video-jobs.ts);
  *   progress is polled here, then the file is downloaded.
  */
+import { saveExport } from './native-app.ts';
 import { animationAt, cameraAt, cameraMatrix, cameraTrack, hasCamera, isAnimated, travelFor, wordCount, type CameraKey, type Ease, type Keyframe, type Resolved } from './animation.ts';
 import { duckAt, fadeAt, musicFileTime, musicSpan } from './audio-mix.ts';
 import { captionElements, type Measure, type Word } from './captions.ts';
@@ -1345,6 +1346,9 @@ function setExporting(busy: boolean, label = 'Download MP4'): void {
   exportLabel.textContent = label;
 }
 
+/** The export being waited for, so a page that was closed or reloaded meanwhile picks it up again. */
+const EXPORT_KEY = 'mini-canvas:export';
+
 async function exportVideo(): Promise<void> {
   if (exporting) return;
   setExporting(true, 'Starting…');
@@ -1353,23 +1357,8 @@ async function exportVideo(): Promise<void> {
     const started = await fetch('/api/export-video', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     const job = (await started.json().catch(() => ({}))) as { id?: string; error?: string };
     if (!started.ok || !job.id) throw new Error(job.error ?? 'Could not start the video export.');
-
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      const res = await fetch(`/api/export-video?id=${job.id}`, { cache: 'no-store' });
-      const status = (await res.json().catch(() => ({}))) as { status?: string; progress?: number; error?: string };
-      if (!res.ok || status.status === 'error') throw new Error(status.error ?? 'The video could not be rendered.');
-      if (status.status === 'done') break;
-      setExporting(true, `Rendering… ${Math.round((status.progress ?? 0) * 100)}%`);
-    }
-    // A plain link download: the browser streams the file to disk and names it from the response.
-    const link = document.createElement('a');
-    link.href = `/api/export-video/file?id=${job.id}`;
-    link.download = '';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    statusLabel.textContent = 'Video ready: the download has started.';
+    sessionStorage.setItem(EXPORT_KEY, job.id);
+    await finishExport(job.id);
   } catch (err) {
     statusLabel.textContent = err instanceof Error ? err.message : String(err);
   } finally {
@@ -1377,9 +1366,41 @@ async function exportVideo(): Promise<void> {
   }
 }
 
+/** Wait for an export and download it. The server renders on its own: a lost connection is retried. */
+async function finishExport(id: string): Promise<void> {
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const res = await fetch(`/api/export-video?id=${id}`, { cache: 'no-store' }).catch(() => null);
+    if (!res || res.status >= 502) {
+      setExporting(true, 'Reconnecting…');
+      continue;
+    }
+    const status = (await res.json().catch(() => ({}))) as { status?: string; progress?: number; error?: string };
+    if (!res.ok || status.status === 'error') {
+      sessionStorage.removeItem(EXPORT_KEY);
+      throw new Error(status.error ?? 'The video could not be rendered.');
+    }
+    if (status.status === 'done') break;
+    setExporting(true, `Rendering… ${Math.round((status.progress ?? 0) * 100)}%`);
+  }
+  sessionStorage.removeItem(EXPORT_KEY);
+  await saveExport(id);
+  statusLabel.textContent = 'Video ready: the download has started.';
+}
+
+function resumeExport(): void {
+  const id = sessionStorage.getItem(EXPORT_KEY);
+  if (!id) return;
+  setExporting(true, 'Rendering…');
+  finishExport(id)
+    .catch((err: unknown) => (statusLabel.textContent = err instanceof Error ? err.message : String(err)))
+    .finally(() => setExporting(false));
+}
+
 export function initVideo(): void {
   playButton.innerHTML = PLAY_ICON;
   onCanvasChange(syncPanel);
+  resumeExport();
 
   durationInput.addEventListener('change', saveDuration);
   transitionSelect.addEventListener('change', () => {

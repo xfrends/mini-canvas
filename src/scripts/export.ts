@@ -14,6 +14,7 @@
  * first with the Convert button.
  */
 import { getRenderedCanvas, onCanvasChange, type CanvasState, type Slide } from './canvas-view.ts';
+import { saveBlob } from './native-app.ts';
 import { createZip } from './zip.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -166,17 +167,6 @@ async function slideToPng(number: number, target: Target): Promise<Blob> {
   return renderPng(await buildExportSvg(rendered.state, slide, source, target), target);
 }
 
-function saveBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Run a download action with the button disabled and errors shown. */
@@ -198,7 +188,7 @@ const downloadCurrent = () =>
   run(async (state, target) => {
     const base = `mini-canvas-${target.name}-${target.width}x${target.height}`;
     const suffix = state.slides.length > 1 ? `-slide-${pad(state.activeSlide)}` : '';
-    saveBlob(await slideToPng(state.activeSlide, target), `${base}${suffix}.png`);
+    await saveBlob(await slideToPng(state.activeSlide, target), `${base}${suffix}.png`);
   });
 
 /** Download all carousel slides as one ZIP. */
@@ -209,7 +199,7 @@ const downloadAll = () =>
       const png = await slideToPng(n, target);
       entries.push({ name: `slide-${pad(n)}.png`, data: new Uint8Array(await png.arrayBuffer()) });
     }
-    saveBlob(createZip(entries), `mini-canvas-carousel-${target.name}-${target.width}x${target.height}.zip`);
+    await saveBlob(createZip(entries), `mini-canvas-carousel-${target.name}-${target.width}x${target.height}.zip`);
   });
 
 /** File name from Content-Disposition (the UTF-8 title if given), or a fallback. */
@@ -234,7 +224,7 @@ const downloadPptx = () =>
       const detail = await res.json().then((b: { error?: string }) => b.error).catch(() => null);
       throw new Error(`Could not create the PowerPoint file. ${detail ?? `Server responded with ${res.status}.`}`);
     }
-    saveBlob(await res.blob(), fileNameOf(res, `mini-canvas-${target.name}-${target.width}x${target.height}.pptx`));
+    await saveBlob(await res.blob(), fileNameOf(res, `mini-canvas-${target.name}-${target.width}x${target.height}.pptx`));
   });
 
 export function initExport(): void {

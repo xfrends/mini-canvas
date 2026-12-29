@@ -8,23 +8,30 @@
  *   /?project=<id>    the designs of one project
  *   /?q=<words>       designs whose title has those words
  *
+ * They are the projects this user made or was let into (lib/designs.ts). The owner of a project
+ * chooses its members with the "Members" button.
+ *
  * A card opens the editor on that design (/project/<id>?design=<id>). Projects are made,
  * renamed and deleted here, and designs renamed and deleted (scripts/projects.ts).
  */
 import { loginEnabled } from '../lib/auth.ts';
-import { PROJECT_ID_RE, getDesigns, getProjects, isChatRunning } from '../lib/designs.ts';
+import { MAIN_USER, currentUserId } from '../lib/context.ts';
+import { PROJECT_ID_RE, getDesigns, getProjects } from '../lib/designs.ts';
+import { listUsers } from '../lib/users.ts';
 import '../styles/app.css';
 
 export const prerender = false;
 
-const [{ projects, activeProjectId }, store] = await Promise.all([getProjects(), getDesigns()]);
+const [{ projects }, store, users] = await Promise.all([getProjects(), getDesigns(), listUsers()]);
+const me = currentUserId();
+const mine = (p: { ownerId: string }) => p.ownerId === me;
+const ownedProjects = new Set(projects.filter(mine).map((p) => p.id));
+const username = (id: string) => users.find((u) => u.id === id)?.username ?? 'someone';
 const params = Astro.url.searchParams;
 const query = (params.get('q') ?? '').trim().slice(0, 80);
 const wantedProject = params.get('project') ?? '';
 const project = PROJECT_ID_RE.test(wantedProject) ? projects.find((p) => p.id === wantedProject) : undefined;
 const view = query ? 'search' : project ? 'project' : params.get('view') === 'projects' ? 'projects' : 'recents';
-// Sent back here because the agent is still working on a design of another project.
-const busy = params.has('busy') && isChatRunning();
 Astro.response.headers.set('cache-control', 'no-store');
 
 const projectName = new Map(projects.map((p) => [p.id, p.name]));
@@ -58,7 +65,7 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title} · Mini Canvas</title>
   </head>
-  <body class="home">
+  <body class="home" data-user={me}>
     <aside class="home-side">
       <a class="home-brand" href="/">
         <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
@@ -104,6 +111,7 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
       </nav>
 
       <div class="home-foot">
+        {me === MAIN_USER && (<>
         <a href="/settings" data-embed="settings" title="Voice-over and music generators">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg>
           <span>Settings</span>
@@ -111,6 +119,11 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
         <a href="/integrations" data-embed="integrations">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5M15 7l5 5-5 5"></path></svg>
           <span>Integrate</span>
+        </a>
+        </>)}
+        <a href="/account" data-embed="account">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.6-4 3.4-6 7-6s6.4 2 7 6"></path></svg>
+          <span>{me === MAIN_USER ? 'Users' : 'My account'}</span>
         </a>
         {
           loginEnabled && (
@@ -125,7 +138,7 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
       </div>
     </aside>
 
-    <!-- Settings and Integrate open here, beside the menu, instead of on a page of their own (the script below). -->
+    <!-- Settings, Integrate and Users open here, beside the menu, instead of on a page of their own (the script below). -->
     <iframe id="home-embed" class="home-embed" title="Settings" hidden></iframe>
 
     <main class="home-main" data-view={view}>
@@ -135,13 +148,15 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
           {
             view === 'project' && (
               <span class="home-title-tools" data-id={project!.id} data-name={project!.name} data-designs={project!.designs}>
-                <button type="button" class="card-tool" data-do="rename-project" title="Rename project" aria-label="Rename project">
-                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
-                </button>
-                {projects.length > 1 && (
-                  <button type="button" class="card-tool danger" data-do="delete-project" title="Delete project" aria-label="Delete project">
-                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>
-                  </button>
+                {mine(project!) && (
+                  <>
+                    <button type="button" class="card-tool" data-do="rename-project" title="Rename project" aria-label="Rename project">
+                      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
+                    </button>
+                    <button type="button" class="card-tool danger" data-do="delete-project" title="Delete project" aria-label="Delete project">
+                      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>
+                    </button>
+                  </>
                 )}
               </span>
             )
@@ -161,6 +176,14 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
             )
           }
           {
+            view === 'project' && loginEnabled && (
+              <button type="button" class="btn with-icon" data-do="members" data-id={project!.id} data-name={project!.name}>
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"></circle><path d="M3 19.5c.5-3.6 2.9-5.4 6-5.4s5.5 1.8 6 5.4M16 5.6a3 3 0 0 1 0 5.8M17.5 14.4c2 .6 3.2 2.3 3.5 5.1"></path></svg>
+                Members ({project!.members.length + 1})
+              </button>
+            )
+          }
+          {
             view === 'project' ? (
               <a class="btn primary with-icon" href={`/project/${project!.id}?new=1`}>
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
@@ -175,14 +198,6 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
           }
         </div>
       </header>
-
-      {
-        busy && (
-          <p class="home-note" role="status">
-            The agent is still working on another design. Wait for it to finish, or stop it there, before opening a different one.
-          </p>
-        )
-      }
 
       {
         view === 'projects' ? (
@@ -206,21 +221,21 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
                     <span class="file-text">
                       <span class="file-name">{p.name}</span>
                       <span class="file-meta">
-                        {p.designs} {p.designs === 1 ? 'design' : 'designs'} · <time datetime={p.updatedAt} data-verb="Edited">{p.updatedAt.slice(0, 10)}</time>
+                        {p.designs} {p.designs === 1 ? 'design' : 'designs'}{!mine(p) && ` · by ${username(p.ownerId)}`} · <time datetime={p.updatedAt} data-verb="Edited">{p.updatedAt.slice(0, 10)}</time>
                       </span>
                     </span>
                   </span>
                 </a>
-                <span class="file-tools">
-                  <button type="button" class="card-tool" data-do="rename-project" title="Rename" aria-label={`Rename project "${p.name}"`}>
-                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
-                  </button>
-                  {projects.length > 1 && (
+                {mine(p) && (
+                  <span class="file-tools">
+                    <button type="button" class="card-tool" data-do="rename-project" title="Rename" aria-label={`Rename project "${p.name}"`}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
+                    </button>
                     <button type="button" class="card-tool danger" data-do="delete-project" title="Delete project" aria-label={`Delete project "${p.name}"`}>
                       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>
                     </button>
-                  )}
-                </span>
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -229,6 +244,11 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
             <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d={FOLDER} /></svg>
             {view === 'search' ? (
               <p>No design has "{query}" in its title.</p>
+            ) : view === 'recents' ? (
+              <>
+                <p>Nothing here yet. Make a project to start.</p>
+                <button type="button" class="btn primary" data-do="new-project">New project</button>
+              </>
             ) : (
               <>
                 <p>This project has no designs yet.</p>
@@ -263,9 +283,11 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
                   <button type="button" class="card-tool" data-do="rename-design" title="Rename" aria-label={`Rename design "${design.title}"`}>
                     <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
                   </button>
-                  <button type="button" class="card-tool danger" data-do="delete-design" title="Delete design" aria-label={`Delete design "${design.title}"`}>
-                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>
-                  </button>
+                  {ownedProjects.has(design.projectId) && (
+                    <button type="button" class="card-tool danger" data-do="delete-design" title="Delete design" aria-label={`Delete design "${design.title}"`}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>
+                    </button>
+                  )}
                 </span>
               </li>
             ))}
@@ -290,8 +312,23 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
       </form>
     </dialog>
 
+    <!-- Who can work in this project. -->
+    <dialog id="members-dialog" class="dialog members">
+      <h2 id="members-title">Members</h2>
+      <p id="members-hint" class="muted"></p>
+      <ul id="members-list"></ul>
+      <form id="members-add" class="members-add">
+        <select id="members-user" aria-label="User to add" required></select>
+        <button type="submit" class="btn primary">Add</button>
+      </form>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="members-leave">Leave project</button>
+        <button type="button" class="btn" id="members-close">Close</button>
+      </div>
+    </dialog>
+
     <script>
-      // Settings and Integrate: shown in place of the designs, without leaving the start page.
+      // Settings, Integrate and Users: shown in place of the designs, without leaving the start page.
       // The address keeps #settings / #integrations, so a reload or the back button works.
       const frame = document.querySelector<HTMLIFrameElement>('#home-embed')!;
       const main = document.querySelector<HTMLElement>('.home-main')!;

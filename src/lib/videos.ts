@@ -8,6 +8,7 @@
  *
  * ffmpeg and ffprobe come from PATH; FFMPEG_BIN / FFPROBE_BIN override them.
  */
+import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -128,7 +129,7 @@ const metaFile = (name: string) => path.join(videosDir(), `${name}.json`);
  */
 export async function saveVideo(body: ReadableStream<Uint8Array>, uploadedAs = ''): Promise<VideoInfo> {
   await mkdir(videosDir(), { recursive: true });
-  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const id = `${Date.now().toString(36)}${randomBytes(8).toString('hex')}`;
   const incoming = path.join(videosDir(), `${id}.upload`);
   let converted: string | null = null;
   try {

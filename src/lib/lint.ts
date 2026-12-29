@@ -2,11 +2,15 @@
  * Design checks for what the agent builds ("harness"). The agent cannot see the canvas, so
  * these checks turn the usual visual defects into explicit findings with numbers it can act on:
  * text squeezed into a box that is too narrow, text that is too small, overlapping text,
- * weak contrast, off-palette colors, content hugging the edge, crowded slides.
+ * weak contrast, off-palette colors, content hugging the edge, crowded slides, and in a video the
+ * lack of any light or depth (images are plain by default, videos are not) and the timing it cannot
+ * watch (nothing moves, everything arrives at once, text gone before it can be read, an element
+ * that never shows).
  *
  * Used by the MCP server: `add_element` / `update_element` refuse text that would be squeezed,
  * and `check_slide` reports everything for a finished slide.
  */
+import { OUT_SECONDS, hasCamera, isAnimated, isTimedStill, wordCount } from '../scripts/animation.ts';
 import type { CanvasElement, CanvasState, Slide } from './canvas.ts';
 import { measureTextRows } from './render-png.ts';
 
@@ -144,6 +148,7 @@ function backdrop(el: CanvasElement, slide: Slide, canvasColor: string): { color
   const below = slide.elements.slice(0, slide.elements.indexOf(el)).reverse();
   for (const other of below) {
     if (!contains(other, cx, cy)) continue;
+    if (other.effect) continue; // a finishing layer tints what is behind it, it does not replace it
     if (other.type === 'image' || other.type === 'video') return { color: null }; // a photo: cannot be judged from here
     if (SOLID.has(other.type) && (other.opacity ?? 1) >= 0.6) return { color: other.fill };
   }
@@ -171,7 +176,7 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
   const canvasColor = canvas.designSystem?.colors.background ?? '#ffffff';
   const texts = slide.elements.filter((el) => el.type === 'text' && el.text.trim());
 
-  if (slide.elements.filter((el) => !isBackground(el, canvas)).length === 0) {
+  if (slide.elements.filter((el) => !isBackground(el, canvas) && !el.effect).length === 0) {
     add('warning', 'empty', [], 'This slide has no content yet.');
     return findings;
   }
@@ -298,7 +303,156 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
     add('warning', 'too-much-text', [], `${words} words on one slide. Aim for under 50: one idea per slide, split the rest.`);
   }
 
+  craftFindings(canvas, index, texts, fits, add);
   return findings;
+}
+
+// ---------- Craft: finishing layers and timing ----------
+
+/** Text counts as read at about this many words per second, and needs at least this long on screen. */
+const WORDS_PER_SECOND = 3.5;
+const MIN_READ_SECONDS = 1;
+/** From this many entrances at the same moment the slide "arrives at once". */
+const TOGETHER = 3;
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/** True if the design is (or is sized to be) a video: its timing is then worth checking. */
+export function isVideoDesign(canvas: CanvasState): boolean {
+  if (canvas.preset === 'ig-reels' || canvas.preset === 'youtube') return true;
+  if (canvas.music.length > 0 || canvas.voice.length > 0) return true;
+  return canvas.slides.some((s) => s.transition !== 'none' || hasCamera(s.camera) || s.elements.some((el) => (el.type === 'video' && el.video) || isAnimated(el)));
+}
+
+/** The seconds of its slide during which a text can be read in full: after it has arrived, before it starts to leave. */
+function readable(el: CanvasElement, duration: number): { from: number; until: number } {
+  // Words that come one by one are read as they come, so half their run already counts.
+  const arrives = el.animIn === 'none' ? 0 : el.animStart + (el.animIn === 'appear' ? 0 : el.animIn === 'words' ? el.animDuration / 2 : el.animDuration);
+  const leaves = el.animEnd > 0 ? el.animEnd - (el.animOut === 'none' ? 0 : OUT_SECONDS) : duration;
+  return { from: arrives, until: Math.min(duration, leaves) };
+}
+
+type Add = (level: Finding['level'], rule: string, elements: CanvasElement[], message: string) => void;
+
+function craftFindings(canvas: CanvasState, index: number, texts: CanvasElement[], fits: Map<CanvasElement, TextFit>, add: Add): void {
+  const slide = canvas.slides[index]!;
+  const content = slide.elements.filter((el) => !isBackground(el, canvas) && !el.effect);
+  const playsClip = slide.elements.some((el) => el.type === 'video' && el.video);
+
+  // A full-canvas overlay that a camera would move (and redraw on every frame).
+  for (const el of slide.elements) {
+    if ((el.effect === 'vignette' || el.effect === 'grain') && !el.pinned) {
+      add('warning', 'overlay-not-pinned', [el], `The ${el.effect} must be \`pinned: true\`: otherwise a camera zooms it with the slide and the video renders much slower.`);
+    }
+  }
+
+  if (!isVideoDesign(canvas)) return;
+  const duration = slide.duration;
+
+  // No light and no depth: text and solid shapes on one flat color. Only a video gets effects by default.
+  const lit = slide.elements.some((el) => el.effect || el.type === 'image' || el.type === 'video');
+  if (!lit) {
+    add(
+      'warning',
+      'flat',
+      [],
+      'If this design is a video: nothing on this slide has light or depth, it is text and solid shapes on one flat color. ' +
+        'Give it a backdrop (add_effect "backdrop") and light the one thing that matters (a "glow" behind the headline or key ' +
+        'number, or a "shadow" under a card or picture). Skip this for a still image, or when the user or the design system asks for a plain look.',
+    );
+  }
+
+  // Timing that cannot work.
+  for (const el of content) {
+    if (el.type === 'video') continue;
+    const from = el.animIn === 'none' ? 0 : el.animStart;
+    if (from >= duration - 0.05) {
+      add('error', 'never-visible', [el], `${label(el)} starts to appear at ${r1(from)} s, but the slide lasts ${r1(duration)} s: it is never seen. Start it earlier or make the slide longer with set_scene.`);
+      continue;
+    }
+    if (el.animEnd > 0 && el.animEnd <= from) {
+      add('error', 'never-visible', [el], `${label(el)} leaves at ${r1(el.animEnd)} s, before it appears at ${r1(from)} s: it is never seen.`);
+      continue;
+    }
+    const late = (el.keyframes ?? []).filter((key) => key.t > duration + 0.05);
+    if (late.length > 0) {
+      add('warning', 'motion-cut-off', [el], `${label(el)} has keyframes after the slide ends (t = ${late.map((key) => r1(key.t)).join(', ')} s on a ${r1(duration)} s slide): that part of the move is never shown.`);
+    }
+  }
+  const lateCamera = slide.camera.filter((key) => key.t > duration + 0.05);
+  if (lateCamera.length > 0) {
+    add('warning', 'motion-cut-off', [], `The camera has keyframes after the slide ends (t = ${lateCamera.map((key) => r1(key.t)).join(', ')} s on a ${r1(duration)} s slide).`);
+  }
+
+  // Text that is gone, or still arriving, before it can be read.
+  for (const el of texts) {
+    if (el.animIn === 'none' && el.animEnd <= 0) continue; // there for the whole slide: the slide's length decides
+    const window = readable(el, duration);
+    const words = wordCount(el.text);
+    const needed = Math.max(MIN_READ_SECONDS, words / WORDS_PER_SECOND);
+    const have = window.until - window.from;
+    if (have > 0 && have < needed - 0.05) {
+      add(
+        'warning',
+        'too-short-to-read',
+        [el],
+        `${label(el)} (${words} word${words === 1 ? '' : 's'}) can be read for only ${r1(have)} s; it needs about ${r1(needed)} s. ` +
+          `Bring it in earlier, shorten its entrance, let it leave later, or lengthen the slide to ${r1(duration + needed - have)} s.`,
+      );
+    }
+  }
+
+  // Everything arriving in the same instant: the eye is not led anywhere.
+  const entering = content.filter((el) => el.animIn !== 'none' && !isTimedStill(el));
+  const moments = new Map<number, CanvasElement[]>();
+  for (const el of entering) {
+    const moment = Math.round(el.animStart * 10) / 10;
+    moments.set(moment, [...(moments.get(moment) ?? []), el]);
+  }
+  for (const [moment, elements] of moments) {
+    if (elements.length < TOGETHER) continue;
+    add(
+      'warning',
+      'no-stagger',
+      elements,
+      `${elements.length} elements come in at the same moment (${moment} s). Stagger them in reading order, 0.15–0.4 s apart ` +
+        '(headline first, call to action last), so the eye is led from one to the next. Things that belong together (a card and its text) may share a moment.',
+    );
+  }
+
+  // A scene in which nothing happens.
+  const moves = hasCamera(slide.camera) || content.some((el) => isAnimated(el) && !isTimedStill(el));
+  if (!playsClip && !moves && content.length > 0 && duration >= 2) {
+    add(
+      'warning',
+      'static-scene',
+      [],
+      `If this design is a video: nothing moves on this slide for ${r1(duration)} s, so it plays as a frozen picture. Bring the headline in ` +
+        '(animIn), stagger what supports it, and give the scene a slow push-in (set_scene camera from zoom 1 to about 1.08 over its whole length, ease "linear").',
+    );
+  }
+
+  // The hook: what the viewer sees in the first second decides whether they stay.
+  if (index === 0 && !playsClip && texts.length > 0) {
+    const headline = texts.reduce((big, el) => (fits.get(el)!.fontSize > fits.get(big)!.fontSize ? el : big));
+    const arrives = readable(headline, duration).from;
+    if (arrives > 0.8) {
+      add(
+        'warning',
+        'late-hook',
+        [headline],
+        `The opening line ${label(headline)} is only readable from ${r1(arrives)} s. A video is kept or skipped in its first second: have the hook ` +
+          'on screen by 0.5 s (animStart 0, animDuration 0.4 or less) and let the rest follow.',
+      );
+    }
+  }
+
+  // One or two kinds of entrance per video; more reads as a template demo.
+  const kinds = new Set(canvas.slides.flatMap((s) => s.elements.filter((el) => !el.effect).map((el) => el.animIn)).filter((kind) => !['none', 'appear', 'words'].includes(kind)));
+  const own = new Set(entering.map((el) => el.animIn));
+  if (kinds.size > 2 && [...own].some((kind) => kinds.has(kind))) {
+    add('warning', 'too-many-entrances', [], `This video uses ${kinds.size} kinds of entrance (${[...kinds].join(', ')}). Keep to one or two for the whole video ("words" for running text does not count).`);
+  }
 }
 
 const SHAPES = new Set(['rect', 'circle', 'triangle', 'polygon', 'line', 'arrow']);
@@ -314,7 +468,7 @@ const SAME_LAYOUT = 0.7;
  * shapes count a quarter, so a panel or band kept as part of the frame does not decide it.
  */
 function layoutSimilarity(a: Slide, b: Slide, canvas: CanvasState): number {
-  const content = (slide: Slide) => slide.elements.filter((el) => el.type !== 'connector' && !isBackground(el, canvas));
+  const content = (slide: Slide) => slide.elements.filter((el) => el.type !== 'connector' && !el.effect && !isBackground(el, canvas));
   const [first, second] = [content(a), content(b)];
   const area = (el: CanvasElement) => el.width * el.height * (SHAPES.has(el.type) ? 0.25 : 1);
   const total = Math.max(first.reduce((sum, el) => sum + area(el), 0), second.reduce((sum, el) => sum + area(el), 0));
@@ -349,7 +503,7 @@ const fingerprint = (slide: Slide) =>
  */
 export async function unfinishedSlide(canvas: CanvasState): Promise<string | null> {
   for (const [i, slide] of canvas.slides.entries()) {
-    if (slide.elements.every((el) => isBackground(el, canvas))) return `slide ${i + 1} is still empty`;
+    if (slide.elements.every((el) => isBackground(el, canvas) || el.effect)) return `slide ${i + 1} is still empty`;
     const twin = canvas.slides.slice(0, i).findIndex((other) => fingerprint(other) === fingerprint(slide));
     if (twin !== -1) return `slide ${i + 1} is still an unchanged copy of slide ${twin + 1}`;
   }

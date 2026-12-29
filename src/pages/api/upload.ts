@@ -1,5 +1,5 @@
 /**
- * GET  /api/upload -> list of uploaded images: [{ src }]
+ * GET  /api/upload -> the uploaded images the open design sees: [{ src }]
  * POST /api/upload -> upload one image (body = raw file contents); responds { src }
  *
  * `?folder=<id>` puts the image in that folder of the upload library (default: Assets).
@@ -7,12 +7,13 @@
  */
 import type { APIRoute } from 'astro';
 import { json } from '../../lib/http.ts';
-import { placeUpload } from '../../lib/library.ts';
-import { MAX_UPLOAD_BYTES, listUploads, saveUpload, uploadSrc } from '../../lib/uploads.ts';
+import { listLibrary, placeUpload } from '../../lib/library.ts';
+import { MAX_UPLOAD_BYTES, saveUpload, uploadSrc } from '../../lib/uploads.ts';
 
 export const prerender = false;
 
-export const GET: APIRoute = async () => json((await listUploads()).map((name) => ({ src: uploadSrc(name) })));
+export const GET: APIRoute = async () =>
+  json((await listLibrary()).items.filter((item) => item.kind === 'image').map(({ src }) => ({ src })));
 
 export const POST: APIRoute = async ({ request, url }) => {
   // Reject early if the client already declares a size that is too large.

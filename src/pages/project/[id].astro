@@ -17,8 +17,6 @@ const projectId = Astro.params.id ?? '';
 const wanted = Astro.url.searchParams.get('design') ?? '';
 const project = PROJECT_ID_RE.test(projectId) ? await openProject(projectId, DESIGN_ID_RE.test(wanted) ? wanted : undefined) : null;
 if (!project) return Astro.redirect('/');
-// The agent is working on a design of another project: that work must not be swapped out.
-if (project === 'busy') return Astro.redirect('/?busy=1');
 Astro.response.headers.set('cache-control', 'no-store');
 
 // The initial state is rendered on the server so the size label is right at once, with no flicker.
@@ -764,6 +762,8 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <div id="stage" class="stage">
                 <svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Canvas content"></svg>
 
+                <!-- Back to the whole canvas after zooming in with two fingers (touch.ts). -->
+                <button id="zoom-fit" type="button" class="btn zoom-fit" hidden>Fit</button>
                 <!-- Right-click menu of an element or the canvas (context-menu.ts). -->
                 <!-- The camera's view at a keyframe, to drag and zoom (camera-gizmo.ts). -->
                 <div id="cam-gizmo" class="cam-gizmo" hidden>

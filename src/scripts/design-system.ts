@@ -17,6 +17,7 @@
  * "Export" in the Review step downloads what is in the form as a .json file; that is the file
  * the "Exported file" source reads, so a design system can be carried over to a new design.
  */
+import { saveBlob } from './native-app.ts';
 import { getState, onCanvasChange, postAction, type DesignSystem } from './canvas-view.ts';
 
 type ColorKey = keyof DesignSystem['colors'];
@@ -222,14 +223,8 @@ function exportToFile(): void {
   const designSystem = read();
   const content = { format: EXPORT_FORMAT, version: 1, designSystem };
   const slug = designSystem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'design-system';
-  const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2) + '\n'], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${slug}.design-system.json`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const file = new Blob([JSON.stringify(content, null, 2) + '\n'], { type: 'application/json' });
+  void saveBlob(file, `${slug}.design-system.json`);
 }
 
 const isHexColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);

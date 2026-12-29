@@ -12,6 +12,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { splitCamera, splitMotion, timeWindow } from '../scripts/animation.ts';
 import { designSystemSchema, type DesignSystem } from './design-system.ts';
+import { currentDesignId } from './context.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 
 /** Available canvas size presets. */
@@ -133,6 +134,19 @@ const durationSchema = z.number().finite().min(MIN_SCENE_SECONDS).max(MAX_SCENE_
 export const animInSchema = z.enum(['none', 'appear', 'fade', 'rise', 'drop', 'slide-left', 'slide-right', 'pop', 'words']);
 export const animOutSchema = z.enum(['none', 'fade', 'rise', 'drop', 'pop']);
 const sceneTimeSchema = z.number().finite().min(0).max(MAX_SCENE_SECONDS);
+
+/**
+ * Finishing layers (lib/effects.ts): a soft picture drawn from the design system that gives a flat
+ * slide light and depth. An element carrying one is an `image` that the harness made and placed;
+ * '' = an ordinary element.
+ */
+export const EFFECTS = ['backdrop', 'glow', 'shadow', 'vignette', 'grain'] as const;
+export const effectSchema = z.enum(EFFECTS);
+export type Effect = z.infer<typeof effectSchema>;
+/** Effects that sit under the content, in their stacking order above the background. */
+export const BASE_EFFECTS: readonly string[] = ['backdrop', 'glow', 'shadow'];
+/** Effects that belong to the look of the whole design: they fill the canvas and are carried from slide to slide. */
+export const FRAME_EFFECTS: readonly string[] = ['backdrop', 'vignette', 'grain'];
 
 export const easeSchema = z.enum(['linear', 'in', 'out', 'in-out']);
 /** Most keyframes one element or one camera can have. */
@@ -360,6 +374,11 @@ export const elementInputSchema = z.object({
     .default([])
     .describe('Video: its own motion during the slide, e.g. [{"t":1},{"t":1.6,"dx":300,"scale":1.2}] = rest until second 1, then glide 300 px right and grow until 1.6. Not for video clips.'),
   locked: z.boolean().default(false).describe('true = the user locked it in place: do not move, resize or delete it unless they ask'),
+  // On a glow or shadow, `from` holds the id of the element it belongs to.
+  effect: z
+    .enum(['', ...EFFECTS])
+    .default('')
+    .describe('Set by add_effect on the finishing layers it makes (backdrop, glow, shadow, vignette, grain); leave it out for your own elements'),
   pinned: z.boolean().default(false).describe('Video: true = the slide\'s camera does not move it (a title or label that stays put, drawn above everything the camera moves)'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
@@ -413,6 +432,7 @@ export const elementPatchSchema = z.object({
   keyframes: keyframesSchema.optional(),
   pinned: z.boolean().optional(),
   locked: z.boolean().optional(),
+  effect: z.enum(['', ...EFFECTS]).optional(),
   opacity: z.number().min(0).max(1).optional(),
   blur: z.number().min(0).max(200).optional(),
   radius: z.number().min(0).optional(),
@@ -474,7 +494,8 @@ export type CanvasState = z.infer<typeof canvasSchema>;
 /** "Domain" validation error (its message is safe to show to the agent/user). */
 export class CanvasError extends Error {}
 
-const canvasFile = () => dataPath('canvas.json');
+/** Every design has its own canvas file. */
+const canvasFile = (designId = currentDesignId()) => dataPath(`canvases/${designId}.json`);
 
 const randomId = (prefix: string) => prefix + Math.random().toString(36).slice(2, 8);
 
@@ -506,11 +527,11 @@ export function emptyCanvas(preset: PresetId = DEFAULT_PRESET, designSystem: Des
 }
 
 /**
- * Read the canvas state. Legacy-format files are migrated into one slide;
+ * Read the canvas of the design being worked on (lib/context.ts), or of `designId`. Legacy-format files are migrated into one slide;
  * if the file is missing / corrupt, fall back to the default empty canvas.
  */
-export async function readCanvas(): Promise<CanvasState> {
-  const raw = await readJson(canvasFile());
+export async function readCanvas(designId?: string): Promise<CanvasState> {
+  const raw = await readJson(canvasFile(designId));
 
   const parsed = canvasSchema.safeParse(raw);
   if (parsed.success) {
@@ -545,19 +566,24 @@ export async function writeCanvas(state: CanvasState, record = true): Promise<vo
   await writeJsonAtomic(canvasFile(), state);
 }
 
-/** Make `state` the working canvas of another design: its history starts empty. */
-export async function loadCanvas(state: CanvasState): Promise<void> {
-  await clearHistory();
-  await writeJsonAtomic(canvasFile(), state);
+/** Give design `designId` this canvas, with nothing to undo. */
+export async function resetCanvas(designId: string, state: CanvasState): Promise<void> {
+  await rm(historyDir(designId), { recursive: true, force: true });
+  await writeJsonAtomic(canvasFile(designId), state);
+}
+
+/** Remove the canvas of a deleted design. */
+export async function removeCanvas(designId: string): Promise<void> {
+  await rm(historyDir(designId), { recursive: true, force: true });
+  await rm(canvasFile(designId), { force: true });
 }
 
 // ---------- Undo and redo ----------
 //
-// Every save keeps the canvas it replaces as a snapshot file in data/history/, listed in
-// index.json. Undo puts the newest snapshot back and keeps the current canvas for redo. The
+// Every save keeps the canvas it replaces as a snapshot file in data/history/<design id>/,
+// listed in index.json. Undo puts the newest snapshot back and keeps the current canvas for redo. The
 // history is on disk because two programs change the canvas (this server and the agent's MCP
-// server), so what the agent did can be undone too. It belongs to the working canvas and is
-// emptied when another design is opened.
+// server), so what the agent did can be undone too.
 
 /** Most steps that can be undone. */
 const HISTORY_LIMIT = 80;
@@ -572,7 +598,7 @@ interface History {
   last: number;
 }
 
-const historyDir = () => dataPath('history');
+const historyDir = (designId = currentDesignId()) => dataPath(`history/${designId}`);
 const historyIndex = () => path.join(historyDir(), 'index.json');
 const snapshotFile = (name: string) => path.join(historyDir(), path.basename(name));
 
@@ -631,10 +657,6 @@ async function remember(next: CanvasState): Promise<void> {
     // Saving the canvas matters more than being able to undo it.
     console.error('[history]', err);
   }
-}
-
-async function clearHistory(): Promise<void> {
-  await rm(historyDir(), { recursive: true, force: true });
 }
 
 /** How many steps can be undone and redone. */
@@ -780,11 +802,22 @@ export function updateElement(
 
     // Drop undefined keys so they don't overwrite old values.
     const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-    const updated: CanvasElement = { ...found.slide.elements[found.index]!, ...clean };
+    const before = found.slide.elements[found.index]!;
+    const updated: CanvasElement = { ...before, ...clean };
     updated.keyframes = byTime(updated.keyframes ?? []);
     assertInBounds(updated, canvas);
     assertConnectorEnds(updated, found.slide);
     found.slide.elements[found.index] = updated;
+    // Its glow and shadow (lib/effects.ts) travel with it and keep its timing; after a resize they
+    // are drawn again by add_effect.
+    if (!before.effect) {
+      const [dx, dy] = [updated.x - before.x, updated.y - before.y];
+      found.slide.elements.forEach((el, i) => {
+        if (!el.effect || el.from !== id) return;
+        const moved = { ...el, x: el.x + dx, y: el.y + dy };
+        found.slide.elements[i] = { ...(outOfBoundsReason(moved, canvas) ? el : moved), ...effectTiming(updated, el.effect) };
+      });
+    }
     await writeCanvas(canvas);
     return { element: updated, slide: found.number };
   });
@@ -794,9 +827,9 @@ export function deleteElement(id: string): Promise<{ slide: number }> {
   return serial(async () => {
     const canvas = await readCanvas();
     const found = findElement(canvas, id);
-    // Connector lines attached to this element are deleted too so they don't dangle.
+    // Connector lines attached to this element are deleted too so they don't dangle; so are its glow and shadow.
     found.slide.elements = found.slide.elements.filter(
-      (e) => e.id !== id && !(e.type === 'connector' && (e.from === id || e.to === id)),
+      (e) => e.id !== id && !(e.type === 'connector' && (e.from === id || e.to === id)) && !(e.effect && e.from === id),
     );
     await writeCanvas(canvas);
     return { slide: found.number };
@@ -818,6 +851,76 @@ export function reorderElement(id: string, direction: 'forward' | 'backward'): P
       await writeCanvas(canvas);
     }
     return { slide: found.number };
+  });
+}
+
+/**
+ * When a glow or shadow is on screen in the video: while the element it belongs to is. It cuts
+ * in (a shadow as the element lands, a glow as it starts to appear) and is gone when the element
+ * is; it is not faded or slid, so the video export can draw it once (lib/export-video.ts). If the
+ * element moves by keyframes, the layer makes the same moves.
+ */
+export function effectTiming(
+  owner: Pick<CanvasElement, 'animIn' | 'animStart' | 'animDuration' | 'animEnd' | 'keyframes'>,
+  effect: string,
+): Pick<CanvasElement, 'animIn' | 'animStart' | 'animOut' | 'animEnd' | 'keyframes'> {
+  const enters = owner.animIn !== 'none';
+  const lands = effect === 'shadow' && owner.animIn !== 'appear' ? owner.animDuration * 0.6 : 0;
+  return {
+    animIn: enters ? 'appear' : 'none',
+    animStart: enters ? Math.round((owner.animStart + lands) * 100) / 100 : 0,
+    animOut: 'none',
+    animEnd: owner.animEnd,
+    keyframes: owner.keyframes ?? [],
+  };
+}
+
+/**
+ * Put a finishing layer (lib/effects.ts) on a slide, where its kind belongs in the stack:
+ * - backdrop, glow, shadow: directly above the background, in that order, under all content.
+ *   A shadow that something solid would hide down there goes right under `under` instead.
+ * - vignette, grain: on top of everything (grain last).
+ * Layers for which `replaces` is true are taken off first, so asking again adjusts a layer
+ * instead of stacking another one.
+ */
+export function placeEffect(
+  input: ElementInput,
+  slide: number | undefined,
+  replaces: (el: CanvasElement) => boolean,
+  under?: string,
+): Promise<{ element: CanvasElement; slide: number; replaced: number }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const target = resolveSlide(canvas, slide);
+    const before = target.slide.elements.length;
+    const list = target.slide.elements.filter((el) => !(el.effect && replaces(el)));
+    const owner = under ? list.find((el) => el.id === under) : undefined;
+    const element: CanvasElement = { id: newElementId(canvas), ...input, ...(owner ? effectTiming(owner, input.effect) : {}) };
+    assertInBounds(element, canvas);
+
+    const rank = (el: CanvasElement) => (isBackground(el, canvas) ? 0 : BASE_EFFECTS.indexOf(el.effect) + 1);
+    let at: number;
+    if (BASE_EFFECTS.includes(element.effect)) {
+      // The run of background and base layers at the bottom; the new one goes after its own kind.
+      let base = 0;
+      while (base < list.length && (isBackground(list[base]!, canvas) || BASE_EFFECTS.includes(list[base]!.effect))) base++;
+      at = base;
+      while (at > 0 && rank(list[at - 1]!) > rank(element)) at--;
+      const ownerAt = under ? list.findIndex((el) => el.id === under) : -1;
+      if (element.effect === 'shadow' && ownerAt >= base) {
+        const covers = (el: CanvasElement) =>
+          !el.effect && el.type !== 'text' && el.type !== 'connector' && (el.opacity ?? 1) > 0.5 &&
+          el.x < element.x + element.width && el.x + el.width > element.x && el.y < element.y + element.height && el.y + el.height > element.y;
+        if (list.slice(base, ownerAt).some(covers)) at = ownerAt;
+      }
+    } else {
+      at = list.length;
+      if (element.effect !== 'grain') while (at > 0 && list[at - 1]!.effect === 'grain') at--;
+    }
+    list.splice(at, 0, element);
+    target.slide.elements = list;
+    await writeCanvas(canvas);
+    return { element, slide: target.number, replaced: before - (list.length - 1) };
   });
 }
 
@@ -867,7 +970,8 @@ export function clearCanvas(slide?: number): Promise<{ removedElements: number; 
  * Add a new slide at the end and make it the active slide.
  * `copyFrom` copies another slide's elements (with new ids) — useful for keeping
  * the background/style of each carousel slide consistent. With `keep`, only those elements
- * of the source slide are copied (the shared frame), so the new slide can get its own layout.
+ * of the source slide are copied (the shared frame), so the new slide can get its own layout;
+ * the design's full-canvas finishing layers (backdrop, vignette, grain) always come along.
  */
 export function addSlide(
   copyFrom?: number,
@@ -888,7 +992,8 @@ export function addSlide(
       if (missing.length > 0) {
         throw new CanvasError(`Slide ${copyFrom} has no element with id ${missing.map((id) => `"${id}"`).join(', ')}.`);
       }
-      copied = keep ? source.elements.filter((el) => keep.includes(el.id)) : source.elements;
+      // The look of the design (its full-canvas finishing layers) is part of the frame whether listed or not.
+      copied = keep ? source.elements.filter((el) => keep.includes(el.id) || FRAME_EFFECTS.includes(el.effect)) : source.elements;
       // A copy keeps its source's timing, so a carousel turned into a video stays even.
       created.duration = source.duration;
       created.transition = source.transition;
@@ -1150,7 +1255,8 @@ function fitElement(
   from: Pick<CanvasState, 'width' | 'height'>,
   to: Pick<CanvasState, 'width' | 'height'>,
 ): CanvasElement {
-  if (isBackground(el, from)) return { ...el, x: 0, y: 0, width: to.width, height: to.height };
+  const fills = el.x <= 0 && el.y <= 0 && el.x + el.width >= from.width && el.y + el.height >= from.height;
+  if (isBackground(el, from) || (fills && FRAME_EFFECTS.includes(el.effect))) return { ...el, x: 0, y: 0, width: to.width, height: to.height };
   const scale = Math.min(to.width / from.width, to.height / from.height);
   const offsetX = (to.width - from.width * scale) / 2;
   const offsetY = (to.height - from.height * scale) / 2;

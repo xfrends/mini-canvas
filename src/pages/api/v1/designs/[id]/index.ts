@@ -1,7 +1,7 @@
 /**
  * GET    /api/v1/designs/:id -> { design, canvas, elements }
  *        canvas   = size, slide count, and download links
- *        elements = contents of each slide (list of elements), same as data/canvas.json
+ *        elements = contents of each slide (list of elements), same as data/canvases/<id>.json
  * DELETE /api/v1/designs/:id -> delete the design along with its canvas
  */
 import type { APIRoute } from 'astro';
@@ -26,7 +26,7 @@ export const GET: APIRoute = async ({ params, request, url }) => {
 export const DELETE: APIRoute = async ({ params }) => {
   const found = await findDesign(params.id);
   if (!found) return notFound();
-  if (isChatRunning()) return busy();
+  if (isChatRunning(found.design.id)) return busy();
   await deleteDesign(found.design.id);
   return json({ deleted: found.design.id });
 };

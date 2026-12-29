@@ -1,0 +1,287 @@
+---
+/**
+ * An invitation link (/join/<token>, made by the main user on the Users page): the person who
+ * opens it chooses a username and a password, and is signed in. The same page lets someone who
+ * forgot their password choose a new one. The link works once; no sign-in is needed.
+ */
+import { isHttps, loginEnabled, sessionCookie } from '../../lib/auth.ts';
+import { MIN_PASSWORD, UserError, acceptInvite, readInvite } from '../../lib/users.ts';
+
+export const prerender = false;
+
+const token = Astro.params.token ?? '';
+const invite = loginEnabled ? await readInvite(token) : null;
+let error = '';
+let username = '';
+
+if (invite && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData().catch(() => null);
+  username = String(form?.get('username') ?? '');
+  try {
+    const user = await acceptInvite(token, username, String(form?.get('password') ?? ''));
+    return new Response(null, {
+      status: 303,
+      headers: { location: '/', 'set-cookie': await sessionCookie(user.id, isHttps(Astro.request, Astro.url)) },
+    });
+  } catch (err) {
+    if (!(err instanceof UserError)) throw err;
+    error = err.message;
+    Astro.response.status = 400;
+  }
+}
+if (!invite) Astro.response.status = 404;
+Astro.response.headers.set('cache-control', 'no-store');
+// Not 'no-referrer': with that the browser sends the form without an Origin, and it is refused.
+Astro.response.headers.set('referrer-policy', 'same-origin');
+const reset = invite?.username ?? null;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{reset ? 'New password' : 'Join'} · Mini Canvas</title>
+  </head>
+  <body>
+    <main class="side">
+      <form method="post" class="form">
+        <div class="brand">
+          <svg viewBox="0 0 28 28" width="36" height="36" aria-hidden="true">
+            <rect width="28" height="28" rx="7" fill="var(--accent)"></rect>
+            <rect x="6" y="8" width="12" height="9" rx="1.5" fill="#fff" opacity=".55"></rect>
+            <rect x="10" y="12" width="12" height="9" rx="1.5" fill="#fff"></rect>
+          </svg>
+          <span>Mini Canvas</span>
+        </div>
+        {
+          invite ? (
+            <>
+              <div class="heading">
+                <h1>{reset ? 'Choose a new password' : 'You are invited'}</h1>
+                <p>{reset ? `For the account "${reset}".` : `Choose how you will sign in to ${Astro.url.hostname}.`}</p>
+              </div>
+              {error && <p class="error" role="alert">{error}</p>}
+              <label>
+                <span>Username</span>
+                <input name="username" type="text" value={reset ?? username} readonly={!!reset} autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="2" maxlength="80" autofocus={!reset} />
+              </label>
+              <label>
+                <span>Password (at least {MIN_PASSWORD} characters)</span>
+                <input name="password" type="password" autocomplete="new-password" required minlength={MIN_PASSWORD} maxlength="200" autofocus={!!reset} />
+              </label>
+              <button type="submit">{reset ? 'Save and sign in' : 'Create account'}</button>
+            </>
+          ) : (
+            <div class="heading">
+              <h1>This link does not work any more</h1>
+              <p>It was used already, taken back, or is older than 7 days. Ask the person who sent it for a new one, or <a href="/login">sign in</a>.</p>
+            </div>
+          )
+        }
+      </form>
+    </main>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --bg: #f4f4f1;
+    --panel: #ffffff;
+    --line: #e2e1dc;
+    --text: #1f1f1c;
+    --muted: #77756d;
+    --accent: #2f5fd0;
+    --accent-text: #ffffff;
+    --danger: #c0392b;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 14px;
+    color: var(--text);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a;
+      --panel: #1f2023;
+      --line: #33353a;
+      --text: #ececea;
+      --muted: #9a9aa0;
+      --accent: #6b93f5;
+      --accent-text: #0f1420;
+      --danger: #e0685c;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    background: var(--panel);
+  }
+
+  .page {
+    min-height: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  /* ---------- Form side ---------- */
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100dvh;
+    padding: 24px 20px 20px;
+  }
+
+  .form {
+    width: 100%;
+    max-width: 340px;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .heading {
+    margin: 14px 0 6px;
+  }
+
+  h1 {
+    margin: 0 0 6px;
+    font-size: 26px;
+    letter-spacing: -0.02em;
+  }
+
+  .heading p {
+    margin: 0;
+    color: var(--muted);
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  label span {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  input {
+    height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    /* 16px: iOS does not zoom the page when the field is focused. */
+    font-size: 16px;
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
+  }
+
+  input:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .form button {
+    height: 44px;
+    margin-top: 6px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      filter 0.15s,
+      transform 0.1s;
+  }
+
+  .form button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .form button:active {
+    transform: scale(0.98);
+  }
+
+  @media (hover: hover) {
+    .form button:hover {
+      filter: brightness(1.08);
+    }
+  }
+
+  .error {
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger);
+  }
+
+  .credit {
+    padding-top: 24px;
+  }
+
+  .credit a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 13px;
+    text-decoration: none;
+    transition: background-color 0.15s;
+  }
+
+  .credit img {
+    display: block;
+    border-radius: 6px;
+  }
+
+  .credit strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .credit a:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+
+  @media (hover: hover) {
+    .credit a:hover {
+      background: var(--bg);
+    }
+  }
+
+
+  .heading a {
+    color: var(--accent);
+  }
+</style>

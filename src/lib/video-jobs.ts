@@ -74,6 +74,12 @@ export function exportStatus(id: string) {
   return { id: job.id, designId: job.designId, status: job.status, progress: job.progress, seconds: job.seconds, error: job.error };
 }
 
+/** File name for a job's MP4: the design's title, without characters file systems refuse. */
+export function exportName(id: string): string {
+  const title = (jobs.get(id)?.title ?? '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return `${title || 'mini-canvas'}.mp4`;
+}
+
 /** The finished file of a job as a download; null if the job doesn't exist or isn't done. */
 export async function exportFile(id: string): Promise<Response | null> {
   const job = jobs.get(id);

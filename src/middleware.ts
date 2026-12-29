@@ -8,17 +8,25 @@
  * - Exception: /api/v1 (for other applications) doesn't check Origin, but requires an API key.
  * - If a sign-in account is set in env (lib/auth.ts), the UI and /api other than /api/v1 require
  *   a session cookie.
+ * - Every request runs as a user (lib/context.ts): the one of the session, or the main user for
+ *   /api/v1 (it is their API key) and when sign-in is turned off. What that user may see is
+ *   decided in lib/designs.ts.
+ * - Exception: /join/<token> (invitation links); its guard is the random token, which works once.
+ * - Exception: /api/app and /app/enter (the mobile app's sign-in, before it has a cookie). They take
+ *   a password or a single-use ticket, and never act on an existing session.
  * - Exception: /s/<token> (share links) is read-only and needs no sign-in; its guard is the
  *   random token in the address. It may also be opened via a host in CANVAS_ALLOWED_HOSTS.
  */
 import { defineMiddleware } from 'astro:middleware';
 import './lib/env.ts';
 import { isAuthorized } from './lib/api-key.ts';
-import { hasSession, loginEnabled } from './lib/auth.ts';
+import { isHttps, isSignedFileLink, loginEnabled, readSession, sessionCookie } from './lib/auth.ts';
+import { AccessError, MAIN_USER, runAs } from './lib/context.ts';
+import { activeDesignOf } from './lib/designs.ts';
 
 /** What may be opened without signing in: the login/logout pages and their static assets. */
 const isPublicPath = (pathname: string) =>
-  pathname === '/login' || pathname === '/logout' || pathname.startsWith('/_astro/') || pathname === '/favicon.svg' || pathname === '/frendi-logo.png';
+  pathname === '/login' || pathname === '/logout' || pathname.startsWith('/join/') || pathname.startsWith('/_astro/') || pathname === '/favicon.svg' || pathname === '/frendi-logo.png';
 
 /**
  * CORS headers for /api/v1. Any origin is allowed, because the guard is the API
@@ -47,6 +55,19 @@ const EXTRA_API_HOSTS = new Set(
     .map((host) => host.trim().toLowerCase().replace(/:\d+$/, ''))
     .filter(Boolean),
 );
+
+/** Run the rest of the request as this user, on the design they have open. */
+async function asUser(userId: string, next: () => Promise<Response>): Promise<Response> {
+  try {
+    return await runAs(userId, await activeDesignOf(userId), next);
+  } catch (err) {
+    if (!(err instanceof AccessError)) throw err;
+    return new Response(JSON.stringify({ error: err.message }), {
+      status: err.status,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    });
+  }
+}
 
 export const onRequest = defineMiddleware(async ({ request, url }, next) => {
   const host = request.headers.get('host') ?? url.host;
@@ -84,11 +105,14 @@ export const onRequest = defineMiddleware(async ({ request, url }, next) => {
         headers: { 'content-type': 'application/json; charset=utf-8', ...CORS_HEADERS },
       });
     }
-    const response = await next();
+    const response = await asUser(MAIN_USER, next);
     const headers = new Headers(response.headers);
     for (const [name, value] of Object.entries(CORS_HEADERS)) headers.set(name, value);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   }
+
+  // The mobile app signs in from outside the web view, so without an Origin header or a cookie.
+  if (url.pathname === '/api/app' || url.pathname === '/app/enter') return next();
 
   // Cross-site protection (Astro's own form check is off, see astro.config.mjs: behind a proxy
   // it cannot know the public origin). An Origin header, when present, must match Host; requests
@@ -108,7 +132,10 @@ export const onRequest = defineMiddleware(async ({ request, url }, next) => {
     }
   }
 
-  if (loginEnabled && !isPublicPath(url.pathname) && !hasSession(request)) {
+  if (isPublicPath(url.pathname)) return next();
+  const session = loginEnabled ? await readSession(request) : { userId: MAIN_USER, renew: false };
+  if (!session) {
+    if (request.method === 'GET' && isSignedFileLink(url)) return next();
     if (url.pathname.startsWith('/api/')) {
       return new Response(JSON.stringify({ error: 'Not signed in.' }), {
         status: 401,
@@ -120,5 +147,12 @@ export const onRequest = defineMiddleware(async ({ request, url }, next) => {
     return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
   }
 
-  return next();
+  const response = await asUser(session.userId, next);
+  // Keep someone who uses the app signed in (unless this answer already sets a cookie).
+  if (session.renew && !response.headers.has('set-cookie')) {
+    const headers = new Headers(response.headers);
+    headers.append('set-cookie', await sessionCookie(session.userId, isHttps(request, url)));
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+  return response;
 });

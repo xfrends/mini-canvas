@@ -1,9 +1,9 @@
 ---
 import {
   checkCredentials,
-  hasSession,
   isHttps,
   loginEnabled,
+  readSession,
   recordSignIn,
   safeNext,
   sessionCookie,
@@ -14,7 +14,7 @@ export const prerender = false;
 
 const next = safeNext(Astro.url.searchParams.get('next'));
 // Sign-in is turned off or already signed in: nothing to fill in.
-if (!loginEnabled || hasSession(Astro.request)) return Astro.redirect(next);
+if (!loginEnabled || (await readSession(Astro.request))) return Astro.redirect(next);
 
 let error = '';
 let username = '';
@@ -27,12 +27,12 @@ if (Astro.request.method === 'POST') {
     error = 'Too many failed attempts. Try again in 15 minutes.';
     Astro.response.status = 429;
   } else {
-    const ok = checkCredentials(username, password);
-    recordSignIn(Astro.request, ok);
-    if (ok) {
+    const user = await checkCredentials(username, password);
+    recordSignIn(Astro.request, user !== null);
+    if (user) {
       return new Response(null, {
         status: 303,
-        headers: { location: next, 'set-cookie': sessionCookie(isHttps(Astro.request, Astro.url)) },
+        headers: { location: next, 'set-cookie': await sessionCookie(user, isHttps(Astro.request, Astro.url)) },
       });
     }
     // A short delay so guessing the password over and over is slow.

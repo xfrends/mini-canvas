@@ -16,6 +16,7 @@
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
+import { requireMainUser } from '../../lib/context.ts';
 import { readCanvas } from '../../lib/canvas.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 import { placeUpload } from '../../lib/library.ts';
@@ -41,6 +42,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (!parsed.success) return json({ error: 'Invalid mood or settings.' }, 400);
   const body = parsed.data;
   if ('action' in body) {
+    requireMainUser();
     const { action: _action, ...change } = body;
     await saveMusicSettings(change);
     return json(await status());

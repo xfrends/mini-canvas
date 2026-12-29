@@ -1,13 +1,17 @@
 /**
- * Sign-in for the UI. There is no users table: just one account, taken from the environment
- * variables CANVAS_LOGIN_USER and CANVAS_LOGIN_PASSWORD (may be put in the .env file).
+ * Sign-in for the UI. The main user's account comes from the environment variables
+ * CANVAS_LOGIN_USER and CANVAS_LOGIN_PASSWORD (may be put in the .env file); the users they
+ * invited are in lib/users.ts.
  *
- * If either is empty, sign-in is turned off and the UI is open as before.
+ * If either is empty, sign-in is turned off: the UI is open, and everyone is the main user.
  *
- * Sign-in sessions are not stored on the server: the cookie holds an expiry time + an HMAC signature.
- * The HMAC key is derived from the account, so changing the password automatically signs out all sessions.
+ * Sign-in sessions are not stored on the server: the cookie holds the user, an expiry time and an
+ * HMAC signature. The signature depends on that user's password, so changing it signs them out
+ * everywhere; changing the main user's password signs everyone out.
  */
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { MAIN_USER } from './context.ts';
+import { checkUser, findUser } from './users.ts';
 import './env.ts';
 
 export const SESSION_COOKIE = 'mc_session';
@@ -26,27 +30,37 @@ if (!loginEnabled && (USER !== '' || PASSWORD !== '')) {
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const SECRET = digest(`mini-canvas-session\n${USER}\n${PASSWORD}`);
 
-const sign = (expires: string) => createHmac('sha256', SECRET).update(expires).digest('base64url');
+/** `password` = the stored password hash of an invited user ('' for the main user, whose password is in SECRET). */
+const sign = (userId: string, expires: string, password: string) =>
+  createHmac('sha256', SECRET).update(`session\n${userId}\n${expires}\n${password}`).digest('base64url');
 
 /** Compare via hashes: the length is always the same and the timing doesn't leak the contents. */
 const safeEqual = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 
-export function checkCredentials(username: string, password: string): boolean {
-  if (!loginEnabled) return false;
-  // Both are always compared so the timing doesn't distinguish "wrong user" from "wrong password".
+/** The id of the user with this username and password; null if there is none. */
+export async function checkCredentials(username: string, password: string): Promise<string | null> {
+  if (!loginEnabled) return null;
+  // All are always checked, so the timing doesn't tell "wrong user" from "wrong password".
   const userOk = safeEqual(username.trim(), USER);
   const passwordOk = safeEqual(password, PASSWORD);
-  return userOk && passwordOk;
+  const invited = await checkUser(username, password);
+  return userOk ? (passwordOk ? MAIN_USER : null) : (invited?.id ?? null);
 }
 
 function cookie(value: string, maxAge: number, secure: boolean): string {
   return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 
-/** Set-Cookie header value for a new session. */
-export function sessionCookie(secure: boolean): string {
+/** What the signature of a user's session depends on besides the account in .env; null = no such user. */
+async function passwordOf(userId: string): Promise<string | null> {
+  return userId === MAIN_USER ? '' : ((await findUser(userId))?.password ?? null);
+}
+
+/** Set-Cookie header value for a new session of this user. */
+export async function sessionCookie(userId: string, secure: boolean): Promise<string> {
   const expires = String(Math.floor(Date.now() / 1000) + SESSION_SECONDS);
-  return cookie(`${expires}.${sign(expires)}`, SESSION_SECONDS, secure);
+  const signature = sign(userId, expires, (await passwordOf(userId)) ?? '');
+  return cookie(`${userId}.${expires}.${signature}`, SESSION_SECONDS, secure);
 }
 
 /** Set-Cookie header value that clears the session. */
@@ -54,20 +68,29 @@ export function clearSessionCookie(secure: boolean): string {
   return cookie('', 0, secure);
 }
 
-/** True if the request carries a valid, unexpired session cookie. */
-export function hasSession(request: Request): boolean {
+/** Renew a session once it is this old, so someone who keeps using the app is not signed out. */
+const RENEW_AFTER_SECONDS = 24 * 60 * 60;
+
+export interface Session {
+  userId: string;
+  /** Old enough to be given a fresh cookie. */
+  renew: boolean;
+}
+
+/** The session of the request's cookie; null without a valid one. */
+export async function readSession(request: Request): Promise<Session | null> {
   const header = request.headers.get('cookie') ?? '';
   const value = header
     .split(';')
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${SESSION_COOKIE}=`))
     ?.slice(SESSION_COOKIE.length + 1);
-  if (!value) return false;
-  const dot = value.indexOf('.');
-  if (dot < 1) return false;
-  const expires = value.slice(0, dot);
-  if (!/^\d+$/.test(expires) || Number(expires) * 1000 < Date.now()) return false;
-  return safeEqual(value.slice(dot + 1), sign(expires));
+  const [userId, expires, signature, ...rest] = value?.split('.') ?? [];
+  if (!userId || !expires || !signature || rest.length > 0) return null;
+  if (!/^\d+$/.test(expires) || Number(expires) * 1000 < Date.now()) return null;
+  const password = await passwordOf(userId);
+  if (password === null || !safeEqual(signature, sign(userId, expires, password))) return null;
+  return { userId, renew: Number(expires) - Date.now() / 1000 < SESSION_SECONDS - RENEW_AFTER_SECONDS };
 }
 
 /** Destination after sign-in: local paths only, so ?next= can't be used to bounce to another site. */
@@ -85,6 +108,50 @@ export function safeNext(next: string | null): string {
 export function isHttps(request: Request, url: URL): boolean {
   const forwarded = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
   return forwarded ? forwarded === 'https' : url.protocol === 'https:';
+}
+
+// ---------- Mobile app ----------
+
+const TICKET_MS = 60 * 1000;
+/** Sign-in tickets not used yet. Kept in memory; a restart clears them. */
+const tickets = new Map<string, { userId: string; expires: number }>();
+
+/**
+ * A single-use ticket for the mobile app: its sign-in screen sends the password from outside the
+ * web view, which then opens /app/enter?ticket=... to get the session cookie.
+ */
+export function createTicket(userId: string): string {
+  for (const [ticket, { expires }] of tickets) if (expires < Date.now()) tickets.delete(ticket);
+  const ticket = randomBytes(32).toString('base64url');
+  tickets.set(ticket, { userId, expires: Date.now() + TICKET_MS });
+  return ticket;
+}
+
+/** The user of a ticket that is still valid, once; null otherwise. */
+export function redeemTicket(ticket: string): string | null {
+  const found = tickets.get(ticket);
+  tickets.delete(ticket);
+  return found && found.expires >= Date.now() ? found.userId : null;
+}
+
+const FILE_LINK_SECONDS = 10 * 60;
+/** The only address a signed link opens: the MP4 of a finished export. */
+const FILE_LINK_PATH = '/api/export-video/file';
+
+const signFile = (id: string, expires: string) =>
+  createHmac('sha256', SECRET).update(`file\n${id}\n${expires}`).digest('base64url');
+
+/** A link to an exported video that works for ten minutes without the session cookie (the app's downloader has none). */
+export function signedFileLink(id: string): string {
+  const expires = String(Math.floor(Date.now() / 1000) + FILE_LINK_SECONDS);
+  return `${FILE_LINK_PATH}?${new URLSearchParams({ id, expires, sig: signFile(id, expires) })}`;
+}
+
+export function isSignedFileLink(url: URL): boolean {
+  if (url.pathname !== FILE_LINK_PATH) return false;
+  const [id, expires, sig] = ['id', 'expires', 'sig'].map((name) => url.searchParams.get(name) ?? '') as [string, string, string];
+  if (!/^\d+$/.test(expires) || Number(expires) * 1000 < Date.now()) return false;
+  return safeEqual(sig, signFile(id, expires));
 }
 
 // ---------- Sign-in attempt limit ----------

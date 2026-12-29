@@ -96,6 +96,10 @@ CANVAS_PUBLIC_URL=https://canvas.example.com
 
 Siapa pun yang punya password atau API key ini bisa menjalankan agent dengan akun Anda.
 
+Akun ini adalah pemilik Mini Canvas. Untuk mengajak orang lain, jangan bagikan password ini: masuk, buka
+**Users** di halaman awal, lalu buat link undangan. Tautannya memakai alamat di `CANVAS_PUBLIC_URL`.
+Chat semua user memakai akun agent dan layanan berbayar di server ini.
+
 Opsional: `PEXELS_API_KEY` atau `UNSPLASH_ACCESS_KEY` untuk foto stok.
 
 ### Opsional: transkripsi (subtitle dan potong otomatis video mentah)
@@ -200,7 +204,8 @@ curl -s -H "Authorization: Bearer $KEY" $API/jobs/<job id>
 curl -s -H "Authorization: Bearer $KEY" -o hasil.png $API/designs/$ID/slides/1.png
 ```
 
-Lalu buka `https://canvas.example.com` dan login.
+Lalu buka `https://canvas.example.com` dan login. Aplikasi Android/iOS ([mobile/README.md](mobile/README.md))
+memakai alamat, username, dan password yang sama.
 
 ## 9. Sambungkan Hermes dan n8n
 

@@ -12,7 +12,8 @@ import { emptyCanvas, presetSchema, readCanvas } from './canvas.ts';
 import { ChatRejected, prepareChat, runChat, type ChatEventName, type ChatInput, type PreparedChat } from './chat-runner.ts';
 import { ExtractError, extractDesignSystem } from './design-extract.ts';
 import { DEFAULT_COLORS, designSystemSchema, type DesignSystem } from './design-system.ts';
-import { DESIGN_ID_RE, createDesign, getDesigns, isChatRunning, readDesignCanvas, switchDesign } from './designs.ts';
+import { setCurrentDesign } from './context.ts';
+import { canOpenDesign, createDesign, getDesigns, readDesignCanvas } from './designs.ts';
 import { json } from './http.ts';
 import { exportStatus, startExport } from './video-jobs.ts';
 import { VideoError, videoToolsAvailable } from './videos.ts';
@@ -33,7 +34,6 @@ export function errorResponse(err: unknown): Response {
   throw err;
 }
 
-const BUSY = 'The agent is still working. Try again once it finishes.';
 const NO_DESIGN = 'Design not found.';
 
 // ---------- Designs ----------
@@ -55,7 +55,6 @@ const DEFAULT_DESIGN_SYSTEM: DesignSystem = {
 
 /** Create a design (it becomes the active one). */
 export async function createFromApi(input: z.infer<typeof createDesignSchema>, origin: string) {
-  if (isBusy()) throw new ApiError(BUSY, 409);
   let designSystem = input.designSystem ?? DEFAULT_DESIGN_SYSTEM;
   if (!input.designSystem && input.designSystemUrl) {
     try {
@@ -64,8 +63,6 @@ export async function createFromApi(input: z.infer<typeof createDesignSchema>, o
     } catch (err) {
       throw new ApiError(`designSystemUrl: ${err instanceof ExtractError ? err.message : 'Failed to read the website.'}`, 422);
     }
-    // Reading the site takes a while; an agent may have started meanwhile.
-    if (isBusy()) throw new ApiError(BUSY, 409);
   }
   const store = await createDesign(designSystem, { title: input.title, preset: input.preset });
   const design = store.designs.find((s) => s.id === store.activeId)!;
@@ -74,25 +71,18 @@ export async function createFromApi(input: z.infer<typeof createDesignSchema>, o
 
 // ---------- Chat ----------
 
-/** True from the moment a chat is accepted until its agent process runs (then isChatRunning is). */
-let starting = false;
-const isBusy = () => starting || isChatRunning();
-
 /**
- * Make design `id` active, prepare the chat and hand it to `run`, which must start it (runChat)
- * right away. Of two requests at the same moment only one gets through; the other gets 409.
+ * Prepare a chat on design `id` and hand it to `run`, which must start it (runChat) right away.
+ * Of two requests for one design at the same moment only one gets through; the other gets 409.
  */
 export async function beginChat<T>(id: string, input: ChatInput, run: (chat: PreparedChat) => T): Promise<T> {
-  if (isBusy()) throw new ApiError(BUSY, 409);
-  starting = true;
+  if (!(await canOpenDesign(id))) throw new ApiError(NO_DESIGN, 404);
+  setCurrentDesign(id);
   try {
-    if (!DESIGN_ID_RE.test(id) || !(await switchDesign(id))) throw new ApiError(NO_DESIGN, 404);
     return run(await prepareChat(input));
   } catch (err) {
     if (err instanceof ChatRejected) throw new ApiError(err.message, err.status);
     throw err;
-  } finally {
-    starting = false;
   }
 }
 

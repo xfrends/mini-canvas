@@ -27,7 +27,10 @@ import { ICONS } from './diagram.ts';
 import { connectorLine, isNetworkKind } from './nodes.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Fingers are bigger than a cursor: on touch screens the handles are larger. */
+const COARSE = window.matchMedia('(pointer: coarse)').matches;
 const HANDLE_PX = 10; // handle size on screen
+const HANDLE_PX_TOUCH = 16;
 const MIN_SIZE = 10; // smallest element size (canvas px)
 
 const stage = document.querySelector<HTMLElement>('#stage')!;
@@ -149,8 +152,10 @@ function elementAt(x: number, y: number): CanvasElement | null {
   for (let i = list.length - 1; i >= 0; i--) {
     if (list[i]!.type === 'connector' && hits(list[i]!, x, y, list)) return list[i]!;
   }
+  // Finishing layers (a vignette or grain covers the whole slide) are not picked by a click, or
+  // nothing under them could be; they are selected in the Layers panel.
   for (let i = list.length - 1; i >= 0; i--) {
-    if (list[i]!.type !== 'connector' && hits(list[i]!, x, y, list)) return list[i]!;
+    if (list[i]!.type !== 'connector' && !list[i]!.effect && hits(list[i]!, x, y, list)) return list[i]!;
   }
   return null;
 }
@@ -174,10 +179,16 @@ function visualBox(el: CanvasElement): Box {
   };
 }
 
+/** Handle size on screen: larger for fingers, unless the element is too small to fit them. */
+function handlePx(box: Box): number {
+  return COARSE && Math.min(box.width, box.height) / unitsPerPixel() >= HANDLE_PX_TOUCH * 4 ? HANDLE_PX_TOUCH : HANDLE_PX;
+}
+
 function handleAt(box: Box, x: number, y: number): Handle | null {
-  // Fingers are bigger than a cursor: on touch screens the handle hit area is widened.
-  const slack = window.matchMedia('(pointer: coarse)').matches ? 12 : 3;
-  const reach = (HANDLE_PX / 2 + slack) * unitsPerPixel();
+  // The hit area is wider than the handle, but on a small element it leaves the middle free to drag it.
+  const short = Math.min(box.width, box.height) / unitsPerPixel();
+  const slack = COARSE ? clamp(short / 6, 3, 14) : 3;
+  const reach = (handlePx(box) / 2 + slack) * unitsPerPixel();
   for (const handle of HANDLES) {
     const hx = box.x + (box.width * (handle.hx + 1)) / 2;
     const hy = box.y + (box.height * (handle.hy + 1)) / 2;
@@ -278,7 +289,7 @@ function drawOverlay(): void {
       'stroke-dasharray': `${5 * unit} ${3 * unit}`,
     }),
   );
-  const size = HANDLE_PX * unit;
+  const size = handlePx(box) * unit;
   // A locked element has no handles: it cannot be resized.
   for (const handle of box.locked ? [] : HANDLES) {
     group.append(
@@ -642,6 +653,23 @@ function onPointerMove(event: PointerEvent): void {
   const box = drag.handle ? resized(drag.orig, drag.handle, dx, dy, state) : moved(drag.orig, dx, dy, state);
   draft = { ...drag.orig, ...roundBox(box) };
   showDragDraft();
+}
+
+/** Drop a drag in progress without changing the element (a second finger came down). */
+export function cancelDrag(): void {
+  if (!drag) return;
+  drag = null;
+  draft = null;
+  holdUpdates(false);
+  rerender();
+}
+
+/** Open the text field of the selected element. */
+export function editText(): void {
+  if (selectedElement()?.type !== 'text') return;
+  openPanel();
+  textInput.focus();
+  textInput.select();
 }
 
 async function onPointerUp(event: PointerEvent): Promise<void> {
@@ -1063,13 +1091,7 @@ export function initEditor(): void {
   svg.addEventListener('pointerup', (e) => void onPointerUp(e));
   svg.addEventListener('pointercancel', (e) => void onPointerUp(e));
   // Double-clicking text opens its text field right away.
-  svg.addEventListener('dblclick', () => {
-    if (selectedElement()?.type === 'text') {
-      openPanel();
-      textInput.focus();
-      textInput.select();
-    }
-  });
+  svg.addEventListener('dblclick', editText);
   // Clicking the empty area outside the canvas clears the selection.
   stage.addEventListener('pointerdown', (e) => {
     if (e.target === stage) select(null);
@@ -1115,4 +1137,5 @@ export function initEditor(): void {
   });
   // The handle size depends on the display scale.
   new ResizeObserver(drawOverlay).observe(svg);
+  document.addEventListener('mini-canvas:view', drawOverlay);
 }

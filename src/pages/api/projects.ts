@@ -9,12 +9,13 @@
  *   { action: "rename", id, name }    rename
  * DELETE /api/projects?id=...  -> delete the project with all its designs
  *
- * Deleting is rejected (409) while the agent is working; the last project cannot be deleted.
+ * They are the projects this user made or was let into. Renaming and deleting are for the owner (403);
+ * deleting is refused while an agent is working in the project. Members: /api/projects/members.
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { json, readJsonBody } from '../../lib/http.ts';
-import { PROJECT_ID_RE, ProjectError, createProject, deleteProject, getProjects, isChatRunning, renameProject } from '../../lib/designs.ts';
+import { PROJECT_ID_RE, ProjectError, createProject, deleteProject, getProjects, renameProject } from '../../lib/designs.ts';
 
 export const prerender = false;
 
@@ -46,7 +47,6 @@ export const POST: APIRoute = async ({ request }) => {
 export const DELETE: APIRoute = async ({ url }) => {
   const id = url.searchParams.get('id') ?? '';
   if (!PROJECT_ID_RE.test(id)) return json({ error: 'invalid id' }, 400);
-  if (isChatRunning()) return json({ error: 'The agent is still working. Wait for it to finish or press Stop first.' }, 409);
   try {
     const left = await deleteProject(id);
     return left ? json(left) : notFound();

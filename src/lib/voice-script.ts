@@ -10,8 +10,9 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, isAgentAvailable, type AgentId } from './agents.ts';
+import { AGENTS, CODEX_LOCKED, isAgentAvailable, type AgentId } from './agents.ts';
 import type { CanvasState } from './canvas.ts';
+import { isMainUser } from './context.ts';
 import { DESIGN_ID_RE } from './designs.ts';
 import { dataPath } from './store.ts';
 import { readTranscript } from './transcribe.ts';
@@ -131,7 +132,7 @@ async function ask(agent: AgentId, model: string | null, question: string, cwd: 
   if (agent === 'claude') {
     const out = await runCli(
       bin,
-      ['-p', ...(model ? ['--model', model] : []), '--output-format', 'json', '--strict-mcp-config', '--', question],
+      ['-p', ...(model ? ['--model', model] : []), '--output-format', 'json', '--strict-mcp-config', '--tools', '', '--', question],
       cwd,
     );
     const result = JSON.parse(out.trim().split('\n').pop() ?? '{}') as { result?: string; is_error?: boolean };
@@ -141,7 +142,7 @@ async function ask(agent: AgentId, model: string | null, question: string, cwd: 
   if (agent === 'codex') {
     const out = await runCli(
       bin,
-      ['exec', '--json', '--skip-git-repo-check', '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', ...(model ? ['-c', `model=${JSON.stringify(model)}`] : []), '--', question],
+      ['exec', ...CODEX_LOCKED, ...(isMainUser() ? [] : ['--ignore-user-config']), '--json', '--skip-git-repo-check', '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', ...(model ? ['-c', `model=${JSON.stringify(model)}`] : []), '--', question],
       cwd,
     );
     const messages = jsonLines(out).filter((e) => e.type === 'item.completed' && e.item?.type === 'agent_message' && e.item.text);
@@ -182,6 +183,7 @@ export async function writeVoiceScript(
   const order: AgentId[] = [preferred.agent, ...(Object.keys(AGENTS) as AgentId[]).filter((id) => id !== preferred.agent)];
   let agent: AgentId | null = null;
   for (const id of order) {
+    if (AGENTS[id].mainUserOnly && !isMainUser()) continue;
     if (await isAgentAvailable(id)) {
       agent = id;
       break;

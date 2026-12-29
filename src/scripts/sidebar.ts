@@ -9,6 +9,10 @@ const DEFAULT_TAB = 'chat';
 /** Phone screen breakpoint; must match the @media in app.css. */
 export const MOBILE_QUERY = '(max-width: 760px)';
 export const isMobile = () => window.matchMedia(MOBILE_QUERY).matches;
+/** A tablet held upright: the side panel and Properties & Layers do not fit next to each other. */
+const COMPACT_QUERY = '(max-width: 1000px) and (pointer: coarse)';
+/** Only one panel at a time: phones and upright tablets. */
+export const onePanel = () => isMobile() || window.matchMedia(COMPACT_QUERY).matches;
 
 const side = document.querySelector<HTMLElement>('#side')!;
 const tabs = [...document.querySelectorAll<HTMLButtonElement>('.rail-btn[data-tab]')];
@@ -21,8 +25,8 @@ export function showTab(tab: string | null): void {
   const known = tabs.some((t) => t.dataset.tab === tab) ? tab : null;
   side.hidden = !known;
   title.textContent = tabs.find((t) => t.dataset.tab === known)?.textContent?.trim() ?? '';
-  // On phones only one bottom panel fits: opening a tab closes the Properties & Layers panel.
-  if (known && isMobile()) document.dispatchEvent(new CustomEvent('mini-canvas:close-panel'));
+  // Where only one panel fits, opening a tab closes the Properties & Layers panel.
+  if (known && onePanel()) document.dispatchEvent(new CustomEvent('mini-canvas:close-panel'));
   for (const button of tabs) button.setAttribute('aria-pressed', String(button.dataset.tab === known));
   for (const pane of panes) pane.hidden = pane.dataset.pane !== known;
   try {
@@ -53,6 +57,19 @@ export function initSidebar(): void {
     const active = tabs.find((t) => t.getAttribute('aria-pressed') === 'true');
     showTab(null);
     active?.focus();
+  });
+  // A tablet turned upright: keep the tab, close Properties & Layers.
+  window.matchMedia(COMPACT_QUERY).addEventListener('change', () => {
+    if (!side.hidden && onePanel()) document.dispatchEvent(new CustomEvent('mini-canvas:close-panel'));
+  });
+  // The app's Back button (Android): close the panel that covers the canvas, if any.
+  document.addEventListener('mini-canvas:back', (event) => {
+    if (!onePanel()) return;
+    const layers = document.querySelector<HTMLElement>('#layers')!;
+    if (side.hidden && layers.hidden) return;
+    event.preventDefault();
+    if (!side.hidden) showTab(null);
+    if (!layers.hidden) document.dispatchEvent(new CustomEvent('mini-canvas:close-panel'));
   });
   // Other modules (e.g. the design list) can ask to switch tabs without importing each other.
   document.addEventListener('mini-canvas:show-tab', (event) => {
