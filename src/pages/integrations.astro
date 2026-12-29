@@ -8,10 +8,14 @@
 import { getApiKey } from '../lib/api-key.ts';
 import { listAgents } from '../lib/agents.ts';
 import { originOf } from '../lib/api-v1.ts';
+import { isMainUser } from '../lib/context.ts';
 import { PRESETS } from '../lib/canvas.ts';
 import { stockProviders } from '../lib/images.ts';
 
 export const prerender = false;
+
+// The API key acts as the main user.
+if (!isMainUser()) return Astro.redirect('/');
 
 const origin = originOf(Astro.request, Astro.url);
 const api = `${origin}/api/v1`;
@@ -172,10 +176,11 @@ has the address of the MP4 in "file". Jobs are lost when the server restarts (40
 runs at a time (409). Without "async", closing the connection stops the agent.
 
 ## Rules you must design around
-- One chat at a time for the whole server. A chat sent while another is running returns 409:
-  wait a few seconds and retry (up to several minutes), and never send chats in parallel.
-  POST /designs and DELETE /designs/:id also return 409 while the agent is working.
-- Sending a chat to a design makes it the server's active design.
+- One chat at a time per design. A chat sent to a design an agent is working on returns 409:
+  wait a few seconds and retry (up to several minutes). DELETE /designs/:id also returns 409 then.
+  Chats on different designs can run at the same time, but each one loads the server.
+- The API key belongs to the owner of this Mini Canvas: it reaches the projects they own or are a
+  member of, not the other users' projects.
 - Images: PNG, JPEG, GIF or WebP, at most 10 MB. /images/import refuses private or local addresses.
 - At most 60 slides per design.
 - Errors are JSON { "error": "message" }; a 400 for an invalid body also has "details" listing the
@@ -530,9 +535,9 @@ CANVAS_API_KEY=a-long-random-string`;
 
           <h3>One at a time</h3>
           <p>
-            There is one working canvas, so only one chat runs at a time. A second chat while the agent is
-            busy gets <code>409</code>: wait and retry. Sending a chat to another design makes that design the
-            active one, and an open browser window follows within a few seconds.
+            Only one chat runs at a time on a design. A second one while the agent is busy there gets
+            <code>409</code>: wait and retry. Chats on different designs can run at the same time, but each
+            one loads the server.
           </p>
         </section>
 
@@ -603,7 +608,7 @@ CANVAS_API_KEY=a-long-random-string`;
             </tbody>
           </table>
           <p>
-            Run chats one after another, not in parallel (see <a href="#chat">One at a time</a>). n8n in Docker on
+            Run chats on the same design one after another, not in parallel (see <a href="#chat">One at a time</a>). n8n in Docker on
             this same computer can use <code>--network host</code> and call the local address directly.
           </p>
 
@@ -660,7 +665,7 @@ CANVAS_API_KEY=a-long-random-string`;
               <tr><td><code>401</code></td><td>The API key is missing or wrong.</td></tr>
               <tr><td><code>403</code></td><td>The host is not allowed, or an image address points to a private network.</td></tr>
               <tr><td><code>404</code></td><td>The design, slide or job does not exist.</td></tr>
-              <tr><td><code>409</code></td><td>The agent is still working on another chat, or another video is being rendered. Retry later.</td></tr>
+              <tr><td><code>409</code></td><td>An agent is still working on this design, or another video is being rendered. Retry later.</td></tr>
               <tr><td><code>413</code> / <code>415</code></td><td>The file is too large (images: 10 MB) / not a supported format.</td></tr>
               <tr><td><code>422</code></td><td>The website given as <code>designSystemUrl</code> could not be read.</td></tr>
               <tr><td><code>501</code></td><td>Stock photo search or ffmpeg is not available on this server.</td></tr>
@@ -668,7 +673,7 @@ CANVAS_API_KEY=a-long-random-string`;
             </tbody>
           </table>
           <ul>
-            <li>One chat at a time per server; a chat can run for several minutes.</li>
+            <li>One chat at a time per design; a chat can run for several minutes.</li>
             <li>Up to 60 slides per design, 6 attachments per message, 10 MB per image.</li>
             <li>Slides are built and checked one at a time by the agent, so long carousels take proportionally longer.</li>
           </ul>

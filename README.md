@@ -108,7 +108,7 @@ sign-in page comes first.
   switch between cards and a list.
 - Click a project to see only its designs; **New design** there starts a design in that project.
   Next to the project's name are the buttons to rename or delete it (deleting a project deletes
-  its designs; the last project cannot be deleted).
+  its designs). With sign-in, **Members** lets other users into the project (see below).
 - Pointing at a design shows the buttons to rename or delete it.
 - Designs made before projects existed are in a project called "My designs".
 
@@ -134,7 +134,8 @@ the **Share link**.
 - **Chat**: type a request to the agent, e.g. *"Make an article thumbnail with a big title and a
   dark blue background"*. The reply text appears gradually; tool use is shown as chips such as
   `🔧 add_element` (red when rejected, e.g. an element out of bounds). **Stop** cancels the reply
-  in progress (the `claude` process is killed). Messages always go to the active design.
+  in progress (the `claude` process is killed). Closing the page or losing the connection does not: the
+  agent works on, and the reply is picked up when the design is open again. Messages always go to the active design.
 - **Uploads**: everything you uploaded, in folders. **Upload images, video or sound** takes several
   files at once: images (PNG, JPEG, GIF, WebP, max. 10 MB), video and music (see Video below).
   Uploading only stores the file; click a picture or a clip for a menu of what to do with it (add
@@ -204,8 +205,7 @@ the **Share link**.
   its canvas and conversation. Pointing at a design shows its buttons: the pencil renames it (the initial title is taken from the first
   message); the two squares duplicate it (same canvas, slides and design system; the copy opens right
   away with a new, empty conversation and no share link); the bin deletes the design along with
-  its canvas. While the agent is still working, creating/duplicating/switching/deleting designs
-  is rejected.
+  its canvas. A design cannot be deleted or moved while the agent is working on it.
 
 - **Design system** (required for every new design): a name, five colors (Background, Text,
   Primary, Secondary, Accent), a font, and style notes. The dialog runs in three steps:
@@ -518,7 +518,39 @@ which CLIs it can use, with a **Check again** button, and does not send messages
 - Tool steps (`get_canvas`, `add_element`, ...) are shown as a single status line whose contents
   change while the agent works, not one bubble per step.
 
-### On a phone
+### Several users
+
+With sign-in turned on, more people can use one Mini Canvas:
+
+- **You are the owner**: the account in `.env`. Only you can let people in: **Users** on the start page
+  makes an invitation link, which you send yourself (it works once, for 7 days). Whoever opens it
+  chooses their own username and password. There you also remove users, or make a link with which
+  someone chooses a new password.
+- **Every project has an owner**: the user who made it. The owner lets other users in with **Members**
+  in the project. Nobody else sees the project, not even the owner of the Mini Canvas.
+- **Members** open the project and make, edit, chat about, rename and duplicate its designs. Whoever
+  makes a design, it belongs to the owner of the project. Only that owner renames or deletes the
+  project, deletes its designs, moves them to another project, and chooses the members.
+- When you remove a user, their projects are not deleted: they become yours.
+- Settings and Integrate are for the owner of the Mini Canvas. Everyone's chats, voice-overs and
+  music run on the agents and paid services set up there, so they count toward the owner's accounts.
+  Invited users can choose Claude Code and Codex, not Antigravity (it cannot be kept from reading
+  the server's own files).
+- Two people can have the same design open and see each other's changes within a second; when both
+  change the same element at once, the last change counts. Chat messages are kept in each browser.
+
+Projects from before there were users belong to the owner. The first start converts `data/designs.json`
+and leaves the old version next to it as `designs.before-users.json`.
+
+### On a tablet or a phone
+
+There is an app for Android and iOS in [`mobile/`](mobile/README.md): you sign in with the address of
+your server, your username and your password.
+
+On a tablet held sideways every panel is there, as on a computer. Held upright, one panel is open at
+a time: the menu's panel or Properties & Layers. On a touch screen, two fingers zoom and move the canvas
+(**Fit** goes back to the whole canvas), and pressing and holding an element, a layer or a timeline row
+opens the menu that a right-click opens.
 
 On screens 760 px wide or narrower the arrangement changes: the menu (Chat, Elements, Uploads, Text, Video or Scene and Sound, Designs)
 becomes a tab bar at the bottom of the screen, and the opened panel appears as a bottom sheet while
@@ -526,8 +558,8 @@ the canvas shrinks to fill the remaining space above it. The Properties & Layers
 in the top bar) uses the same place, so only one panel is open at a time. The top bar is reduced to
 icons, and the toolbar becomes a single row that can be scrolled sideways.
 
-The server only accepts connections from this computer itself (127.0.0.1), so the phone layout
-is tried through device mode in the browser's DevTools, not from another phone on the network.
+The server only accepts connections from this computer itself (127.0.0.1). To open it from a phone
+or tablet, put it behind HTTPS with sign-in, see [DEPLOY.md](DEPLOY.md).
 
 ## API for other apps
 
@@ -611,9 +643,10 @@ Things to know:
   them, and a chat's answer is kept for 24 hours.
 - **Editing raw video**: upload the clip with `POST /api/v1/videos?design=<id>`, then ask for the edit in
   a chat on that design; the agent finds the clip by itself. `design` is the active design if left out.
-- **One agent at a time.** There is only one working canvas, so a second chat while the agent is
-  still working gets a `409`. Sending a chat to another design makes that design active; the UI in
-  the browser switches over within a few seconds.
+- **One agent at a time per design.** A second chat on a design while the agent is still working there
+  gets a `409`. Chats on different designs can run at the same time (Antigravity: one at a time).
+- **Whose designs.** The API key acts as the owner of the Mini Canvas: it reaches their projects and
+  those they are a member of, not the other users' projects.
 - **Attachments**: images only (PNG, JPEG, GIF, WebP, max. 10 MB, 6 per message). For text files,
   insert their contents into `message`.
 - **PNGs are rendered on the server** (no browser) with the same renderer as the view, then
@@ -746,7 +779,7 @@ Notes:
 - The API key is equivalent to a password: anyone holding it can run the agent with your CLI
   account. Replace the key if it has ever leaked (delete `data/api-key.json` or change `CANVAS_API_KEY`,
   then restart the server).
-- Only one chat can run at a time (`409` on a clash); arrange your workflow to run
+- Only one chat can run at a time on a design (`409` on a clash); arrange your workflow to run
   sequentially.
 
 ## How it works
@@ -754,7 +787,7 @@ Notes:
 ```
 Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -p … ──stdio──▶ MCP server "canvas"
    ▲            SSE ◀──────── stdout stream-json                               │
-   └──GET /api/canvas (polling 1 s)────▶ data/canvas.json ◀──── read/write ────┘
+   └──GET /api/canvas (polling 1 s)────▶ data/canvases/<id>.json ◀ read/write ─┘
 ```
 
 1. **`POST /api/chat`** (`src/pages/api/chat.ts`) receives `{ message }` and then
@@ -762,7 +795,8 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
 
    ```
    claude -p --output-format stream-json --verbose --include-partial-messages
-          --mcp-config <root>/mcp.json --strict-mcp-config
+          --mcp-config '{ the "canvas" server, with --design <id> }' --strict-mcp-config
+          --tools Read,WebFetch,WebSearch,ToolSearch --disallowedTools <the private files>
           --allowedTools "mcp__canvas__*" WebFetch WebSearch [--resume <conversation id of the active design>] -- <message>
    ```
 
@@ -778,7 +812,7 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
    - `--strict-mcp-config` so that only the canvas MCP server is loaded (other MCPs belonging to
      your account are left out, and startup is faster). Remove this flag in `chat.ts` if you do not want it.
 
-2. **The MCP server** (`mcp-server/index.ts`, registered in `mcp.json`, stdio transport)
+2. **The MCP server** (`mcp-server/index.ts`, stdio transport, started for one design)
    provides `get_canvas`, `add_element`, `update_element`, `delete_element`,
    `clear_canvas`, `add_slide`, `delete_slide`, `select_slide`, `set_canvas_size`, `check_slide`,
    `restack_element` (which element is in front), `list_uploads`,
@@ -793,7 +827,7 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
    (backdrop, glow, shadow, vignette, grain), drawn from the design system and stacked where its
    kind belongs.
    Input is validated with zod, and elements whose box leaves the canvas bounds are rejected.
-   All tools read/write `data/canvas.json`.
+   All tools read/write the canvas of that design, `data/canvases/<id>.json`.
 
    The agent cannot see the canvas, so the server also acts as a design harness
    (`src/lib/lint.ts`): `add_element` / `update_element` refuse text that would be squeezed into
@@ -822,15 +856,15 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
 
 ### Designs and data files
 
-`data/canvas.json` always holds the canvas of the **active** design; this is what the API
-and the MCP server read/write. `data/designs.json` stores `{ activeId, designs, projects }`: each design
-names its project in `projectId`, and has
-a copy of its canvas in `data/canvases/<id>.json`. The design system is stored inside the design's canvas
-(`designSystem`), so it moves along with the design. When switching designs, the active canvas is saved to
-its file and then the target design's canvas is loaded into `canvas.json`. The chat history shown in the panel
+Every design has its canvas in `data/canvases/<id>.json`, with its undo steps in `data/history/<id>/`.
+`data/designs.json` stores `{ active, designs, projects }`: `active` is the design each user has open, each
+design names its project in `projectId`, and each project its `ownerId` and `members`. The design system is
+stored inside the design's canvas (`designSystem`), so it moves along with the design. Invited users are in
+`data/users.json` (passwords as scrypt hashes). Every request runs as one user on one design
+(`src/lib/context.ts`); who may open what is decided in `src/lib/designs.ts`. The chat history shown in the panel
 is stored in the browser (localStorage) per design; what the agent remembers is still managed by the `claude` CLI.
 
-### Format of `data/canvas.json`
+### Format of `data/canvases/<id>.json`
 
 ```json
 {
@@ -880,7 +914,7 @@ and is compressed when it is wider than its box. Later elements sit on top.
 
 ```
 astro.config.mjs        SSR + Node standalone adapter, host 127.0.0.1
-mcp.json                MCP configuration for the CLI
+mcp.json                MCP configuration to start the canvas server by hand
 CLAUDE.md               agent instructions
 mcp-server/index.ts     MCP server "canvas"
 src/lib/canvas.ts       canvas model, validation, operations (used by API + MCP)
@@ -908,7 +942,7 @@ src/pages/index.astro   the start page: projects and designs
 src/pages/settings.astro  Settings: AI agents, voice-over generator, music generator
 src/pages/project/[id].astro  the editor, for the designs of one project
 src/scripts/            browser scripts (left menu, chat, canvas + slide strip, timeline, editor, toolbar, Layers panel, download)
-data/                   canvas.json, designs.json, canvases/, uploads/, videos/, audio/ (created automatically)
+data/                   designs.json, users.json, canvases/, history/, uploads/, videos/, audio/ (created automatically)
 ```
 
 ## Security
@@ -926,15 +960,16 @@ data/                   canvas.json, designs.json, canvases/, uploads/, videos/,
 - UI sign-in (optional): set `CANVAS_LOGIN_USER` and `CANVAS_LOGIN_PASSWORD` in env or in the
   `.env` file (example: `.env.example`), then restart the server. The UI and `/api` other than
   `/api/v1` then require signing in at `/login`; the session is kept in a signed cookie for 7 days,
-  and changing the password signs out all sessions. There is no user table; when both variables are
-  empty, the UI is open without sign-in. `/api/v1` is not affected and keeps using the API key.
+  and changing the password signs everyone out. This is the owner; the users they invite are in
+  `data/users.json` (see "Several users"). When both variables are empty, the UI is open without sign-in. `/api/v1` is not affected and keeps using the API key.
 - Exception: `/api/v1` may be called from other origins, but requires the API key
   (`data/api-key.json`, not tracked by git). Anyone holding that key can run the agent
   on this computer, so treat it like a password.
 - This app never reads or stores the credentials/tokens of any agent CLI.
   Authentication is handled entirely by each CLI; only the conversation id and its title are stored.
 - The agent is only allowed to use the canvas tools, read the web, and view attached images. Terminal
-  commands and file edits are denied. The per-CLI rules are in `src/lib/agents.ts`.
+  commands and file edits are denied, and so is reading `.env` and the JSON files in `data/` (except by
+  Antigravity, which only the owner can use). The per-CLI rules are in `src/lib/agents.ts`.
 
 ## Notes
 

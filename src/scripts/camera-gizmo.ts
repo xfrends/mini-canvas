@@ -118,6 +118,7 @@ function begin(): void {
 export function initCameraGizmo(): void {
   new ResizeObserver(place).observe(svg);
   new ResizeObserver(place).observe(stage);
+  document.addEventListener('mini-canvas:view', place);
 
   let drag: { x: number; y: number; start: View; corner: boolean; moved: boolean } | null = null;
   frame.addEventListener('pointerdown', (event) => {

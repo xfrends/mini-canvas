@@ -12,6 +12,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { splitCamera, splitMotion, timeWindow } from '../scripts/animation.ts';
 import { designSystemSchema, type DesignSystem } from './design-system.ts';
+import { currentDesignId } from './context.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 
 /** Available canvas size presets. */
@@ -493,7 +494,8 @@ export type CanvasState = z.infer<typeof canvasSchema>;
 /** "Domain" validation error (its message is safe to show to the agent/user). */
 export class CanvasError extends Error {}
 
-const canvasFile = () => dataPath('canvas.json');
+/** Every design has its own canvas file. */
+const canvasFile = (designId = currentDesignId()) => dataPath(`canvases/${designId}.json`);
 
 const randomId = (prefix: string) => prefix + Math.random().toString(36).slice(2, 8);
 
@@ -525,11 +527,11 @@ export function emptyCanvas(preset: PresetId = DEFAULT_PRESET, designSystem: Des
 }
 
 /**
- * Read the canvas state. Legacy-format files are migrated into one slide;
+ * Read the canvas of the design being worked on (lib/context.ts), or of `designId`. Legacy-format files are migrated into one slide;
  * if the file is missing / corrupt, fall back to the default empty canvas.
  */
-export async function readCanvas(): Promise<CanvasState> {
-  const raw = await readJson(canvasFile());
+export async function readCanvas(designId?: string): Promise<CanvasState> {
+  const raw = await readJson(canvasFile(designId));
 
   const parsed = canvasSchema.safeParse(raw);
   if (parsed.success) {
@@ -564,19 +566,24 @@ export async function writeCanvas(state: CanvasState, record = true): Promise<vo
   await writeJsonAtomic(canvasFile(), state);
 }
 
-/** Make `state` the working canvas of another design: its history starts empty. */
-export async function loadCanvas(state: CanvasState): Promise<void> {
-  await clearHistory();
-  await writeJsonAtomic(canvasFile(), state);
+/** Give design `designId` this canvas, with nothing to undo. */
+export async function resetCanvas(designId: string, state: CanvasState): Promise<void> {
+  await rm(historyDir(designId), { recursive: true, force: true });
+  await writeJsonAtomic(canvasFile(designId), state);
+}
+
+/** Remove the canvas of a deleted design. */
+export async function removeCanvas(designId: string): Promise<void> {
+  await rm(historyDir(designId), { recursive: true, force: true });
+  await rm(canvasFile(designId), { force: true });
 }
 
 // ---------- Undo and redo ----------
 //
-// Every save keeps the canvas it replaces as a snapshot file in data/history/, listed in
-// index.json. Undo puts the newest snapshot back and keeps the current canvas for redo. The
+// Every save keeps the canvas it replaces as a snapshot file in data/history/<design id>/,
+// listed in index.json. Undo puts the newest snapshot back and keeps the current canvas for redo. The
 // history is on disk because two programs change the canvas (this server and the agent's MCP
-// server), so what the agent did can be undone too. It belongs to the working canvas and is
-// emptied when another design is opened.
+// server), so what the agent did can be undone too.
 
 /** Most steps that can be undone. */
 const HISTORY_LIMIT = 80;
@@ -591,7 +598,7 @@ interface History {
   last: number;
 }
 
-const historyDir = () => dataPath('history');
+const historyDir = (designId = currentDesignId()) => dataPath(`history/${designId}`);
 const historyIndex = () => path.join(historyDir(), 'index.json');
 const snapshotFile = (name: string) => path.join(historyDir(), path.basename(name));
 
@@ -650,10 +657,6 @@ async function remember(next: CanvasState): Promise<void> {
     // Saving the canvas matters more than being able to undo it.
     console.error('[history]', err);
   }
-}
-
-async function clearHistory(): Promise<void> {
-  await rm(historyDir(), { recursive: true, force: true });
 }
 
 /** How many steps can be undone and redone. */

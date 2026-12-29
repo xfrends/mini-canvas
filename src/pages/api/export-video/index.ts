@@ -6,7 +6,7 @@
  * Used by "Share -> Download video (MP4)"; other apps use /api/v1/designs/:id/video.
  */
 import type { APIRoute } from 'astro';
-import { getActiveDesign, readDesignCanvas } from '../../../lib/designs.ts';
+import { canOpenDesign, getActiveDesign, readDesignCanvas } from '../../../lib/designs.ts';
 import { json } from '../../../lib/http.ts';
 import { exportStatus, startExport } from '../../../lib/video-jobs.ts';
 import { VideoError, videoToolsAvailable } from '../../../lib/videos.ts';
@@ -28,7 +28,7 @@ export const POST: APIRoute = async () => {
   }
 };
 
-export const GET: APIRoute = ({ url }) => {
+export const GET: APIRoute = async ({ url }) => {
   const status = exportStatus(url.searchParams.get('id') ?? '');
-  return status ? json(status) : json({ error: 'No such export (it may have expired).' }, 404);
+  return status && (await canOpenDesign(status.designId)) ? json(status) : json({ error: 'No such export (it may have expired).' }, 404);
 };

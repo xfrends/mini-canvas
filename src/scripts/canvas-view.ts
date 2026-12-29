@@ -67,15 +67,56 @@ function fillSlide(target: SVGSVGElement, state: CanvasState, slide: Slide): voi
   target.replaceChildren(...slide.elements.map((el) => renderElement(el, slide.elements)));
 }
 
+/** What the user zoomed and moved with two fingers (touch.ts), on top of the scale that fits the stage. */
+const view = { zoom: 1, x: 0, y: 0 };
+const MAX_VIEW_ZOOM = 6;
+const zoomFit = document.querySelector<HTMLButtonElement>('#zoom-fit')!;
+
+/** Move the canvas by a distance in px; it stops where its edge would leave the stage's edge. */
+export function panView(dx: number, dy: number): void {
+  view.x += dx;
+  view.y += dy;
+  fitToStage();
+}
+
+/** Zoom by a factor, keeping the point (clientX, clientY) where it is. */
+export function zoomView(factor: number, clientX: number, clientY: number): void {
+  const zoom = Math.min(MAX_VIEW_ZOOM, Math.max(1, view.zoom * factor));
+  const area = stage.getBoundingClientRect();
+  const change = zoom / view.zoom;
+  // Offsets are measured from the middle of the stage.
+  const px = clientX - (area.left + area.width / 2);
+  const py = clientY - (area.top + area.height / 2);
+  view.x = px - (px - view.x) * change;
+  view.y = py - (py - view.y) * change;
+  view.zoom = zoom;
+  fitToStage();
+}
+
+export function resetView(): void {
+  view.zoom = 1;
+  view.x = view.y = 0;
+  fitToStage();
+}
+
 /** Scale the main SVG so the whole canvas fits the stage area (the viewBox stays at the original size). */
 function fitToStage(): void {
   if (!current) return;
   const style = getComputedStyle(stage);
   const availW = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const availH = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-  const scale = Math.max(0.01, Math.min(availW / current.width, availH / current.height));
+  const scale = Math.max(0.01, Math.min(availW / current.width, availH / current.height)) * view.zoom;
   svg.style.width = `${Math.floor(current.width * scale)}px`;
   svg.style.height = `${Math.floor(current.height * scale)}px`;
+  // Zoomed in, the canvas can be moved as far as its edges.
+  const roomX = Math.max(0, (current.width * scale - availW) / 2);
+  const roomY = Math.max(0, (current.height * scale - availH) / 2);
+  view.x = Math.min(roomX, Math.max(-roomX, view.x));
+  view.y = Math.min(roomY, Math.max(-roomY, view.y));
+  svg.style.left = `${view.x}px`;
+  svg.style.top = `${view.y}px`;
+  zoomFit.hidden = view.zoom <= 1.01;
+  document.dispatchEvent(new CustomEvent('mini-canvas:view')); // what lies over the canvas follows it
 
   // Brief status in the top bar: slide position (for carousels) and zoom level.
   const total = current.slides.length;

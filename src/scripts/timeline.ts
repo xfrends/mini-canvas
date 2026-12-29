@@ -983,13 +983,18 @@ function cameraRow(state: CanvasState, slide: Slide, number = state.activeSlide)
     const what = key.zoom !== undefined ? `zoom ${key.zoom}×` : 'same zoom';
     lane.append(keyMark(key.t, slide.duration, `Camera at ${label(key.t)} (${what}): click to edit`, () => focusKeyframe('camera', index)));
   });
-  lane.addEventListener('dblclick', (event) => {
-    const t = secondAt(lane, event, slide.duration);
+  const addAt = (t: number) => {
     if (keys.some((key) => Math.abs(key.t - t) < SNAP / 2)) return;
     // A first keyframe after second 0 pushes in a little, so there is something to see and adjust.
     const fresh = keys.length === 0 && t > 0 ? { t, zoom: 1.5, x: 0.5, y: 0.5 } : { t };
     const next = [...keys, fresh].sort((a, b) => a.t - b.t);
     void postAction({ action: 'set_scene', slide: number, camera: next }).then(() => focusKeyframe('camera', next.findIndex((key) => key.t === t)));
+  };
+  lane.addEventListener('dblclick', (event) => addAt(secondAt(lane, event, slide.duration)));
+  lane.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const t = secondAt(lane, event, slide.duration);
+    openMenuAt(event.clientX, event.clientY, [[{ label: `Add camera keyframe here (${label(t)})`, run: () => addAt(t) }]]);
   });
   row.append(name, lane);
   return row;

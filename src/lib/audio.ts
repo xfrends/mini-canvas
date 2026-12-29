@@ -4,6 +4,7 @@
  * Any file ffprobe finds an audio stream in is accepted (MP3, WAV, M4A, OGG, or the sound of a
  * video) and converted once to AAC in an .m4a file, which every browser plays and ffmpeg mixes.
  */
+import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -32,7 +33,7 @@ const metaFile = (name: string) => path.join(audioDir(), `${name}.json`);
 /** Save uploaded music from a request body (written to disk as it arrives, cut off at 100 MB). */
 export async function saveAudio(body: ReadableStream<Uint8Array>, name = ''): Promise<AudioInfo> {
   await mkdir(audioDir(), { recursive: true });
-  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const id = `${Date.now().toString(36)}${randomBytes(8).toString('hex')}`;
   const incoming = path.join(audioDir(), `${id}.upload`);
   const file = path.join(audioDir(), `${id}.m4a`);
   try {

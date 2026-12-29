@@ -6,7 +6,7 @@
  * change), so the browser may keep the picture forever; the server keeps the last ones drawn too.
  */
 import type { APIRoute } from 'astro';
-import { DESIGN_ID_RE, readDesignCanvas } from '../../../lib/designs.ts';
+import { canOpenDesign, readDesignCanvas } from '../../../lib/designs.ts';
 import { renderSlidePng } from '../../../lib/render-png.ts';
 
 export const prerender = false;
@@ -25,7 +25,7 @@ async function draw(id: string, side: number): Promise<Buffer | null> {
 
 export const GET: APIRoute = async ({ url }) => {
   const id = url.searchParams.get('id') ?? '';
-  if (!DESIGN_ID_RE.test(id)) return new Response('Not found', { status: 404 });
+  if (!(await canOpenDesign(id))) return new Response('Not found', { status: 404 });
   const large = url.searchParams.get('size') === 'large';
   const key = `${id}:${large ? 'l' : 's'}:${(url.searchParams.get('v') ?? '').slice(0, 64)}`;
   let drawing = kept.get(key);

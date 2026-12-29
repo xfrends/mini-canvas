@@ -55,6 +55,7 @@ function save(): void {
 export function initSubtitleGizmo(): void {
   new ResizeObserver(layout).observe(svg);
   new ResizeObserver(layout).observe(stage);
+  document.addEventListener('mini-canvas:view', layout);
 
   let start: { x: number; y: number; from: { x: number; y: number }; moved: boolean } | null = null;
   handle.addEventListener('pointerdown', (event) => {

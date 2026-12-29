@@ -1796,14 +1796,18 @@ input[type='range']:disabled {
   min-height: 0;
   display: grid;
   place-items: center;
+  /* The canvas may be larger than the stage (zoomed in): it stays centered. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   padding: 24px;
   background: var(--stage);
   overflow: hidden;
+  touch-action: none; /* two fingers zoom the canvas, not the page (touch.ts) */
 }
 
 /* The px size is set from JS (auto scale); the viewBox keeps the original size. */
 #canvas {
   display: block;
+  position: relative; /* moved with left/top when zoomed in */
   touch-action: none; /* drag elements on touch screens without scrolling the page */
   user-select: none;
   background: #fff;
@@ -4397,14 +4401,6 @@ body.home {
   color: var(--text);
 }
 
-.home-note {
-  margin: 0 0 16px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
 .home-empty {
   display: grid;
   justify-items: center;
@@ -4676,6 +4672,47 @@ body.home {
   box-shadow: none;
 }
 
+.members ul {
+  max-height: 40vh;
+  margin: 12px 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.members li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  border-bottom: 1px solid var(--line);
+}
+
+.members li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.members li small {
+  color: var(--muted);
+}
+
+.members-add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.members-add[hidden] {
+  display: none;
+}
+
+.members-add select {
+  flex: 1;
+  min-width: 0;
+}
+
 .name-field {
   display: grid;
   gap: 6px;
@@ -4740,7 +4777,8 @@ body.home {
   }
 
   .home-foot {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
     border-top: 0;
     padding-top: 0;
   }
@@ -5710,4 +5748,89 @@ body:has(#bottom-panel[data-view='timeline']) .props {
   line-height: inherit;
   text-overflow: ellipsis;
   pointer-events: none;
+}
+
+/* ---------- Touch: larger things to hold ---------- */
+
+.zoom-fit {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+}
+
+@media (pointer: coarse) {
+  .tl-row {
+    min-height: 36px;
+  }
+
+  .tl-edge {
+    width: min(18px, 30%);
+  }
+
+  .tl-in-handle {
+    width: 12px;
+    margin-left: -6px;
+  }
+
+  .cam-handle {
+    width: 24px;
+    height: 24px;
+  }
+
+  .resizer {
+    right: -10px;
+    width: 20px;
+  }
+
+  .layers > .resizer {
+    right: auto;
+    left: -10px;
+  }
+
+  .resizer::after {
+    inset: 0 9px;
+  }
+
+  .resizer.horizontal {
+    top: -8px;
+    right: 0;
+    left: 0;
+    width: auto;
+    height: 16px;
+  }
+
+  .resizer.horizontal::after {
+    inset: 7px 0;
+  }
+
+  .menu-item {
+    min-height: 40px;
+  }
+
+  .tool.small {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  /* Holding a finger here opens the menu: no text selection or system callout. */
+  #canvas,
+  .layer,
+  .tl-lane,
+  .tl-name {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+/* An upright tablet: one panel at a time (sidebar.ts), so it may be wider. */
+@media (min-width: 761px) and (max-width: 1000px) and (pointer: coarse) {
+  .side {
+    width: var(--side-w, 300px);
+  }
+
+  .layers {
+    width: var(--layers-w, 280px);
+  }
 }

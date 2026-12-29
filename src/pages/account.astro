@@ -1,0 +1,378 @@
+---
+/**
+ * The main user: who uses this Mini Canvas, and links to let someone in or to give them a new
+ * password. Everyone else: their own account, to change its password. Opened from the menu of the
+ * start page (index.astro), which shows it in a frame (?embed).
+ */
+import { loginEnabled } from '../lib/auth.ts';
+import { MAIN_USER } from '../lib/context.ts';
+import { MIN_PASSWORD, currentUser, listInvites, listUsers } from '../lib/users.ts';
+
+export const prerender = false;
+Astro.response.headers.set('cache-control', 'no-store');
+
+const me = await currentUser();
+const main = me.id === MAIN_USER;
+const users = main ? await listUsers() : [];
+const invites = main ? await listInvites() : [];
+const title = main ? 'Users' : 'My account';
+const until = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} · Mini Canvas</title>
+  </head>
+  <body>
+    <main>
+      {!Astro.url.searchParams.has('embed') && <a href="/">Back to Mini Canvas</a>}
+      <h1>{title}</h1>
+
+      {
+        main ? (
+          <>
+            <p class="muted">
+              Only you can let people into this Mini Canvas. Everyone makes their own projects, and sees only those and the ones they
+              were added to. To add someone to a project, open the project and press "Members".
+            </p>
+            <p class="muted">
+              Everyone's chats, voice-overs and music use the AI agents and paid services set up on this server, so they count toward
+              your accounts.
+            </p>
+
+            {loginEnabled ? (
+              <form id="invite" class="card row">
+                <label>
+                  <span>Invite someone</span>
+                  <input name="label" type="text" maxlength="60" placeholder="Name, so you know who the link is for" autocomplete="off" required />
+                </label>
+                <button type="submit" class="primary">Make invitation link</button>
+              </form>
+            ) : (
+              <p class="card">
+                Sign-in is turned off, so there is only you. To invite people, set <code>CANVAS_LOGIN_USER</code> and
+                <code>CANVAS_LOGIN_PASSWORD</code> in the <code>.env</code> file and restart Mini Canvas.
+              </p>
+            )}
+
+            <div id="link" class="card" hidden>
+              <strong id="link-title" />
+              <p class="muted">Send this link to that person only. It works once, for 7 days, and is not shown again.</p>
+              <div class="row">
+                <input id="link-url" type="text" readonly aria-label="Link" />
+                <button id="link-copy" type="button" class="primary">Copy</button>
+              </div>
+            </div>
+
+            <ul class="card list">
+              {users.map((user) => (
+                <li data-user={user.id} data-name={user.username}>
+                  <strong>{user.username}</strong>
+                  {user.id === MAIN_USER ? (
+                    <span class="muted">You, the owner. Your password is in the .env file.</span>
+                  ) : (
+                    <span class="tools">
+                      <button type="button" data-do="reset">New password link</button>
+                      <button type="button" data-do="remove" class="danger">Remove</button>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            {invites.length > 0 && (
+              <>
+                <h2>Links not used yet</h2>
+                <ul class="card list">
+                  {invites.map((invite) => (
+                    <li data-invite={invite.id}>
+                      <span>
+                        <strong>{invite.label}</strong>
+                        <span class="muted">
+                          {' '}
+                          {invite.reset ? 'New password' : 'Invitation'}, until {until.format(invite.expires)}
+                        </span>
+                      </span>
+                      <span class="tools">
+                        <button type="button" data-do="revoke">Take back</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <p class="muted">You are signed in as {me.username}.</p>
+            <form id="password" class="card">
+              <input type="text" name="username" value={me.username} autocomplete="username" hidden />
+              <label>
+                <span>Current password</span>
+                <input name="current" type="password" autocomplete="current-password" required />
+              </label>
+              <label>
+                <span>New password (at least {MIN_PASSWORD} characters)</span>
+                <input name="next" type="password" autocomplete="new-password" minlength={MIN_PASSWORD} maxlength="200" required />
+              </label>
+              <button type="submit" class="primary">Change password</button>
+            </form>
+          </>
+        )
+      }
+      <p id="status" role="status" hidden></p>
+    </main>
+
+    <script>
+      const status = document.querySelector<HTMLElement>('#status')!;
+      function say(text: string, bad = false): void {
+        status.textContent = text;
+        status.classList.toggle('bad', bad);
+        status.hidden = false;
+      }
+
+      async function post(body: Record<string, unknown>): Promise<{ url?: string } | null> {
+        try {
+          const res = await fetch('/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          const answer = (await res.json()) as { url?: string; error?: string };
+          if (res.ok) return answer;
+          say(answer.error ?? 'That could not be done.', true);
+        } catch {
+          say('Could not reach the server.', true);
+        }
+        return null;
+      }
+
+      const linkBox = document.querySelector<HTMLElement>('#link');
+      const linkUrl = document.querySelector<HTMLInputElement>('#link-url');
+      function showLink(url: string, title: string): void {
+        document.querySelector('#link-title')!.textContent = title;
+        linkUrl!.value = url;
+        linkBox!.hidden = false;
+        linkBox!.scrollIntoView({ block: 'nearest' });
+        linkUrl!.select();
+      }
+      document.querySelector('#link-copy')?.addEventListener('click', async () => {
+        linkUrl!.select();
+        try {
+          await navigator.clipboard.writeText(linkUrl!.value);
+        } catch {
+          document.execCommand('copy'); // no clipboard access without HTTPS
+        }
+        say('Copied.');
+      });
+
+      document.querySelector<HTMLFormElement>('#invite')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target as HTMLFormElement;
+        const label = String(new FormData(form).get('label')).trim();
+        const made = await post({ action: 'invite', label });
+        if (!made?.url) return;
+        form.reset();
+        showLink(made.url, `Invitation for ${label}`);
+      });
+
+      document.querySelector<HTMLFormElement>('#password')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target as HTMLFormElement;
+        const data = new FormData(form);
+        if (!(await post({ action: 'password', current: data.get('current'), next: data.get('next') }))) return;
+        form.reset();
+        say('Your password is changed. You are signed out on your other devices.');
+      });
+
+      document.addEventListener('click', async (event) => {
+        const button = (event.target as Element).closest<HTMLElement>('[data-do]');
+        const row = button?.closest<HTMLElement>('li');
+        if (!button || !row) return;
+        const { user, name = '', invite } = row.dataset;
+        if (button.dataset.do === 'reset') {
+          const made = await post({ action: 'reset', userId: user });
+          if (made?.url) showLink(made.url, `New password for ${name}`);
+        } else if (button.dataset.do === 'revoke') {
+          if (await post({ action: 'revoke', id: invite })) row.remove();
+        } else if (window.confirm(`Remove ${name}? They are signed out at once. Their projects are not deleted: you become the owner.`)) {
+          if (await post({ action: 'remove', userId: user })) row.remove();
+        }
+      });
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --bg: #f4f4f1;
+    --panel: #ffffff;
+    --line: #e2e1dc;
+    --text: #1f1f1c;
+    --muted: #77756d;
+    --accent: #2f5fd0;
+    --accent-text: #ffffff;
+    --danger: #c0392b;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--text);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a;
+      --panel: #1f2023;
+      --line: #33353a;
+      --text: #ececea;
+      --muted: #9a9aa0;
+      --accent: #6b93f5;
+      --accent-text: #0f1420;
+      --danger: #f08a7c;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+  }
+
+  main {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 28px 20px 60px;
+  }
+
+  a {
+    color: var(--accent);
+  }
+
+  h1 {
+    margin: 0 0 10px;
+    font-size: 26px;
+    letter-spacing: -0.02em;
+  }
+
+  h2 {
+    margin: 26px 0 0;
+    font-size: 16px;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  .card {
+    margin: 14px 0;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+
+  form.card:not(.row) {
+    display: grid;
+    gap: 12px;
+    justify-items: start;
+  }
+
+  form label {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px;
+  }
+
+  .row label,
+  .row input {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+
+  input {
+    width: 100%;
+    height: 42px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 16px; /* iOS does not zoom the page when the field is focused */
+  }
+
+  button {
+    min-height: 42px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  button.danger {
+    color: var(--danger);
+  }
+
+  :is(a, button, input):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .list {
+    padding: 4px 16px;
+    list-style: none;
+  }
+
+  .list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    min-height: 58px;
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+  }
+
+  .list li + li {
+    border-top: 1px solid var(--line);
+  }
+
+  .tools {
+    display: flex;
+    gap: 8px;
+  }
+
+  #status {
+    color: var(--muted);
+  }
+
+  #status.bad {
+    color: var(--danger);
+  }
+</style>

@@ -15,6 +15,7 @@ import { initShare } from './share.ts';
 import { initSheet } from './sheet.ts';
 import { initSidebar } from './sidebar.ts';
 import { initToolbar } from './toolbar.ts';
+import { initTouch } from './touch.ts';
 import { initUploads } from './uploads.ts';
 import { initTimeline } from './timeline.ts';
 import { initVideo } from './video.ts';
@@ -33,6 +34,7 @@ initSidebar();
 initSheet();
 initResizers();
 initCanvas();
+initTouch(); // before the editor: a second finger must not reach it
 initEditor();
 initToolbar();
 initPropsData();

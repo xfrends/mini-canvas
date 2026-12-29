@@ -28,7 +28,8 @@
  */
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
-import { getActiveDesign, getProjectDesigns, readDesignCanvas } from '../../lib/designs.ts';
+import { requireMainUser } from '../../lib/context.ts';
+import { canOpenDesign, getActiveDesign, getProjectDesigns, readDesignCanvas } from '../../lib/designs.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 import { placeUpload } from '../../lib/library.ts';
 import {
@@ -62,8 +63,8 @@ const bodySchema = z.discriminatedUnion('action', [
 ]);
 
 async function status(general = false) {
-  const { project } = await getProjectDesigns();
-  const [settings, local, own, projectVoice] = await Promise.all([readSettings(general ? GENERAL : project.id), localStatus(), projectsWithOwnSettings(), readProjectVoice(project.id)]);
+  const project = general ? { id: GENERAL, name: '' } : (await getProjectDesigns()).project;
+  const [settings, local, own, projectVoice] = await Promise.all([readSettings(project.id), localStatus(), projectsWithOwnSettings(), readProjectVoice(project.id)]);
   return {
     project: { id: project.id, name: project.name },
     own: own.includes(project.id),
@@ -88,6 +89,7 @@ async function activeScript(): Promise<{ designId: string; text: string; from: '
 
 export const GET: APIRoute = async ({ url }) => {
   const general = url.searchParams.get('scope') === 'general';
+  if (general) requireMainUser();
   return json({ ...(await status(general)), ...(general ? {} : { script: await activeScript() }) });
 };
 
@@ -99,23 +101,26 @@ export const POST: APIRoute = async ({ request }) => {
   const parsed = bodySchema.safeParse(await readJsonBody(request));
   if (!parsed.success) return json({ error: 'Invalid action or parameters.' }, 400);
   const body = parsed.data;
-  const { project } = await getProjectDesigns();
+  // The settings hold paid keys and count for everyone's projects.
+  if (body.action === 'settings' || body.action === 'forget') requireMainUser();
   try {
     if (body.action === 'settings') {
       const { action: _action, scope: _scope, ...change } = body;
       await saveSettings(change);
       return json(await status(true));
     }
+    if (body.action === 'forget') {
+      await forgetSettings(body.projectId);
+      return json({ ok: true });
+    }
+    const { project } = await getProjectDesigns();
     if (body.action === 'project_voice') {
       await saveProjectVoice(project.id, { voice: body.voice?.trim(), localVoice: body.localVoice?.trim() });
       return json(await status());
     }
     if (body.action === 'save_script') {
+      if (!(await canOpenDesign(body.designId))) return json({ error: 'Design not found.' }, 404);
       await saveScript(body.designId, body.text);
-      return json({ ok: true });
-    }
-    if (body.action === 'forget') {
-      await forgetSettings(body.projectId);
       return json({ ok: true });
     }
     if (body.action === 'script') {

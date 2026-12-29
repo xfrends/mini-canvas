@@ -8,7 +8,7 @@
  */
 import { openElementMenu } from './context-menu.ts';
 import { onCanvasChange, postAction, type CanvasElement, type CanvasState } from './canvas-view.ts';
-import { isMobile } from './sidebar.ts';
+import { onePanel } from './sidebar.ts';
 import { getSelectedId, onSelectionChange, reorderSelected, selectElement } from './editor.ts';
 
 const STORAGE_KEY = 'mini-canvas:layersOpen';
@@ -27,8 +27,8 @@ let draggingId: string | null = null;
 
 function setOpen(open: boolean): void {
   panel.hidden = !open;
-  // On phones only one bottom panel fits: opening this panel closes the menu tab.
-  if (open && isMobile()) document.dispatchEvent(new CustomEvent('mini-canvas:show-tab', { detail: null }));
+  // Where only one panel fits (phones, upright tablets), opening this panel closes the menu tab.
+  if (open && onePanel()) document.dispatchEvent(new CustomEvent('mini-canvas:show-tab', { detail: null }));
   toggle.setAttribute('aria-pressed', String(open));
   try {
     localStorage.setItem(STORAGE_KEY, open ? '1' : '0');
@@ -195,7 +195,7 @@ export function initLayers(): void {
   } catch {
     /* ignore */
   }
-  setOpen(open && !isMobile());
+  setOpen(open && !onePanel());
 
   toggle.addEventListener('click', () => setOpen(Boolean(panel.hidden)));
   closeBtn.addEventListener('click', () => {

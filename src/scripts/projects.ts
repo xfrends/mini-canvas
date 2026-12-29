@@ -3,6 +3,7 @@
  * by the server; after a change it is loaded again, and a new project is opened right away.
  *
  * - projects: new, rename, delete (/api/projects)
+ * - the members of a project (/api/projects/members)
  * - designs: rename, delete (/api/designs)
  * - grid or list, remembered per browser; dates written as "Edited 3 hours ago"
  */
@@ -13,14 +14,14 @@ const nameInput = document.querySelector<HTMLInputElement>('#name-input')!;
 const saveButton = document.querySelector<HTMLButtonElement>('#name-save')!;
 const form = dialog.querySelector('form')!;
 
-async function request(path: string, init: RequestInit): Promise<{ id?: string } | null> {
+async function request<T = { id?: string }>(path: string, init: RequestInit = {}): Promise<T | null> {
   try {
     const res = await fetch(path, { cache: 'no-store', ...init });
     if (res.status === 401) {
       location.assign('/login');
       return null;
     }
-    const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+    const body = (await res.json().catch(() => ({}))) as T & { error?: string };
     if (!res.ok) {
       window.alert(body.error ?? 'That could not be done.');
       return null;
@@ -105,6 +106,91 @@ async function deleteDesign(id: string, name: string): Promise<void> {
   if (await request(`/api/designs?id=${encodeURIComponent(id)}`, { method: 'DELETE' })) location.reload();
 }
 
+// ---------- Members ----------
+
+interface User {
+  id: string;
+  username: string;
+}
+interface Members {
+  owner?: User;
+  members: User[];
+  others: User[];
+  canManage: boolean;
+}
+const membersDialog = document.querySelector<HTMLDialogElement>('#members-dialog')!;
+const membersList = document.querySelector<HTMLElement>('#members-list')!;
+const membersAdd = document.querySelector<HTMLFormElement>('#members-add')!;
+const membersUser = document.querySelector<HTMLSelectElement>('#members-user')!;
+const leaveButton = document.querySelector<HTMLButtonElement>('#members-leave')!;
+let membersOf = '';
+let membersChanged = false;
+const membersUrl = () => `/api/projects/members?id=${encodeURIComponent(membersOf)}`;
+
+function showMembers({ owner, members, others, canManage }: Members): void {
+  const row = (user: User, note?: string) => {
+    const item = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = user.username; // chosen by the user: never as HTML
+    item.append(name);
+    if (note) {
+      const small = document.createElement('small');
+      small.textContent = note;
+      item.append(small);
+    } else if (canManage) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', `Remove ${user.username}`);
+      remove.addEventListener('click', () => void changeMembers(`${membersUrl()}&user=${encodeURIComponent(user.id)}`, { method: 'DELETE' }));
+      item.append(remove);
+    }
+    return item;
+  };
+  membersList.replaceChildren(...(owner ? [row(owner, 'Owner')] : []), ...members.map((user) => row(user)));
+  document.querySelector('#members-hint')!.textContent = !canManage
+    ? 'The owner of the project chooses its members.'
+    : others.length > 0 || members.length > 0
+      ? 'Members can open this project and make and edit designs in it. The project and all its designs stay yours.'
+      : 'There is nobody to add yet. The owner of this Mini Canvas invites new people, under Users in the menu.';
+  membersAdd.hidden = others.length === 0;
+  membersUser.replaceChildren(new Option('Choose a user…', '', true, true), ...others.map((user) => new Option(user.username, user.id)));
+  leaveButton.hidden = canManage;
+}
+
+async function changeMembers(path: string, init: RequestInit): Promise<void> {
+  const next = await request<Members>(path, init);
+  if (!next) return;
+  membersChanged = true;
+  showMembers(next);
+}
+
+async function openMembers(id: string, name: string): Promise<void> {
+  membersOf = id;
+  const now = await request<Members>(membersUrl());
+  if (!now) return;
+  document.querySelector('#members-title')!.textContent = `Members of ${name}`;
+  showMembers(now);
+  membersDialog.showModal();
+}
+membersAdd.addEventListener('submit', (event) => {
+  event.preventDefault();
+  void changeMembers('/api/projects/members', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ projectId: membersOf, userId: membersUser.value }),
+  });
+});
+leaveButton.addEventListener('click', async () => {
+  if (!window.confirm('Leave this project? You can only come back if its owner adds you again.')) return;
+  if (await request(`${membersUrl()}&user=${encodeURIComponent(document.body.dataset.user ?? '')}`, { method: 'DELETE' })) location.assign('/');
+});
+document.querySelector('#members-close')!.addEventListener('click', () => membersDialog.close());
+membersDialog.addEventListener('close', () => {
+  if (membersChanged) location.reload(); // the number on the button
+});
+
 document.addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLElement>('[data-do]');
   if (!button) return;
@@ -113,6 +199,8 @@ document.addEventListener('click', (event) => {
   switch (button.dataset.do) {
     case 'new-project':
       return newProject();
+    case 'members':
+      return void openMembers(id, name);
     case 'rename-project':
       return renameProject(id, name);
     case 'delete-project':

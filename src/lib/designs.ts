@@ -2,21 +2,27 @@
  * Design = one canvas + one conversation with the agent. Designs are grouped in projects: the
  * user picks a project first (the start page), then works on its designs in the editor.
  *
- * - data/designs.json         : { activeId, designs: [...], projects: [...] }
- * - data/canvas.json          : the WORKING canvas of the active design (this is what the API
- *                               and MCP server read/write, so neither needs to know about designs)
- * - data/canvases/<id>.json   : a copy of each design's canvas, saved when switching designs
+ * - data/designs.json         : { active: { <user id>: <design id> }, designs: [...], projects: [...] }
+ * - data/canvases/<id>.json   : the canvas of each design (lib/canvas.ts)
  *
- * Switching designs = save canvas.json to the old design's file, then load the
- * target design's file into canvas.json. The conversation content is still managed by
- * the `claude` CLI; only its id is stored here for --resume.
+ * Whoever makes a project owns it, with every design in it, no matter who made those. The owner can
+ * let other users in as members. Members make and edit designs; renaming and deleting the
+ * project, deleting its designs, moving them away and choosing the members is up to the owner.
+ *
+ * The exported functions act for the user of the request (lib/context.ts) and only find what that
+ * user can open; those that don't say so. Every user has their own active design: the one open in
+ * their editor.
+ *
+ * The conversation content is still managed by the agent CLI; only its id is stored here to resume it.
  */
 import { randomBytes } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import path from 'node:path';
 import { z } from 'zod';
 import { AGENT_IDS, MODEL_RE, type AgentId } from './agents.ts';
 import { readAgentDefault } from './agent-settings.ts';
-import { canvasSchema, emptyCanvas, loadCanvas, readCanvas, type CanvasState, type PresetId } from './canvas.ts';
+import { emptyCanvas, readCanvas, removeCanvas, resetCanvas, type CanvasState, type PresetId } from './canvas.ts';
+import { AccessError, MAIN_USER, NoDesignError, currentDesignId, currentUserId, setCurrentDesign } from './context.ts';
 import type { DesignSystem } from './design-system.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 
@@ -60,11 +66,18 @@ const designSchema = z.object({
 const projectSchema = z.object({
   id: z.string().regex(PROJECT_ID_RE),
   name: z.string(),
+  /** The user who made it. Projects from before there were users belong to the main user. */
+  ownerId: z.string().default(MAIN_USER),
+  /** The users the owner let in (without the owner). */
+  members: z.array(z.string()).default([]),
   createdAt: z.string(),
 });
 const storeSchema = z.object({
-  activeId: z.string(),
-  designs: z.array(designSchema).min(1),
+  /** The design each user has open. */
+  active: z.record(z.string(), z.string()).default({}),
+  /** Only in files from before there were users: the one open design, whose canvas was data/canvas.json. */
+  activeId: z.string().optional(),
+  designs: z.array(designSchema),
   projects: z.array(projectSchema).default([]),
 });
 /** Legacy format: an array of chat designs (id = Claude id) without their own canvases. */
@@ -74,15 +87,23 @@ const legacySchema = z.array(
 
 export type Design = z.infer<typeof designSchema>;
 export type Project = z.infer<typeof projectSchema>;
-export type DesignStore = z.infer<typeof storeSchema>;
+type Store = z.infer<typeof storeSchema>;
+/** What one user sees: the projects they can open and the designs in them. */
+export interface DesignStore {
+  /** The design they have open; '' when they have none. */
+  activeId: string;
+  designs: Design[];
+  projects: Project[];
+}
 
 const storeFile = () => dataPath('designs.json');
-const canvasFileOf = (id: string) => dataPath(`canvases/${id}.json`);
 
 const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const newProjectId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const now = () => new Date().toISOString();
 const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 60);
+
+const blankProject = (name: string, ownerId: string): Project => ({ id: newProjectId(), name, ownerId, members: [], createdAt: now() });
 
 function blankDesign(projectId: string): Design {
   return {
@@ -108,19 +129,25 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 
 /**
  * Read the design list. If there is none yet (or it is still in the legacy format), one is
- * created: the canvas currently in canvas.json becomes the active design's.
+ * created: the canvas currently in canvas.json becomes its first design's.
  */
-async function load(): Promise<DesignStore> {
+async function load(): Promise<Store> {
   const raw = (await readJson(storeFile())) ?? (await readLegacyStore());
   const parsed = storeSchema.safeParse(raw);
   if (parsed.success) {
     const store = parsed.data;
     for (const design of store.designs) if (LEGACY_UNTITLED.has(design.title)) design.title = UNTITLED;
-    if (!store.designs.some((s) => s.id === store.activeId)) store.activeId = store.designs[0]!.id;
     // Files from before projects, or a design whose project is gone: everything gets a project.
     let fixed = false;
+    if (store.activeId !== undefined) {
+      await adoptWorkingCanvas(store.activeId);
+      await writeJsonAtomic(dataPath('designs.before-users.json'), raw);
+      store.active[MAIN_USER] = store.activeId;
+      delete store.activeId;
+      fixed = true;
+    }
     if (store.projects.length === 0) {
-      store.projects.push({ id: newProjectId(), name: FIRST_PROJECT, createdAt: now() });
+      store.projects.push(blankProject(FIRST_PROJECT, MAIN_USER));
       fixed = true;
     }
     for (const design of store.designs) {
@@ -133,7 +160,7 @@ async function load(): Promise<DesignStore> {
   }
 
   const legacy = legacySchema.safeParse(raw);
-  const project: Project = { id: newProjectId(), name: FIRST_PROJECT, createdAt: now() };
+  const project: Project = blankProject(FIRST_PROJECT, MAIN_USER);
   let designs: Design[];
   if (legacy.success && legacy.data.length > 0) {
     // Legacy designs have no canvas of their own: the newest inherits the current canvas,
@@ -154,17 +181,34 @@ async function load(): Promise<DesignStore> {
   } else {
     designs = [blankDesign(project.id)];
   }
-  const store: DesignStore = { activeId: designs[0]!.id, designs, projects: [project] };
+  const store: Store = { active: { [MAIN_USER]: designs[0]!.id }, designs, projects: [project] };
+  await adoptWorkingCanvas(designs[0]!.id);
   await writeJsonAtomic(storeFile(), store);
   return store;
 }
 
-const save = (store: DesignStore) => writeJsonAtomic(storeFile(), store);
+/**
+ * Before there were users, the open design's canvas was in data/canvas.json (with its undo steps
+ * right in data/history/). Give both to that design; canvas.json stays behind as a backup.
+ */
+async function adoptWorkingCanvas(id: string): Promise<void> {
+  if (!DESIGN_ID_RE.test(id)) return;
+  await mkdir(dataPath('canvases'), { recursive: true });
+  await copyFile(dataPath('canvas.json'), dataPath(`canvases/${id}.json`)).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'ENOENT') throw err;
+  });
+  const steps = (await readdir(dataPath('history')).catch(() => [])).filter((name) => name.endsWith('.json'));
+  if (steps.length === 0) return;
+  await mkdir(dataPath(`history/${id}`), { recursive: true });
+  for (const name of steps) await rename(dataPath(`history/${name}`), dataPath(path.join('history', id, name)));
+}
+
+const save = (store: Store) => writeJsonAtomic(storeFile(), store);
 
 /**
  * Before being called "designs", this list was called "sessions" and stored in data/sessions.json
  * as { activeId, sessions }. If designs.json doesn't exist yet, that old file's contents are used
- * (and written to designs.json; the old file is left as a backup).
+ * (load() writes them to designs.json; the old file is left as a backup).
  */
 async function readLegacyStore(): Promise<unknown> {
   const old = await readJson(dataPath('sessions.json'));
@@ -173,24 +217,58 @@ async function readLegacyStore(): Promise<unknown> {
   const designs = Array.isArray(sessions)
     ? sessions.map((item) => (item && LEGACY_UNTITLED.has(item.title) ? { ...item, title: UNTITLED } : item))
     : sessions;
-  const store = { ...rest, designs };
-  if (storeSchema.safeParse(store).success) await writeJsonAtomic(storeFile(), store);
-  return store;
+  return { ...rest, designs };
 }
 
-/** Save the working canvas to the file of design `id`. */
-async function stashCanvas(id: string): Promise<void> {
-  await writeJsonAtomic(canvasFileOf(id), await readCanvas());
+const newestFirst = (designs: Design[]): Design[] => [...designs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+// ---------- Who sees what ----------
+
+const canOpen = (project: Project, userId: string) => project.ownerId === userId || project.members.includes(userId);
+
+/** The part of the store a user sees, designs newest first. */
+function viewOf(store: Store, userId: string): DesignStore {
+  const projects = store.projects.filter((p) => canOpen(p, userId));
+  const ids = new Set(projects.map((p) => p.id));
+  const designs = newestFirst(store.designs.filter((s) => ids.has(s.projectId)));
+  const active = designs.find((s) => s.id === store.active[userId]) ?? designs[0];
+  return { activeId: active?.id ?? '', designs, projects };
 }
 
-/** Load the canvas of design `id` as the working canvas (empty if it has none yet). */
-async function restoreCanvas(id: string): Promise<void> {
-  const parsed = canvasSchema.safeParse(await readJson(canvasFileOf(id)));
-  await loadCanvas(parsed.success ? parsed.data : emptyCanvas());
+/** The project, if the user of this request can open it. */
+const projectFor = (store: Store, id: string) => store.projects.find((p) => p.id === id && canOpen(p, currentUserId()));
+
+/** The design, if the user of this request can open its project. */
+function designFor(store: Store, id: string): Design | undefined {
+  const design = store.designs.find((s) => s.id === id);
+  return design && projectFor(store, design.projectId) ? design : undefined;
 }
 
-function sorted(store: DesignStore): DesignStore {
-  return { ...store, designs: [...store.designs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+function requireOwner(project: Project): void {
+  if (project.ownerId !== currentUserId()) throw new AccessError('Only the owner of this project can do this.');
+}
+
+/** Make `id` the design this user has open. */
+function open(store: Store, id: string): void {
+  store.active[currentUserId()] = id;
+  setCurrentDesign(id);
+}
+
+/**
+ * Design `id` left project `projectId` (deleted or moved): whoever had it open stays in that
+ * project, on its newest design (a new empty one if none is left).
+ */
+async function openNextFor(store: Store, id: string, projectId: string): Promise<void> {
+  const users = Object.keys(store.active).filter((user) => store.active[user] === id);
+  if (users.length === 0) return;
+  let next = newestFirst(store.designs).find((s) => s.projectId === projectId);
+  if (!next) {
+    next = blankDesign(projectId);
+    store.designs.push(next);
+    await resetCanvas(next.id, emptyCanvas());
+  }
+  for (const user of users) store.active[user] = next.id;
+  if (users.includes(currentUserId())) setCurrentDesign(next.id);
 }
 
 /** Title = a snippet of the first message. */
@@ -201,12 +279,25 @@ export function titleFromMessage(message: string): string {
 
 // ---------- Operations ----------
 
-/** Design list (newest first) + the active design's id. */
+/** The designs this user can open (newest first) + the id of the one they have open. */
 export function getDesigns(): Promise<DesignStore> {
-  return serial(async () => sorted(await load()));
+  return serial(async () => viewOf(await load(), currentUserId()));
 }
 
-const activeOf = (store: DesignStore) => store.designs.find((s) => s.id === store.activeId)!;
+/** Every design and project, whoever owns them. For the server itself: never show this to a user. */
+export function getEverything(): Promise<Pick<Store, 'designs' | 'projects'>> {
+  return serial(load);
+}
+
+/** The design a user has open (not necessarily the user of this request). */
+export function activeDesignOf(userId: string): Promise<string | undefined> {
+  return serial(async () => viewOf(await load(), userId).activeId || undefined);
+}
+
+/** True if the user of this request can open this design. */
+export function canOpenDesign(id: string): Promise<boolean> {
+  return serial(async () => designFor(await load(), id) !== undefined);
+}
 
 /**
  * What the editor lists: the designs of the project being worked on (the active design's),
@@ -216,26 +307,26 @@ export function getProjectDesigns(): Promise<DesignStore & { project: Project }>
   return serial(async () => inProject(await load()));
 }
 
-function inProject(store: DesignStore): DesignStore & { project: Project } {
-  const projectId = activeOf(store).projectId;
-  const all = sorted(store);
-  return {
-    ...all,
-    designs: all.designs.filter((s) => s.projectId === projectId),
-    project: store.projects.find((p) => p.id === projectId)!,
-  };
+function inProject(store: Store): DesignStore & { project: Project } {
+  const view = viewOf(store, currentUserId());
+  const projectId = view.designs.find((s) => s.id === view.activeId)?.projectId;
+  const project = view.projects.find((p) => p.id === projectId);
+  if (!project) throw new NoDesignError();
+  return { ...view, designs: view.designs.filter((s) => s.projectId === projectId), project };
 }
 
+/** The design this request works on: the one the user has open, unless the request named another. */
 export function getActiveDesign(): Promise<Design> {
   return serial(async () => {
-    const store = await load();
-    return store.designs.find((s) => s.id === store.activeId)!;
+    const design = designFor(await load(), currentDesignId());
+    if (!design) throw new NoDesignError();
+    return design;
   });
 }
 
 /**
- * New design = a new canvas that starts from a design system (required);
- * it becomes the active design right away.
+ * New design = a new canvas that starts from a design system (required), in the project of the
+ * design that is open; it becomes the active design right away.
  */
 export function createDesign(
   designSystem: DesignSystem,
@@ -243,15 +334,22 @@ export function createDesign(
 ): Promise<DesignStore> {
   return serial(async () => {
     const store = await load();
-    await stashCanvas(store.activeId);
-    const created = blankDesign(activeOf(store).projectId);
+    const user = currentUserId();
+    const view = viewOf(store, user);
+    let projectId = view.designs.find((s) => s.id === view.activeId)?.projectId ?? view.projects.find((p) => p.ownerId === user)?.id;
+    if (!projectId) {
+      const project = blankProject(FIRST_PROJECT, user);
+      store.projects.push(project);
+      projectId = project.id;
+    }
+    const created = blankDesign(projectId);
     const title = options.title?.replace(/\s+/g, ' ').trim().slice(0, 80);
     if (title) created.title = title;
     store.designs.push(created);
-    store.activeId = created.id;
-    await loadCanvas(emptyCanvas(options.preset, designSystem));
+    await resetCanvas(created.id, emptyCanvas(options.preset, designSystem));
+    open(store, created.id);
     await save(store);
-    return sorted(store);
+    return viewOf(store, user);
   });
 }
 
@@ -269,87 +367,64 @@ function copyTitle(title: string): string {
 export function duplicateDesign(id: string): Promise<DesignStore | null> {
   return serial(async () => {
     const store = await load();
-    const source = store.designs.find((s) => s.id === id);
+    const source = designFor(store, id);
     if (!source) return null;
-    // Save the working canvas first, so the source's file is up to date when it is the active one.
-    await stashCanvas(store.activeId);
-    const parsed = canvasSchema.safeParse(await readJson(canvasFileOf(id)));
-    const canvas = parsed.success ? parsed.data : emptyCanvas();
-
     const copy: Design = { ...blankDesign(source.projectId), title: copyTitle(source.title), agent: source.agent, model: source.model };
     store.designs.push(copy);
-    store.activeId = copy.id;
-    await loadCanvas(canvas);
+    await resetCanvas(copy.id, await readCanvas(id));
+    open(store, copy.id);
     await save(store);
-    return sorted(store);
+    return viewOf(store, currentUserId());
   });
 }
 
-/**
- * The canvas of design `id`: the working canvas if that design is active, otherwise its
- * saved copy. null if the design doesn't exist.
- */
-export function readDesignCanvas(id: string): Promise<CanvasState | null> {
-  return serial(async () => {
-    const store = await load();
-    if (!store.designs.some((s) => s.id === id)) return null;
-    if (id === store.activeId) return readCanvas();
-    const parsed = canvasSchema.safeParse(await readJson(canvasFileOf(id)));
-    return parsed.success ? parsed.data : emptyCanvas();
-  });
+/** The canvas of design `id`; null if this user has no such design. */
+export async function readDesignCanvas(id: string): Promise<CanvasState | null> {
+  return (await canOpenDesign(id)) ? readCanvas(id) : null;
 }
 
-/** Switch to another design: the current canvas is saved, the target design's canvas is loaded. */
+/** Open another design. */
 export function switchDesign(id: string): Promise<DesignStore | null> {
   return serial(async () => {
     const store = await load();
-    if (!store.designs.some((s) => s.id === id)) return null;
-    if (id !== store.activeId) {
-      await stashCanvas(store.activeId);
-      await restoreCanvas(id);
-      store.activeId = id;
+    if (!designFor(store, id)) return null;
+    if (store.active[currentUserId()] !== id) {
+      open(store, id);
       await save(store);
     }
-    return sorted(store);
+    return viewOf(store, currentUserId());
   });
 }
 
 export function renameDesign(id: string, title: string): Promise<DesignStore | null> {
   return serial(async () => {
     const store = await load();
-    const design = store.designs.find((s) => s.id === id);
+    const design = designFor(store, id);
     if (!design) return null;
     design.title = title.replace(/\s+/g, ' ').trim().slice(0, 80) || UNTITLED;
     await save(store);
-    return sorted(store);
+    return viewOf(store, currentUserId());
   });
 }
 
-/**
- * Delete a design along with its canvas. If the deleted one is the active design, the next
- * newest design of its project becomes active (or a new empty design is created there).
- */
+/** Remove what is stored next to a design: its canvas and its voice-over script (voice-script.ts). */
+async function removeFiles(id: string): Promise<void> {
+  await removeCanvas(id);
+  await rm(dataPath(`voice-scripts/${id}.txt`), { force: true });
+}
+
+/** Delete a design along with its canvas (the project's owner only). */
 export function deleteDesign(id: string): Promise<DesignStore | null> {
   return serial(async () => {
     const store = await load();
-    const removed = store.designs.find((s) => s.id === id);
+    const removed = designFor(store, id);
     if (!removed) return null;
+    requireOwner(projectFor(store, removed.projectId)!);
     store.designs = store.designs.filter((s) => s.id !== id);
-    await rm(canvasFileOf(id), { force: true });
-    await rm(dataPath(`voice-scripts/${id}.txt`), { force: true }); // its voice-over script (voice-script.ts)
-
-    if (store.activeId === id) {
-      // Stay in the same project: its next newest design, or a new empty one.
-      let next = sorted(store).designs.find((s) => s.projectId === removed.projectId);
-      if (!next) {
-        next = blankDesign(removed.projectId);
-        store.designs.push(next);
-      }
-      store.activeId = next.id;
-      await restoreCanvas(next.id);
-    }
+    await openNextFor(store, id, removed.projectId);
     await save(store);
-    return sorted(store);
+    await removeFiles(id);
+    return viewOf(store, currentUserId());
   });
 }
 
@@ -364,9 +439,16 @@ export interface ProjectSummary extends Project {
   preview: { id: string; updatedAt: string }[];
 }
 
-function summaries(store: DesignStore): { activeProjectId: string; projects: ProjectSummary[] } {
-  const all = sorted(store).designs;
-  const projects = store.projects
+export interface ProjectList {
+  /** The project of the design this user has open; '' when they have none. */
+  activeProjectId: string;
+  projects: ProjectSummary[];
+}
+
+function summaries(store: Store): ProjectList {
+  const view = viewOf(store, currentUserId());
+  const all = view.designs;
+  const projects = view.projects
     .map((project): ProjectSummary => {
       const own = all.filter((s) => s.projectId === project.id);
       return {
@@ -377,62 +459,55 @@ function summaries(store: DesignStore): { activeProjectId: string; projects: Pro
       };
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { activeProjectId: activeOf(store).projectId, projects };
+  return { activeProjectId: all.find((s) => s.id === view.activeId)?.projectId ?? '', projects };
 }
 
-/** Every project (most recently worked on first) and the one being worked on. */
-export function getProjects(): Promise<{ activeProjectId: string; projects: ProjectSummary[] }> {
+/** The projects this user can open (most recently worked on first) and the one being worked on. */
+export function getProjects(): Promise<ProjectList> {
   return serial(async () => summaries(await load()));
 }
 
 /** A problem with a project whose message is safe to show to the user. */
 export class ProjectError extends Error {}
 
-export function createProject(name: string): Promise<{ id: string; activeProjectId: string; projects: ProjectSummary[] }> {
+/** A new, empty project, owned by this user. */
+export function createProject(name: string): Promise<ProjectList & { id: string }> {
   return serial(async () => {
     const store = await load();
-    if (store.projects.length >= MAX_PROJECTS) throw new ProjectError(`There are already ${MAX_PROJECTS} projects.`);
-    const project: Project = { id: newProjectId(), name: cleanName(name) || 'New project', createdAt: now() };
+    const user = currentUserId();
+    if (store.projects.filter((p) => p.ownerId === user).length >= MAX_PROJECTS) throw new ProjectError(`You already have ${MAX_PROJECTS} projects.`);
+    const project = blankProject(cleanName(name) || 'New project', user);
     store.projects.push(project);
     await save(store);
     return { id: project.id, ...summaries(store) };
   });
 }
 
-export function renameProject(id: string, name: string): Promise<{ activeProjectId: string; projects: ProjectSummary[] } | null> {
+export function renameProject(id: string, name: string): Promise<ProjectList | null> {
   return serial(async () => {
     const store = await load();
-    const project = store.projects.find((p) => p.id === id);
+    const project = projectFor(store, id);
     if (!project) return null;
+    requireOwner(project);
     project.name = cleanName(name) || project.name;
     await save(store);
     return summaries(store);
   });
 }
 
-/**
- * Delete a project with all its designs and their canvases. The last project cannot be
- * deleted. If the active design was in it, the newest design left becomes active.
- */
-export function deleteProject(id: string): Promise<{ activeProjectId: string; projects: ProjectSummary[] } | null> {
+/** Delete a project with all its designs and their canvases (its owner only). */
+export function deleteProject(id: string): Promise<ProjectList | null> {
   return serial(async () => {
     const store = await load();
-    if (!store.projects.some((p) => p.id === id)) return null;
-    if (store.projects.length === 1) throw new ProjectError('This is the only project. Make another one before deleting it.');
-    const wasActive = activeOf(store).projectId === id;
-    for (const design of store.designs.filter((s) => s.projectId === id)) await rm(canvasFileOf(design.id), { force: true });
+    const project = projectFor(store, id);
+    if (!project) return null;
+    requireOwner(project);
+    const removed = store.designs.filter((s) => s.projectId === id);
+    if (removed.some((s) => isChatRunning(s.id))) throw new ProjectError(BUSY);
     store.designs = store.designs.filter((s) => s.projectId !== id);
-    store.projects = store.projects.filter((p) => p.id !== id);
-    if (wasActive) {
-      let next = sorted(store).designs[0];
-      if (!next) {
-        next = blankDesign(store.projects[0]!.id);
-        store.designs.push(next);
-      }
-      store.activeId = next.id;
-      await restoreCanvas(next.id);
-    }
+    store.projects = store.projects.filter((p) => p !== project);
     await save(store);
+    for (const design of removed) await removeFiles(design.id);
     return summaries(store);
   });
 }
@@ -440,58 +515,102 @@ export function deleteProject(id: string): Promise<{ activeProjectId: string; pr
 /**
  * Start working in a project. With `designId` (a design of that project) that design becomes
  * the active one; otherwise the project's newest design does, unless one of its designs is
- * active already (a new empty design is made if it has none). Returns null if the project
- * doesn't exist, 'busy' if that would swap out the design the agent is working on.
+ * active already (a new empty design is made if it has none). Returns null if this user has no
+ * such project.
  */
-export function openProject(id: string, designId?: string): Promise<Project | 'busy' | null> {
+export function openProject(id: string, designId?: string): Promise<Project | null> {
   return serial(async () => {
     const store = await load();
-    const project = store.projects.find((p) => p.id === id);
+    const project = projectFor(store, id);
     if (!project) return null;
-    const wanted = store.designs.find((s) => s.id === designId && s.projectId === id);
-    if (wanted ? wanted.id === store.activeId : activeOf(store).projectId === id) return project;
-    if (isChatRunning()) return 'busy';
-    await stashCanvas(store.activeId);
-    let next = wanted ?? sorted(store).designs.find((s) => s.projectId === id);
+    const user = currentUserId();
+    const inside = newestFirst(store.designs.filter((s) => s.projectId === id));
+    let next = inside.find((s) => s.id === designId) ?? inside.find((s) => s.id === store.active[user]) ?? inside[0];
     if (!next) {
       next = blankDesign(id);
       store.designs.push(next);
+      await resetCanvas(next.id, emptyCanvas());
     }
-    store.activeId = next.id;
-    await restoreCanvas(next.id);
-    await save(store);
+    if (store.active[user] !== next.id) {
+      open(store, next.id);
+      await save(store);
+    }
     return project;
   });
 }
 
 /**
- * Move a design to another project. Returns what the editor lists afterwards; if the open design
- * was moved, the editor stays in its project and opens that project's next design.
+ * Move a design to another project this user can open (the owner of the project it is in only; it
+ * then belongs to the other project's owner). Returns what the editor lists afterwards.
  */
 export function moveDesign(id: string, projectId: string): Promise<(DesignStore & { project: Project }) | null> {
   return serial(async () => {
     const store = await load();
-    const design = store.designs.find((s) => s.id === id);
-    if (!design || !store.projects.some((p) => p.id === projectId)) return null;
-    if (design.projectId !== projectId) {
-      const from = design.projectId;
+    const design = designFor(store, id);
+    if (!design || !projectFor(store, projectId)) return null;
+    const from = design.projectId;
+    if (from !== projectId) {
+      requireOwner(projectFor(store, from)!);
       design.projectId = projectId;
-      // The open design left its project: stay there, on that project's next design.
-      if (store.activeId === id) {
-        await stashCanvas(id);
-        let next = sorted(store).designs.find((s) => s.projectId === from);
-        if (!next) {
-          next = blankDesign(from);
-          store.designs.push(next);
-        }
-        store.activeId = next.id;
-        await restoreCanvas(next.id);
-      }
+      await openNextFor(store, id, from);
       await save(store);
     }
     return inProject(store);
   });
 }
+
+// ---------- Members ----------
+
+/** Who owns a project and who was let in; null if this user has no such project. */
+export function getMembers(projectId: string): Promise<{ ownerId: string; members: string[] } | null> {
+  return serial(async () => {
+    const project = projectFor(await load(), projectId);
+    return project ? { ownerId: project.ownerId, members: project.members } : null;
+  });
+}
+
+/** Let a user into a project (its owner only). The caller checks that the user exists. */
+export function addMember(projectId: string, userId: string): Promise<boolean> {
+  return serial(async () => {
+    const store = await load();
+    const project = projectFor(store, projectId);
+    if (!project) return false;
+    requireOwner(project);
+    if (!canOpen(project, userId)) {
+      project.members.push(userId);
+      await save(store);
+    }
+    return true;
+  });
+}
+
+/** Take a member out of a project: its owner anyone, a member only themselves (leaving it). */
+export function removeMember(projectId: string, userId: string): Promise<boolean> {
+  return serial(async () => {
+    const store = await load();
+    const project = projectFor(store, projectId);
+    if (!project) return false;
+    if (userId !== currentUserId()) requireOwner(project);
+    project.members = project.members.filter((id) => id !== userId);
+    await save(store);
+    return true;
+  });
+}
+
+/** A user is gone from this Mini Canvas: their projects go to the main user, so no work is lost. */
+export function handOverProjects(userId: string): Promise<void> {
+  return serial(async () => {
+    const store = await load();
+    for (const project of store.projects) {
+      if (project.ownerId === userId) project.ownerId = MAIN_USER;
+      project.members = project.members.filter((id) => id !== userId && id !== project.ownerId);
+    }
+    delete store.active[userId];
+    await save(store);
+  });
+}
+
+// ---------- For the chat (any design, by id) ----------
 
 /**
  * Set the agent CLI and model of design `id`. Conversations can't be carried
@@ -550,7 +669,7 @@ export function forgetClaudeSession(id: string): Promise<void> {
 export function setDesignShare(id: string, enabled: boolean): Promise<string | null | undefined> {
   return serial(async () => {
     const store = await load();
-    const design = store.designs.find((s) => s.id === id);
+    const design = designFor(store, id);
     if (!design) return undefined;
     const token = enabled ? (design.shareToken ?? randomBytes(16).toString('base64url')) : null;
     if (token !== design.shareToken) {
@@ -561,32 +680,36 @@ export function setDesignShare(id: string, enabled: boolean): Promise<string | n
   });
 }
 
-/** The design shared via `token` along with its canvas; null if the token is not valid. */
+/** The design shared via `token` along with its canvas, for anyone; null if the token is not valid. */
 export async function readSharedDesign(
   token: string | undefined,
 ): Promise<{ design: Design; canvas: CanvasState } | null> {
   if (!token || !SHARE_TOKEN_RE.test(token)) return null;
-  const store = await getDesigns();
-  const design = store.designs.find((s) => s.shareToken === token);
-  const canvas = design && (await readDesignCanvas(design.id));
-  return design && canvas ? { design, canvas } : null;
+  const design = (await getEverything()).designs.find((s) => s.shareToken === token);
+  return design ? { design, canvas: await readCanvas(design.id) } : null;
 }
 
 // ---------- Running-chat marker ----------
 
 /**
- * While the agent works, it writes to canvas.json; switching/deleting designs at that point
- * would send its output to the wrong canvas, so it is rejected.
+ * The designs an agent is working on, with which agent. One agent at a time per design: two would
+ * overwrite each other's changes. A design cannot be deleted or moved meanwhile.
  * Stored on globalThis so all modules share one value (including during dev/HMR).
  */
-const runtime = globalThis as typeof globalThis & { __miniCanvasChats?: number };
+const runtime = globalThis as typeof globalThis & { __miniCanvasChats?: Map<string, AgentId> };
+const chats = (runtime.__miniCanvasChats ??= new Map());
 
-export function chatStarted(): void {
-  runtime.__miniCanvasChats = (runtime.__miniCanvasChats ?? 0) + 1;
+export const BUSY = 'The agent is still working. Wait for it to finish or press Stop first.';
+
+/** Reserve a design for an agent; false if one is working on it already. */
+export function chatStarted(designId: string, agent: AgentId): boolean {
+  if (chats.has(designId)) return false;
+  chats.set(designId, agent);
+  return true;
 }
-export function chatFinished(): void {
-  runtime.__miniCanvasChats = Math.max(0, (runtime.__miniCanvasChats ?? 0) - 1);
+export function chatFinished(designId: string): void {
+  chats.delete(designId);
 }
-export function isChatRunning(): boolean {
-  return (runtime.__miniCanvasChats ?? 0) > 0;
-}
+export const isChatRunning = (designId: string): boolean => chats.has(designId);
+/** True if this agent CLI is working on any design. */
+export const isAgentRunning = (agent: AgentId): boolean => [...chats.values()].includes(agent);

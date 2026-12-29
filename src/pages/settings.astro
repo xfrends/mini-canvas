@@ -13,12 +13,16 @@
  */
 import { readAgentDefault } from '../lib/agent-settings.ts';
 import { agentInstall, listAgents } from '../lib/agents.ts';
+import { isMainUser } from '../lib/context.ts';
 import { getProjects } from '../lib/designs.ts';
 import { MOODS, MOOD_IDS, MUSIC_PROVIDERS, publicMusicSettings, readMusicSettings } from '../lib/music.ts';
 import { GENERAL, PROVIDERS, apiStatus, localStatus, projectsWithOwnSettings, readSettings } from '../lib/tts.ts';
 
 export const prerender = false;
 Astro.response.headers.set('cache-control', 'no-store');
+
+// The settings count for everyone, and hold the main user's paid keys.
+if (!isMainUser()) return Astro.redirect('/');
 
 const [voice, local, own, { projects }, musicAll] = await Promise.all([readSettings(GENERAL), localStatus(), projectsWithOwnSettings(), getProjects(), readMusicSettings()]);
 // Without the key: it never reaches the page.
