@@ -917,8 +917,8 @@ server.registerTool(
   'add_effect',
   {
     description:
-      'Give a slide light and depth with a named finishing layer, drawn for you from the design system and put where it ' +
-      'belongs in the stack. A slide of text and solid shapes on one flat color looks like a draft; these are what make it look produced:\n' +
+      'Add a named finishing layer to a slide, drawn from the design system and put where it belongs in the stack. ' +
+      'ONLY when the user or the design system asks for such an effect, or for a look that has them (cinematic, bold, ...); the default look is plain:\n' +
       '- "backdrop": the background becomes a soft wash of light (`color`, default primary; `from`: top-left, top-right, top, bottom, center). One per slide.\n' +
       '- "glow": a soft light behind the ONE thing that matters on the slide (`target` = its id; `color`, default accent).\n' +
       '- "shadow": a soft shadow under a card, panel, picture or chart so it sits above the page (`target` = its id).\n' +
@@ -951,7 +951,7 @@ server.registerTool(
       'and a rendered picture of the slide so you can see the result. You cannot see the canvas otherwise, so call this ' +
       'after finishing every slide, fix every "error" (and the warnings that are real), then call it again until it is clean. ' +
       'Look at the picture too: check alignment, spacing, balance and hierarchy, which the list cannot judge. ' +
-      'The list also covers the finish (a slide with no light or depth) and, for a video, its timing (nothing moves, everything arrives at once, ' +
+      'For a video the list also covers its timing (nothing moves, everything arrives at once, ' +
       'text gone before it can be read, an element that never shows, a late hook). ' +
       'The picture shows every element at once and at rest. To SEE the motion, pass `at`: up to 4 seconds of the slide, and you get one ' +
       'picture per moment exactly as the video shows it then (entrances, keyframes and camera applied). Use it on every animated slide, ' +
@@ -983,7 +983,7 @@ server.registerTool(
             ? 'Fix the errors, then call check_slide again.'
             : at
               ? 'No blocking problems. Look at each moment: is the hook there early, is the frame never empty or crowded, does the eye know where to go, does the camera land on the right thing?'
-              : 'No blocking problems. Look at the picture: is the hierarchy clear, is everything aligned, is there breathing room, does one thing have the light?' +
+              : 'No blocking problems. Look at the picture: is the hierarchy clear, is everything aligned, is there breathing room?' +
                 (isVideoDesign(canvas) ? ' This is a video: call check_slide with `at` to see its motion too.' : ''),
       };
       const content: Content[] = [{ type: 'text', text: JSON.stringify(report, null, 2) }];

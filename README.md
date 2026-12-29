@@ -803,9 +803,9 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
    and gives the layout, type-scale and color rules it designs by.
 
    The same harness covers the finish. A short request ("make a reel about X") names no technique,
-   so the agent's instructions carry them ("Craft" in `CLAUDE.md`): passes for structure, light and
-   depth, motion and camera, four looks to choose from (`clean`, `cinematic`, `bold`, `editorial`)
-   and a budget. `check_slide` reports a slide with no light or depth and, for a video, timing
+   so the agent's instructions carry them ("Craft" in `CLAUDE.md`): passes for structure, motion and
+   camera. The look is `plain` (no effects) unless you ask for another (`clean`, `cinematic`,
+   `bold`, `editorial`) or for an effect by name. `check_slide` reports, for a video, timing
    that does not work (nothing moves, everything arrives at once, text gone before it can be
    read, an element that never shows, a late hook), and with `at` it returns the slide as the
    video shows it at given seconds, so the agent can look at its motion. You can steer it with
@@ -895,7 +895,7 @@ src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), 
 src/lib/auto-edit.ts    cutting a clip into scenes at the speaker's pauses
 src/scripts/captions.ts subtitles as timed elements (shared by preview and export)
 src/lib/effects.ts      finishing layers the agent asks for by name: backdrop, glow, shadow, vignette, grain
-src/lib/lint.ts         design checks for the agent: text fit, contrast, layout, light and depth, video timing
+src/lib/lint.ts         design checks for the agent: text fit, contrast, layout, video timing
 src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music, voice-over)
 src/scripts/animation.ts element animation, motion keyframes and the camera as pure functions of time (shared by preview and export)
 src/lib/video-jobs.ts   video export as a background job with progress

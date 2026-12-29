@@ -2,10 +2,9 @@
  * Design checks for what the agent builds ("harness"). The agent cannot see the canvas, so
  * these checks turn the usual visual defects into explicit findings with numbers it can act on:
  * text squeezed into a box that is too narrow, text that is too small, overlapping text,
- * weak contrast, off-palette colors, content hugging the edge, crowded slides. The same goes for
- * what makes a design look produced rather than drafted: a slide with no light or depth at all,
- * and in a video the timing it cannot watch (nothing moves, everything arrives at once, text gone
- * before it can be read, an element that never shows).
+ * weak contrast, off-palette colors, content hugging the edge, crowded slides, and in a video the
+ * timing it cannot watch (nothing moves, everything arrives at once, text gone before it can be
+ * read, an element that never shows).
  *
  * Used by the MCP server: `add_element` / `update_element` refuse text that would be squeezed,
  * and `check_slide` reports everything for a finished slide.
@@ -307,7 +306,7 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
   return findings;
 }
 
-// ---------- Craft: light, depth and timing ----------
+// ---------- Craft: finishing layers and timing ----------
 
 /** Text counts as read at about this many words per second, and needs at least this long on screen. */
 const WORDS_PER_SECOND = 3.5;
@@ -338,19 +337,6 @@ function craftFindings(canvas: CanvasState, index: number, texts: CanvasElement[
   const slide = canvas.slides[index]!;
   const content = slide.elements.filter((el) => !isBackground(el, canvas) && !el.effect);
   const playsClip = slide.elements.some((el) => el.type === 'video' && el.video);
-
-  // No light and no depth: text and solid shapes on one flat color.
-  const lit = slide.elements.some((el) => el.effect || el.type === 'image' || el.type === 'video');
-  if (!lit) {
-    add(
-      'warning',
-      'flat',
-      [],
-      'Nothing on this slide has light or depth: it is text and solid shapes on one flat color, which reads as a draft. ' +
-        'Give it a backdrop (add_effect "backdrop") and light the one thing that matters (a "glow" behind the headline or key ' +
-        'number, or a "shadow" under a card or picture). Skip this only when the user or the design system asks for a flat look.',
-    );
-  }
 
   // A full-canvas overlay that a camera would move (and redraw on every frame).
   for (const el of slide.elements) {

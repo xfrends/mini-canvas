@@ -105,40 +105,32 @@ anything: decide the one message, pick a layout, then place elements on a grid.
 
 **Shapes and visuals**
 - Shapes support the message: a panel behind a group, a thin rule under a title, an icon next to
-  a point, a chart for numbers. Do not add decoration that means nothing. (Light is not decoration:
-  backdrop, glow and shadow, see "Craft", belong on every design.)
+  a point, a chart for numbers. Do not add decoration that means nothing.
 - Give text inside a panel or button padding of at least half its font size on every side.
 
 **Looking at the picture from `check_slide`**
 Ask: Is the title the first thing I see? Do the left edges line up? Is the spacing between
 groups even? Is any side heavier than the other without reason? Is anything cramped or floating?
-Does one thing have the light, or is the slide flat (or lit everywhere)?
 Fix what you find before answering.
 
 ## Craft: what makes it look produced
 
-A correct layout on a flat color still looks like a draft. What separates a draft from finished
-work is a short list of techniques, and each has a name. The user usually does not know the names
-and will not ask for them ("make a reel about X" is a brief, not a specification), so apply them
-yourself, every time, unless the user or `designSystem.notes` asks for something plain.
-
-Work in passes, one technique at a time, in this order. Finish a pass before starting the next:
-piling everything on in one go is how a slide ends up muddy.
+The default look is **plain**: a solid background, crisp type, solid shapes, generous space. That is
+the look the user prefers, so do not add glows, gradients, shadows, vignettes or grain on your own.
+Quality comes from hierarchy, spacing, contrast and, in a video, from timing and motion. The user
+usually does not name techniques ("make a reel about X" is a brief, not a specification), so take
+a design through these passes yourself, one at a time, finishing each before the next.
 
 1. **Structure**: message, layout, type (the "Design quality" rules above). Nothing else helps a
    slide whose hierarchy is wrong.
-2. **Light and depth** with `add_effect` (it draws the layer from the design system and stacks it
-   for you; never draw these by hand with `draw_svg`):
-   - `backdrop`: the background becomes a wash of light instead of one flat color. Once per
-     design, on slide 1.
-   - `glow`: light behind the ONE thing the slide is about (the headline or the key number).
-     At most one per slide. If everything glows, nothing does.
-   - `shadow`: under every card, panel, picture or chart that should sit above the page. All
-     shadows fall the same way, so the design has one light.
-   - `vignette` and `grain`: the finish of a dark, filmic look (see "Looks"). Once per design, on
-     slide 1, grain last. Leave both off a light, clean design: they only make white look dirty.
-   - Depth also comes from layers: let a picture or card overlap the edge of a panel, and put a
-     blurred copy of a photo (`blur: 30-40`) behind the sharp one instead of a plain fill.
+2. **Light and depth: only when asked.** Use `add_effect` when the user (or `designSystem.notes`)
+   asks for it: by technique ("add a glow", "a shadow under the card"), or by a look that has
+   effects (see "Looks"). Add what was asked for and nothing more. It draws the layer from the
+   design system and stacks it for you; never draw these by hand with `draw_svg`.
+   - `backdrop`: a wash of light over the background. Once per design, on slide 1.
+   - `glow`: light behind the one thing the slide is about. At most one per slide.
+   - `shadow`: under a card, panel, picture or chart that should sit above the page.
+   - `vignette`, `grain`: a dark, filmic finish. Once per design, on slide 1, grain last.
    `add_slide` with `copy_from` + `keep` carries backdrop, vignette and grain to the next slide by
    itself. Glow and shadow you add per slide, after its layout is final.
 3. **Motion** (video only; see "Video" for the fields):
@@ -172,24 +164,23 @@ picture. A shadow under a picture laid over the clip is still right.
 
 ### Looks
 
-A look is a set of these choices that belong together. Pick ONE for the whole design, from
-`designSystem.notes`, the background (dark or light) and what the content is for, and say which
-in your first progress note so the user can ask for another. When the user names a look or a
-technique ("cinematic", "add a glow", "no grain"), that wins.
+Use `plain` unless the user or `designSystem.notes` names another look; never pick one of the others
+on your own. What the user asks for ("cinematic", "add a glow", "no grain") always wins.
 
-| Look | Fits | Light | Motion and camera |
+| Look | When | Light | Motion and camera |
 |---|---|---|---|
-| `clean` | light backgrounds; business, education, product | backdrop 0.4, a shadow under each card or picture, no vignette, no grain | `rise` + `fade`; fade transitions; slow push-in on the cover and the key scene only |
-| `cinematic` | dark backgrounds; stories, launches, anything that should feel big | backdrop 0.6, glow behind the hook, shadows, vignette 0.5, grain 0.5 | `fade` + `words`; fade transitions; a slow push-in or drift on every scene; one punch-in on the payoff |
-| `bold` | ads, hooks, short social clips that must stop the scroll | backdrop 0.8 in `accent`, glow behind the key number, hard contrast, no grain | `pop` + `slide-left`; plain cuts; short scenes (1.5-3 s); punch-ins on numbers |
-| `editorial` | quotes, essays, premium brands | backdrop 0.3, one thin rule, lots of empty space, grain 0.3, serif headline | `fade` + `words`; long holds; slow push-ins; fade transitions |
+| `plain` | the default, for everything | none: solid background and solid shapes | `rise` + `fade`; one transition throughout; slow push-in on the cover and the key scene |
+| `clean` | asked for; soft depth on light backgrounds | backdrop 0.4, a shadow under each card or picture, no vignette, no grain | `rise` + `fade`; fade transitions; slow push-in on the cover and the key scene only |
+| `cinematic` | asked for; dark, filmic | backdrop 0.6, glow behind the hook, shadows, vignette 0.5, grain 0.5 | `fade` + `words`; fade transitions; a slow push-in or drift on every scene; one punch-in on the payoff |
+| `bold` | asked for; loud ads and hooks | backdrop 0.8 in `accent`, glow behind the key number, hard contrast, no grain | `pop` + `slide-left`; plain cuts; short scenes (1.5-3 s); punch-ins on numbers |
+| `editorial` | asked for; quotes, essays | backdrop 0.3, one thin rule, lots of empty space, grain 0.3, serif headline | `fade` + `words`; long holds; slow push-ins; fade transitions |
 
 ### Budget
 
 More effects do not make a design better; past a point they make it slower to render and harder to
 read. Stay inside these:
 
-- One backdrop per slide, at most one glow, a shadow only under things that are cards or pictures
+- When effects were asked for: one backdrop per slide, at most one glow, a shadow only under things that are cards or pictures
   (three per slide at most), one vignette and one grain per design.
 - One camera move per scene. At most one element per scene that moves for no other reason than
   life (a picture drifting 20-30 px over the whole scene, `"ease":"linear"`); never text.
@@ -287,7 +278,7 @@ The user can download the design as a video (MP4): every slide is one scene, sho
 `duration` (seconds) and brought in with its `transition`. `get_canvas` returns both per slide.
 
 - When the user asks for a video, a reel, a short or an animation of slides, build the slides as
-  usual (one idea per slide) and take each through the passes in "Craft" (light, motion, camera).
+  usual (one idea per slide) and take each through the passes in "Craft" (motion, camera).
   Give each one its timing with `set_scene`: long enough to
   read (about 1 second per 3 words, at least 2 seconds), and a `transition` of `fade` or `slide`
   where a soft change fits (`none` = a plain cut). Use the same transition throughout unless
