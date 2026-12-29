@@ -5,7 +5,7 @@
  *   because lifting it would close a menu that was already open.
  */
 import { panView, resetView, zoomView } from './canvas-view.ts';
-import { cancelDrag } from './editor.ts';
+import { cancelDrag, getSelectedId, selectElement } from './editor.ts';
 
 const HOLD_MS = 500;
 /** A finger that moves further than this (px) is dragging, not holding. */
@@ -18,6 +18,8 @@ function initPinch(): void {
   const fingers = new Map<string, { x: number; y: number }>();
   const key = (event: PointerEvent) => String(event.pointerId);
   let pinching = false;
+  /** What was selected before the first finger came down: that finger selects what is under it. */
+  let selectedBefore: string | null = null;
   const pair = () => {
     const [a, b] = [...fingers.values()] as [{ x: number; y: number }, { x: number; y: number }];
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
@@ -29,9 +31,16 @@ function initPinch(): void {
     (event) => {
       if (event.pointerType !== 'touch') return;
       fingers.set(key(event), { x: event.clientX, y: event.clientY });
-      if (fingers.size < 2) return;
+      if (fingers.size < 2) {
+        selectedBefore = getSelectedId();
+        return;
+      }
       event.stopPropagation();
-      if (!pinching) cancelDrag();
+      if (!pinching) {
+        cancelDrag();
+        // Zooming selects nothing: the quick action bar would cover what is next to the element.
+        if (getSelectedId() !== selectedBefore) selectElement(selectedBefore);
+      }
       pinching = true;
     },
     true,
