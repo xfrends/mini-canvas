@@ -96,7 +96,7 @@ export interface CanvasElement {
   cells: string[][];
   chartType: 'bar' | 'line' | 'pie' | 'donut';
   data: ChartPoint[];
-  shape: 'diamond' | 'pentagon' | 'hexagon' | 'star' | 'callout' | 'heart';
+  shape: 'diamond' | 'pentagon' | 'hexagon' | 'star' | 'callout' | 'heart' | 'cursor';
   dashed: boolean;
   bothEnds: boolean;
   kind: NodeKind;
@@ -114,6 +114,12 @@ export interface CanvasElement {
   animDuration: number;
   animOut: AnimOut;
   animEnd: number;
+  /** The color letters start in, or pixels have ('' = its own). */
+  animColor?: string;
+  /** The same name on elements of two scenes makes them one thing under the `morph` transition. */
+  match?: string;
+  /** Made by morph.ts for the scene being shown; never stored. */
+  morph?: Morph;
   /** Its own motion during the scene (animation.ts). */
   keyframes?: Keyframe[];
   /** true = the scene's camera does not move it. */
@@ -137,7 +143,7 @@ export interface Slide {
   elements: CanvasElement[];
   /** Video export: seconds on screen, and the transition into this slide. */
   duration: number;
-  transition: 'none' | 'fade' | 'slide';
+  transition: 'none' | 'fade' | 'slide' | 'morph';
   /** Video export: the camera's keyframes during this slide. */
   camera?: CameraKey[];
 }
@@ -201,7 +207,7 @@ export interface CanvasState {
   } | null;
 }
 
-import { cameraMatrix, type AnimIn, type AnimOut, type AnimationState, type CameraKey, type CameraState, type Keyframe } from './animation.ts';
+import { cameraMatrix, type AnimIn, type AnimOut, type AnimationState, type CameraKey, type CameraState, type Keyframe, type Morph } from './animation.ts';
 import { renderDiagram } from './diagram.ts';
 import { renderConnector, renderNode } from './nodes.ts';
 
@@ -276,10 +282,13 @@ function renderText(el: CanvasElement): SVGElement {
   const anchorX = el.align === 'center' ? el.x + el.width / 2 : el.align === 'right' ? el.x + el.width : el.x;
   // Word-by-word reveal: every word is its own <tspan> so applyAnimation can fade them in one by one.
   const byWord = el.animIn === 'words';
+  // Letter by letter: the same with every letter (whole words in scripts whose letters join up).
+  const byLetter = el.animIn === 'letters' || el.animOut === 'letters';
+  let letter = 0;
   let word = 0;
   rows.forEach((row, i) => {
     const content = el.uppercase ? row.toUpperCase() : row;
-    const line = label(byWord ? '' : content, anchorX, el.y + rowHeight * (i + 0.5), el.width, { 'text-anchor': anchor });
+    const line = label(byWord || byLetter ? '' : content, anchorX, el.y + rowHeight * (i + 0.5), el.width, { 'text-anchor': anchor });
     if (byWord) {
       const words = content.split(/\s+/).filter(Boolean);
       words.forEach((text, k) => {
@@ -288,9 +297,28 @@ function renderText(el: CanvasElement): SVGElement {
         line.append(span);
       });
     }
+    if (!byWord && byLetter) {
+      for (const text of lettersOf(content)) {
+        const span = svgEl('tspan', { 'data-letter': letter++ });
+        span.textContent = text;
+        line.append(span);
+      }
+    }
     group.append(line);
   });
   return group;
+}
+
+const JOINED_SCRIPTS = /[\u0590-\u1CFF\uA800-\uABFF\uFB1D-\uFEFC]/;
+/** The pieces a text comes in with, letter by letter; a space belongs to the letter before it. */
+function lettersOf(text: string): string[] {
+  if (JOINED_SCRIPTS.test(text)) return text.match(/\S+\s*/g) ?? [];
+  const out: string[] = [];
+  for (const { segment } of new Intl.Segmenter().segment(text)) {
+    if (/^\s+$/.test(segment) && out.length > 0) out[out.length - 1] += segment;
+    else out.push(segment);
+  }
+  return out;
 }
 
 // ---------- Lines & arrows ----------
@@ -410,6 +438,17 @@ function renderPolygon(el: CanvasElement): SVGElement {
         fill: el.fill,
       });
     }
+    case 'cursor':
+      // The arrow of a mouse, its tip at the top left; the light edge keeps it visible on anything.
+      return svgEl('path', {
+        d: 'M.06,.04 L.94,.55 L.56,.62 L.36,.96 Z',
+        transform: `translate(${x} ${y}) scale(${w} ${h})`,
+        fill: el.fill,
+        stroke: '#ffffff',
+        'stroke-width': 0.075,
+        'stroke-linejoin': 'round',
+        'paint-order': 'stroke',
+      });
     case 'heart':
       return svgEl('path', {
         d: 'M0,.5 C-.62,.08 -.56,-.5 -.25,-.5 C-.1,-.5 0,-.36 0,-.24 C0,-.36 .1,-.5 .25,-.5 C.56,-.5 .62,.08 0,.5 Z',
@@ -670,7 +709,19 @@ function renderChart(el: CanvasElement): SVGElement {
 
 // ---------- Entry point ----------
 
+/** Four corner marks just inside a box. */
+function cornersPath(box: { x: number; y: number; width: number; height: number }, stroke: number): string {
+  const [l, t, r, b] = [box.x + stroke / 2, box.y + stroke / 2, box.x + box.width - stroke / 2, box.y + box.height - stroke / 2];
+  const arm = Math.min(stroke * 6, box.width * 0.3, box.height * 0.3);
+  const n = (value: number) => value.toFixed(2);
+  return [[l, t, 1, 1], [r, t, -1, 1], [r, b, -1, -1], [l, b, 1, -1]]
+    .map(([x, y, sx, sy]) => `M${n(x! + sx! * arm)} ${n(y!)}H${n(x!)}V${n(y! + sy! * arm)}`)
+    .join('');
+}
+
 function renderShape(el: CanvasElement, siblings: CanvasElement[]): SVGElement {
+  if (el.effect === 'ripple') return svgEl('g'); // only seen while it runs
+  if (el.effect === 'corners') return svgEl('path', { d: cornersPath(el, el.strokeWidth), fill: 'none', stroke: el.fill, 'stroke-width': el.strokeWidth, 'data-corners': '' });
   switch (el.type) {
     case 'rect':
       return svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height, rx: el.radius ?? 0, fill: el.fill });
@@ -730,8 +781,136 @@ export function renderElement(el: CanvasElement, siblings: CanvasElement[] = [])
  */
 export function renderAnimated(el: CanvasElement, siblings: CanvasElement[] = []): SVGGElement {
   const wrapper = svgEl('g', { 'data-anim': el.id });
-  wrapper.append(renderElement(el, siblings));
+  const drawn = renderElement(el, siblings);
+  if (el.animIn === 'pixels' || el.animOut === 'pixels') {
+    // The element itself, which can be faded apart from the bits it breaks into.
+    const body = svgEl('g', { 'data-body': '' });
+    body.append(drawn);
+    const own = el.animColor || el.fill;
+    const bits = [own, own, '#ffffff'].map((fill, i) => svgEl('path', { 'data-bits': i, fill, 'fill-opacity': [1, 0.55, 0.9][i]! }));
+    wrapper.append(body, ...bits);
+  } else if (el.effect === 'ripple') wrapper.append(svgEl('path', { 'data-ripple': '', fill: el.fill }));
+  else wrapper.append(drawn);
   return wrapper;
+}
+
+/** A number 0..1 that is always the same for the same place in a list. */
+const scatter = (i: number, salt: number) => {
+  const v = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** Most squares an element breaks into. */
+const MAX_BITS = 420;
+
+/** The squares of an element that is `apart` (0..1) broken up, as one path per shade. */
+function bitPaths(el: CanvasElement, apart: number): string[] {
+  const paths = ['', '', ''];
+  const cell = Math.max(5, Math.sqrt((el.width * el.height) / MAX_BITS));
+  const [cols, rows] = [Math.max(1, Math.floor(el.width / cell)), Math.max(1, Math.floor(el.height / cell))];
+  const reach = Math.min(Math.max(el.width, el.height) * 0.4, Math.min(el.width, el.height) + cell * 6);
+  const far = 1 - (1 - apart) ** 2;
+  for (let i = 0; i < Math.min(MAX_BITS, cols * rows); i++) {
+    const cx = ((i % cols) + 0.5) / cols - 0.5;
+    const cy = (Math.floor(i / cols) + 0.5) / rows - 0.5;
+    if (el.type === 'circle' && cx * cx + cy * cy > 0.26) continue;
+    const turn = Math.atan2(cy * el.height, cx * el.width) + (scatter(i, 1) - 0.5) * 1.6;
+    const way = reach * (0.15 + 0.85 * scatter(i, 2)) * far;
+    const size = cell * (0.35 + 0.5 * scatter(i, 3)) * Math.min(1, (1 - apart) * (1.4 + scatter(i, 4)));
+    if (size < 0.4) continue;
+    const x = el.x + el.width * (0.5 + cx) + Math.cos(turn) * way - size / 2;
+    const y = el.y + el.height * (0.5 + cy) + Math.sin(turn) * way - size / 2;
+    paths[Math.floor(scatter(i, 5) * 3)] += `M${x.toFixed(1)} ${y.toFixed(1)}h${size.toFixed(1)}v${size.toFixed(1)}h${(-size).toFixed(1)}z`;
+  }
+  return paths;
+}
+
+/** The dots of the grid (`strokeWidth` px apart) that a ring running out from the middle of `el` lights up. */
+function ripplePath(el: CanvasElement, p: number): string {
+  if (p <= 0 || p >= 1) return '';
+  const gap = Math.max(8, el.strokeWidth);
+  const [cx, cy] = [el.x + el.width / 2, el.y + el.height / 2];
+  const ring = el.radius * (1 - (1 - p) ** 2);
+  const band = el.radius * 0.26;
+  let path = '';
+  for (let row = Math.floor((cy - ring - band) / gap); row <= (cy + ring + band) / gap; row++) {
+    for (let col = Math.floor((cx - ring - band) / gap); col <= (cx + ring + band) / gap; col++) {
+      const [x, y] = [(col + 0.5) * gap, (row + 0.5) * gap];
+      const off = Math.abs(Math.hypot(x - cx, y - cy) - ring) / band;
+      if (off >= 1) continue;
+      const r = gap * 0.13 * (1 - off * off);
+      if (r > 0.3) path += `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0z`;
+    }
+  }
+  return path;
+}
+
+const hexOf = (color: string): [number, number, number] | null => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return null;
+  const full = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join('') : m[1]!;
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];
+};
+/** A color on the way from `a` to `b`. Only hex colors can be mixed; others change halfway. */
+function mixColor(a: string, b: string, p: number): string {
+  const [from, to] = [hexOf(a), hexOf(b)];
+  if (!from || !to) return p < 0.5 ? a : b;
+  return `#${from.map((v, i) => Math.round(v + (to[i]! - v) * p).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** The letters of a text while a wave runs through it: each rises into place, faded in, its color settling after it. */
+function applyLetters(wrapper: Element, el: CanvasElement, state: AnimationState): void {
+  const spans = [...wrapper.querySelectorAll('tspan[data-letter]')];
+  if (spans.length === 0) return;
+  const clamp = (n: number) => Math.min(1, Math.max(0, n));
+  const wave = Math.max(5, spans.length * 0.6);
+  const [head, tail] = [state.letters * (spans.length + wave), state.lettersOut * (spans.length + wave)];
+  const size = el.height / Math.max(1, (el.text || '').split('\n').length);
+  let [shift, line] = [0, null as Element | null];
+  spans.forEach((span, i) => {
+    const come = clamp((head - i) / (wave * 0.5));
+    const go = clamp((tail - i) / (wave * 0.5));
+    // `dy` adds up along a line, so each letter only gets the difference to the one before.
+    if (span.parentElement !== line) [shift, line] = [0, span.parentElement];
+    const dy = size * 0.38 * ((1 - come) ** 3 - go ** 3);
+    if (Math.abs(dy - shift) > 0.005) span.setAttribute('dy', (dy - shift).toFixed(2));
+    else span.removeAttribute('dy');
+    shift = dy;
+    const seen = come * (1 - go);
+    if (seen < 1) span.setAttribute('fill-opacity', seen.toFixed(3));
+    else span.removeAttribute('fill-opacity');
+    const settled = clamp((head - i) / wave);
+    if (el.animColor && el.animIn === 'letters' && settled < 1) span.setAttribute('fill', mixColor(el.animColor, el.fill, settled ** 2));
+    else span.removeAttribute('fill');
+  });
+}
+
+/** Draw an element in the box it is passing through on its way from the scene before; returns the transform that puts it there. */
+function morphTransform(wrapper: Element, el: CanvasElement, state: AnimationState): string {
+  const { from, role, radius, fill } = el.morph!;
+  const corners = el.effect === 'corners' ? wrapper.querySelector('[data-corners]') : null;
+  if (corners) {
+    corners.setAttribute('d', cornersPath(state.morph?.box ?? el, el.strokeWidth));
+    return '';
+  }
+  const shape = el.type === 'rect' && role === 'whole' ? wrapper.querySelector('rect') : null;
+  if (!state.morph) {
+    if (shape) for (const [name, value] of Object.entries({ x: el.x, y: el.y, width: el.width, height: el.height, rx: el.radius ?? 0, fill: el.fill })) shape.setAttribute(name, String(value));
+    return '';
+  }
+  const { e, box } = state.morph;
+  if (shape) {
+    // Redrawn, not stretched: its corners stay round.
+    const rx = (radius ?? 0) + ((el.radius ?? 0) - (radius ?? 0)) * e;
+    for (const [name, value] of Object.entries({ x: box.x, y: box.y, width: box.width, height: box.height, rx })) shape.setAttribute(name, value.toFixed(2));
+    shape.setAttribute('fill', mixColor(fill ?? el.fill, el.fill, e));
+    return '';
+  }
+  // Text keeps its proportions and stays on the side it is aligned to; anything else fills the box.
+  const at = el.type !== 'text' ? 0 : el.align === 'center' ? 0.5 : el.align === 'right' ? 1 : 0;
+  const sy = box.height / el.height;
+  const sx = el.type === 'text' || from.width <= 0 ? sy : box.width / el.width;
+  return `translate(${(box.x + box.width * at).toFixed(2)} ${box.y.toFixed(2)}) scale(${sx.toFixed(5)} ${sy.toFixed(5)}) translate(${-(el.x + el.width * at)} ${-el.y})`;
 }
 
 /** Put a wrapper from renderAnimated in the given state (see animationAt in animation.ts). */
@@ -753,9 +932,25 @@ export function applyAnimation(wrapper: Element, el: CanvasElement, state: Anima
     const size = state.scale !== 1 ? ` scale(${state.scale.toFixed(4)})` : '';
     parts.push(`translate(${cx} ${cy})${turn}${size} translate(${-cx} ${-cy})`);
   }
+  if (el.morph) {
+    const there = morphTransform(wrapper, el, state);
+    if (there) parts.push(there);
+  }
   if (parts.length > 0) wrapper.setAttribute('transform', parts.join(' '));
   else wrapper.removeAttribute('transform');
 
+  if (el.animIn === 'letters' || el.animOut === 'letters') applyLetters(wrapper, el, state);
+  if (el.animIn === 'pixels' || el.animOut === 'pixels') {
+    const whole = Math.min(1, Math.max(0, 1 - state.pixels * 3.5));
+    wrapper.querySelector('[data-body]')?.setAttribute('opacity', whole.toFixed(3));
+    const paths = state.pixels > 0 && state.pixels < 1 ? bitPaths(el, state.pixels) : ['', '', ''];
+    wrapper.querySelectorAll('[data-bits]').forEach((path, i) => path.setAttribute('d', paths[i]!));
+  }
+  if (el.effect === 'ripple') {
+    const path = wrapper.querySelector('[data-ripple]');
+    path?.setAttribute('d', ripplePath(el, state.ripple));
+    path?.setAttribute('fill-opacity', (1 - state.ripple).toFixed(3));
+  }
   for (const span of wrapper.querySelectorAll('tspan[data-word]')) {
     const shown = Math.min(1, Math.max(0, state.words - Number(span.getAttribute('data-word'))));
     if (shown < 1) span.setAttribute('fill-opacity', String(Math.round(shown * 1000) / 1000));

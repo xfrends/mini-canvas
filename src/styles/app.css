@@ -5630,6 +5630,46 @@ body:has(#bottom-panel[data-view='timeline']) .props {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
+.gen-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.gen-options[hidden],
+.gen-options label[hidden],
+.sound-gen .video-sound[hidden],
+.gen-takes[hidden] {
+  display: none;
+}
+
+.gen-options input {
+  width: 100%;
+}
+
+.gen-takes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.gen-takes label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.gen-takes label:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
 .gen-engine {
   display: flex;
   align-items: center;

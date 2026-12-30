@@ -12,6 +12,8 @@ export interface MadeSound {
   name: string;
   duration: number;
   volume?: number;
+  /** Sound effects that go with it, as a clip of their own. */
+  effects?: { src: string; name: string; duration: number } | null;
 }
 
 export interface GeneratorState {
@@ -34,7 +36,7 @@ export const clock = (seconds: number): string => {
 /** Length of the video on the canvas, in seconds. */
 export const videoLength = (): number => (getRenderedCanvas()?.state.slides ?? []).reduce((sum, slide) => sum + slide.duration, 0);
 
-export function soundGenerator(track: Track, text: { make: string; idle: string; ready: string; what: string }) {
+export function soundGenerator(track: Track, text: { make: string; idle: string; ready: string; what: string; /** Turn a sound that was only made to listen to into a stored one, when it is used. */ keep?: (sound: MadeSound) => Promise<MadeSound> }) {
   const dialog = $<HTMLDialogElement>(`#${track}-gen`);
   const make = $<HTMLButtonElement>(`#${track}-gen-make`);
   const use = $<HTMLButtonElement>(`#${track}-gen-use`);
@@ -62,6 +64,7 @@ export function soundGenerator(track: Track, text: { make: string; idle: string;
     make.classList.toggle('primary', !made || working);
     use.hidden = !made || working;
     use.disabled = using;
+    use.classList.toggle('busy', using);
     result.hidden = !made || working;
     errorBox.hidden = !error;
     errorBox.textContent = error;
@@ -78,7 +81,7 @@ export function soundGenerator(track: Track, text: { make: string; idle: string;
   }
 
   /** The sound that was made (its file is in Uploads already); null = none. */
-  function setResult(sound: MadeSound | null): void {
+  function setResult(sound: MadeSound | null, focus = true): void {
     made = sound;
     useError = '';
     if (sound) {
@@ -89,7 +92,7 @@ export function soundGenerator(track: Track, text: { make: string; idle: string;
       player.removeAttribute('src');
     }
     render();
-    if (sound && dialog.open) use.focus();
+    if (sound && focus && dialog.open) use.focus();
   }
 
   use.addEventListener('click', async () => {
@@ -97,7 +100,15 @@ export function soundGenerator(track: Track, text: { make: string; idle: string;
     using = true;
     useError = '';
     render();
-    const done = await replaceSound(track, made.src, made.name, made.duration, made.volume);
+    let done = false;
+    try {
+      const sound = text.keep ? await text.keep(made) : made;
+      done = await replaceSound(track, sound.src, sound.name, sound.duration, sound.volume, sound.effects ?? undefined);
+    } catch (err) {
+      using = false;
+      useError = err instanceof Error ? err.message : 'It could not be stored.';
+      return render();
+    }
     using = false;
     if (done) {
       dialog.close();

@@ -12,8 +12,13 @@
  * stack. So the look does not depend on the agent writing SVG filters by hand, and the layers
  * end up where the video export can draw them once (lib/export-video.ts) instead of on every
  * frame: base layers at the bottom of the stack, overlays pinned on top.
+ *
+ * Two more belong to an element and move: `corners`, a frame of four corner marks around it, and
+ * `ripple`, a ring that runs through the dots of the `dots` background from it. Those are elements
+ * the shared renderer draws (scripts/render.ts). A cursor that clicks (addCursor) is an ordinary
+ * shape with its keyframes worked out here.
  */
-import { CanvasError, elementInputSchema, placeEffect, readCanvas, type CanvasElement, type CanvasState, type Effect } from './canvas.ts';
+import { CanvasError, addElement, elementInputSchema, placeEffect, readCanvas, type CanvasElement, type CanvasState, type Effect } from './canvas.ts';
 import { DEFAULT_COLORS } from './design-system.ts';
 import { drawSvg } from './images.ts';
 import { resolveColor } from './render-png.ts';
@@ -34,6 +39,8 @@ export interface EffectRequest {
   strength?: number;
   /** backdrop: where the light comes from. */
   from?: BackdropFrom;
+  /** ripple: the second of the slide it starts. */
+  at?: number;
 }
 
 interface Box {
@@ -73,6 +80,9 @@ function backgroundOf(canvas: CanvasState, slide: CanvasState['slides'][number])
   return rect?.fill ?? canvas.designSystem?.colors.background ?? '#ffffff';
 }
 
+/** Distance between the dots of the `dots` background; a ripple lights up the same ones. */
+const dotGap = (canvas: Pick<CanvasState, 'width' | 'height'>) => Math.round(Math.min(canvas.width, canvas.height) * 0.028);
+
 /** Soft pictures need few pixels: they are drawn small and enlarged, which keeps the files light. */
 const SOFT_WIDTH = 480;
 
@@ -102,17 +112,47 @@ export async function addEffect(request: EffectRequest): Promise<{
   const full: Box = { x: 0, y: 0, width: canvas.width, height: canvas.height };
   const { effect } = request;
 
-  const needsTarget = effect === 'glow' || effect === 'shadow';
+  const needsTarget = ['glow', 'shadow', 'corners', 'ripple'].includes(effect);
   const target = needsTarget ? slide.elements.find((el) => el.id === request.target) : undefined;
   if (needsTarget && !target) {
     throw new CanvasError(
       request.target
         ? `Slide ${number} has no element with id "${request.target}".`
-        : `A ${effect} belongs to an element: pass \`target\` with the id of the element it should sit ${effect === 'glow' ? 'behind' : 'under'}.`,
+        : `A ${effect} belongs to an element: pass \`target\` with the id of the element it should sit ${{ glow: 'behind', shadow: 'under', corners: 'around' }[effect as string] ?? 'run out from'}.`,
     );
   }
   if (target?.effect) throw new CanvasError('The target is itself a finishing layer. Pass the id of the element the effect is for.');
   if (target?.type === 'connector') throw new CanvasError('A connector has no box of its own, so it cannot carry an effect.');
+
+  if (effect === 'corners' || effect === 'ripple') {
+    const el = target!;
+    const fill = hexOf(palette[request.color ?? 'accent']);
+    let input;
+    if (effect === 'corners') {
+      const stroke = Math.max(2, Math.round(short * (0.002 + 0.004 * strength)));
+      const gap = short * 0.018;
+      const around = onCanvas({ x: el.x - gap, y: el.y - gap, width: el.width + gap * 2, height: el.height + gap * 2 }, canvas);
+      if (!around) throw new CanvasError('The target lies outside the canvas.');
+      input = elementInputSchema.parse({ type: 'rect', ...around, fill, strokeWidth: stroke, effect, from: el.id, pinned: el.pinned });
+    } else {
+      const at = request.at ?? 0;
+      if (at >= slide.duration) throw new CanvasError(`The slide lasts ${slide.duration} s: start the ripple before that (\`at\`).`);
+      const seconds = 1.1;
+      input = elementInputSchema.parse({
+        type: 'rect', x: el.x, y: el.y, width: el.width, height: el.height, fill, effect, from: el.id, pinned: el.pinned,
+        radius: Math.round(short * (0.3 + 0.5 * strength)), strokeWidth: dotGap(canvas),
+        animIn: 'appear', animStart: at, animDuration: seconds, animEnd: Math.round((at + seconds) * 1000) / 1000,
+      });
+    }
+    // Corners: one frame per element. Ripples: as many as there are moments for one.
+    const placed = await placeEffect(input, number, (o) => o.effect === effect && o.from === el.id && (effect === 'corners' || Math.abs(o.animStart - input.animStart) < 0.3), effect === 'corners' ? el.id : undefined);
+    return {
+      id: placed.element.id, effect, slide: placed.slide, replaced: placed.replaced, box: { x: input.x, y: input.y, width: input.width, height: input.height }, pinned: input.pinned,
+      note: effect === 'corners'
+        ? 'Four corner marks around the element; they come, move and go with it. After a resize of the element call add_effect again.'
+        : `A ring of lit dots running out from the element at ${input.animStart} s, under all content. It is only seen in the video (check_slide with \`at\`).`,
+    };
+  }
 
   let box: Box = full;
   let svg: string;
@@ -137,6 +177,16 @@ export async function addEffect(request: EffectRequest): Promise<{
         : `<linearGradient id="g" ${line[from]}>${stops}</linearGradient>`;
     svg = `<svg ${SVG} viewBox="0 0 ${full.width} ${full.height}"><defs>${gradient}</defs><rect width="${full.width}" height="${full.height}" fill="url(#g)"/></svg>`;
     note = `A wash of ${request.color ?? 'primary'} from the ${from}, under all content.`;
+  } else if (effect === 'dots') {
+    const gap = dotGap(canvas);
+    // Drawn at full size: small dots do not survive being enlarged.
+    width = canvas.width;
+    const color = hexOf(palette[request.color ?? 'text']);
+    svg =
+      `<svg ${SVG} viewBox="0 0 ${full.width} ${full.height}"><defs><pattern id="d" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse">` +
+      `<circle cx="${n(gap / 2)}" cy="${n(gap / 2)}" r="${n(Math.max(1, gap * 0.075))}" fill="${color}" fill-opacity="${n(0.1 + 0.24 * strength)}"/></pattern></defs>` +
+      `<rect width="${full.width}" height="${full.height}" fill="url(#d)"/></svg>`;
+    note = 'A grid of small dots under all content. A "ripple" runs through these dots.';
   } else if (effect === 'vignette') {
     const opacity = dark ? 0.26 + 0.34 * strength : 0.06 + 0.14 * strength;
     svg =
@@ -208,4 +258,61 @@ export async function addEffect(request: EffectRequest): Promise<{
   const near = (el: CanvasElement) => Math.abs(el.x + el.width / 2 - (box.x + box.width / 2)) < short * 0.04 && Math.abs(el.y + el.height / 2 - (box.y + box.height / 2)) < short * 0.04;
   const placed = await placeEffect(input, number, (el) => el.effect === effect && (!needsTarget || el.from === target!.id || near(el)), target?.id);
   return { id: placed.element.id, effect, slide: placed.slide, replaced: placed.replaced, box, pinned: input.pinned, note };
+}
+
+export interface CursorRequest {
+  slide?: number;
+  /** What it goes to and presses, in order, with the second of the slide of each press. */
+  clicks: { target: string; at: number }[];
+  /** Run a ripple out from each press. */
+  ripple?: boolean;
+}
+
+/** Seconds the cursor takes to get to something, if there is time, and rests on it before pressing. */
+const TRAVEL_SECONDS = 0.7;
+const REST_SECONDS = 0.12;
+const PRESS_SECONDS = 0.14;
+export const MAX_CLICKS = 6;
+
+/** Put a mouse cursor on a slide that travels to elements and clicks them. */
+export async function addCursor(request: CursorRequest): Promise<{ id: string; slide: number; clicks: { target: string; at: number }[]; ripples: string[] }> {
+  const canvas = await readCanvas();
+  const number = request.slide ?? canvas.activeSlide;
+  const slide = canvas.slides[number - 1];
+  if (!slide) throw new CanvasError(`Slide ${number} does not exist. The canvas has ${canvas.slides.length} slide(s).`);
+  const clicks = [...request.clicks].sort((a, b) => a.at - b.at);
+  const short = Math.min(canvas.width, canvas.height);
+  const width = Math.round(short * 0.05);
+  const height = Math.round(width * 1.2);
+  // It comes from the lower right, where a hand would leave it.
+  const x = Math.round(canvas.width * 0.84);
+  const y = Math.round(canvas.height * 0.86);
+
+  const keyframes: CanvasElement['keyframes'] = [];
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  let free = 0;
+  for (const { target, at } of clicks) {
+    const el = slide.elements.find((o) => o.id === target);
+    if (!el || el.effect) throw new CanvasError(`Slide ${number} has no element with id "${target}" to click.`);
+    if (at - REST_SECONDS - free < 0.2) throw new CanvasError(`No time to get to "${target}" by ${at} s: leave at least ${round(free + REST_SECONDS + 0.2)} s before that click.`);
+    if (at + PRESS_SECONDS > slide.duration) throw new CanvasError(`The click at ${at} s falls outside the slide, which lasts ${slide.duration} s.`);
+    const arrives = at - REST_SECONDS;
+    const leaves = Math.max(free, arrives - TRAVEL_SECONDS);
+    // The tip lands a little below and right of the middle, so the label stays readable.
+    const dx = Math.round(el.x + el.width * 0.62 - x);
+    const dy = Math.round(el.y + el.height * 0.6 - y);
+    keyframes.push({ t: round(leaves) }, { t: round(arrives), dx, dy }, { t: round(at), scale: 0.8, ease: 'out' }, { t: round(at + PRESS_SECONDS), scale: 1, ease: 'out' });
+    free = at + PRESS_SECONDS;
+  }
+
+  const palette = canvas.designSystem?.colors ?? DEFAULT_COLORS;
+  const fill = luminance(palette.text) <= luminance(palette.background) ? palette.text : palette.background;
+  const starts = Math.max(0, keyframes[0]!.t - 0.2);
+  const { element } = await addElement(
+    elementInputSchema.parse({ type: 'polygon', shape: 'cursor', x, y, width, height, fill, keyframes, ...(starts > 0 ? { animIn: 'fade', animStart: round(starts), animDuration: 0.2 } : {}) }),
+    number,
+  );
+  const ripples: string[] = [];
+  if (request.ripple ?? true) for (const { target, at } of clicks) ripples.push((await addEffect({ effect: 'ripple', slide: number, target, at })).id);
+  return { id: element.id, slide: number, clicks, ripples };
 }

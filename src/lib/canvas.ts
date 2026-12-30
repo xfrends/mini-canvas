@@ -10,7 +10,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { splitCamera, splitMotion, timeWindow } from '../scripts/animation.ts';
+import { splitCamera, splitMotion, timeWindow, outSeconds } from '../scripts/animation.ts';
 import { designSystemSchema, type DesignSystem } from './design-system.ts';
 import { currentDesignId } from './context.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
@@ -61,7 +61,7 @@ export const directionSchema = z.enum([
 ]);
 export const chartTypeSchema = z.enum(['bar', 'line', 'pie', 'donut']);
 /** Filled shapes for type "polygon". */
-export const polygonShapeSchema = z.enum(['diamond', 'pentagon', 'hexagon', 'star', 'callout', 'heart']);
+export const polygonShapeSchema = z.enum(['diamond', 'pentagon', 'hexagon', 'star', 'callout', 'heart', 'cursor']);
 
 export const diagramTypeSchema = z.enum(['flowchart', 'network']);
 /** Kinds of `node` item: flowchart shapes, network device icons, or general icons. */
@@ -120,33 +120,38 @@ const videoSrcSchema = z.string().refine((v) => v === '' || VIDEO_SRC_RE.test(v)
 export const DEFAULT_SCENE_SECONDS = 4;
 export const MIN_SCENE_SECONDS = 0.5;
 export const MAX_SCENE_SECONDS = 600;
-/** Length of a fade/slide transition between two scenes, in seconds. */
+/**
+ * Length of a fade/slide transition between two scenes, in seconds. `morph` is not laid over two
+ * scenes: the new one begins with the old one's elements still in it (scripts/morph.ts).
+ */
 export const TRANSITION_SECONDS = 0.5;
-export const transitionSchema = z.enum(['none', 'fade', 'slide']);
+export const transitionSchema = z.enum(['none', 'fade', 'slide', 'morph']);
 export type Transition = z.infer<typeof transitionSchema>;
 const durationSchema = z.number().finite().min(MIN_SCENE_SECONDS).max(MAX_SCENE_SECONDS);
 
 /**
  * How an element appears in / leaves its scene in the video (scripts/animation.ts draws them):
  * fade, rise (from below), drop (from above), slide-left / slide-right (the direction it moves),
- * pop (grows in), `appear` (simply there from animStart), and for text `words` (one word after another).
+ * pop (grows in), `appear` (simply there from animStart), pixels (comes together from, or falls
+ * apart into, small squares), and for text `words` and `letters` (one after another).
  */
-export const animInSchema = z.enum(['none', 'appear', 'fade', 'rise', 'drop', 'slide-left', 'slide-right', 'pop', 'words']);
-export const animOutSchema = z.enum(['none', 'fade', 'rise', 'drop', 'pop']);
+export const animInSchema = z.enum(['none', 'appear', 'fade', 'rise', 'drop', 'slide-left', 'slide-right', 'pop', 'words', 'letters', 'pixels']);
+export const animOutSchema = z.enum(['none', 'fade', 'rise', 'drop', 'pop', 'letters', 'pixels']);
 const sceneTimeSchema = z.number().finite().min(0).max(MAX_SCENE_SECONDS);
 
 /**
  * Finishing layers (lib/effects.ts): a soft picture drawn from the design system that gives a flat
  * slide light and depth. An element carrying one is an `image` that the harness made and placed;
- * '' = an ordinary element.
+ * '' = an ordinary element. `corners` (a frame of four corner marks around an element) and `ripple`
+ * (a ring running through the dots) are drawn by the renderer instead, as they change shape.
  */
-export const EFFECTS = ['backdrop', 'glow', 'shadow', 'vignette', 'grain'] as const;
+export const EFFECTS = ['backdrop', 'dots', 'glow', 'shadow', 'ripple', 'corners', 'vignette', 'grain'] as const;
 export const effectSchema = z.enum(EFFECTS);
 export type Effect = z.infer<typeof effectSchema>;
 /** Effects that sit under the content, in their stacking order above the background. */
-export const BASE_EFFECTS: readonly string[] = ['backdrop', 'glow', 'shadow'];
+export const BASE_EFFECTS: readonly string[] = ['backdrop', 'dots', 'glow', 'shadow', 'ripple'];
 /** Effects that belong to the look of the whole design: they fill the canvas and are carried from slide to slide. */
-export const FRAME_EFFECTS: readonly string[] = ['backdrop', 'vignette', 'grain'];
+export const FRAME_EFFECTS: readonly string[] = ['backdrop', 'dots', 'vignette', 'grain'];
 
 export const easeSchema = z.enum(['linear', 'in', 'out', 'in-out']);
 /** Most keyframes one element or one camera can have. */
@@ -348,7 +353,7 @@ export const elementInputSchema = z.object({
   data: chartDataSchema
     .default([])
     .describe('type "chart": data series, e.g. [{"label":"Jan","value":40}] (values >= 0)'),
-  shape: polygonShapeSchema.default('diamond').describe('type "polygon": diamond, pentagon, hexagon, star, callout, heart'),
+  shape: polygonShapeSchema.default('diamond').describe('type "polygon": diamond, pentagon, hexagon, star, callout, heart, cursor (a mouse pointer, its tip at the top left)'),
   dashed: z.boolean().default(false).describe('type "line"/"arrow"/"connector": dashed line'),
   bothEnds: z.boolean().default(false).describe('type "arrow": arrowheads at both ends'),
   kind: nodeKindSchema.default('process').describe('type "node": flowchart shape or network device icon'),
@@ -365,20 +370,27 @@ export const elementInputSchema = z.object({
   // --- Animation in the video (all optional; by default an element is simply there) ---
   animIn: animInSchema
     .default('none')
-    .describe('Video: how the element appears: none, appear (cut in at animStart), fade, rise, drop, slide-left, slide-right, pop, or words (text: word by word)'),
+    .describe('Video: how the element appears: none, appear (cut in at animStart), fade, rise, drop, slide-left, slide-right, pop, pixels (small squares come together), or for text words (word by word) or letters (letter by letter)'),
   animStart: sceneTimeSchema.default(0).describe('Video: second of its slide at which the element starts to appear'),
-  animDuration: z.number().finite().min(0.05).max(30).default(0.5).describe('Video: seconds the appearing takes (for "words": until the last word)'),
-  animOut: animOutSchema.default('none').describe('Video: how the element leaves at animEnd: none (cut), fade, rise, drop, or pop'),
+  animDuration: z.number().finite().min(0.05).max(30).default(0.5).describe('Video: seconds the appearing takes (for "words" and "letters": until the last one)'),
+  animOut: animOutSchema.default('none').describe('Video: how the element leaves at animEnd: none (cut), fade, rise, drop, pop, pixels (it falls apart into small squares), or letters (text: letter by letter)'),
   animEnd: sceneTimeSchema.default(0).describe('Video: second of its slide at which the element is gone; 0 = it stays until the slide ends'),
   keyframes: keyframesSchema
     .default([])
     .describe('Video: its own motion during the slide, e.g. [{"t":1},{"t":1.6,"dx":300,"scale":1.2}] = rest until second 1, then glide 300 px right and grow until 1.6. Not for video clips.'),
+  animColor: z.string().trim().max(64).default('').describe('Video: with animIn "letters" the color the letters start in before they turn into `fill`; with "pixels" the color of the squares; "" = its own color'),
+  match: z
+    .string()
+    .trim()
+    .max(60)
+    .default('')
+    .describe('Video: a name. Under the transition "morph" the elements of two consecutive slides with the same name are one thing that travels, resizes and changes color from one slide to the next'),
   locked: z.boolean().default(false).describe('true = the user locked it in place: do not move, resize or delete it unless they ask'),
   // On a glow or shadow, `from` holds the id of the element it belongs to.
   effect: z
     .enum(['', ...EFFECTS])
     .default('')
-    .describe('Set by add_effect on the finishing layers it makes (backdrop, glow, shadow, vignette, grain); leave it out for your own elements'),
+    .describe('Set by add_effect on the finishing layers it makes; leave it out for your own elements'),
   pinned: z.boolean().default(false).describe('Video: true = the slide\'s camera does not move it (a title or label that stays put, drawn above everything the camera moves)'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
@@ -430,6 +442,8 @@ export const elementPatchSchema = z.object({
   animOut: animOutSchema.optional(),
   animEnd: sceneTimeSchema.optional(),
   keyframes: keyframesSchema.optional(),
+  animColor: z.string().trim().max(64).optional(),
+  match: z.string().trim().max(60).optional(),
   pinned: z.boolean().optional(),
   locked: z.boolean().optional(),
   effect: z.enum(['', ...EFFECTS]).optional(),
@@ -815,7 +829,8 @@ export function updateElement(
       found.slide.elements.forEach((el, i) => {
         if (!el.effect || el.from !== id) return;
         const moved = { ...el, x: el.x + dx, y: el.y + dy };
-        found.slide.elements[i] = { ...(outOfBoundsReason(moved, canvas) ? el : moved), ...effectTiming(updated, el.effect) };
+        // A ripple runs at a moment of its own.
+        found.slide.elements[i] = { ...(outOfBoundsReason(moved, canvas) ? el : moved), ...(el.effect === 'ripple' ? {} : effectTiming(updated, el.effect)) };
       });
     }
     await writeCanvas(canvas);
@@ -861,7 +876,7 @@ export function reorderElement(id: string, direction: 'forward' | 'backward'): P
  * element moves by keyframes, the layer makes the same moves.
  */
 export function effectTiming(
-  owner: Pick<CanvasElement, 'animIn' | 'animStart' | 'animDuration' | 'animEnd' | 'keyframes'>,
+  owner: Pick<CanvasElement, 'animIn' | 'animStart' | 'animDuration' | 'animOut' | 'animEnd' | 'keyframes'>,
   effect: string,
 ): Pick<CanvasElement, 'animIn' | 'animStart' | 'animOut' | 'animEnd' | 'keyframes'> {
   const enters = owner.animIn !== 'none';
@@ -870,7 +885,8 @@ export function effectTiming(
     animIn: enters ? 'appear' : 'none',
     animStart: enters ? Math.round((owner.animStart + lands) * 100) / 100 : 0,
     animOut: 'none',
-    animEnd: owner.animEnd,
+    // Nothing is left to cast a shadow once it falls apart.
+    animEnd: owner.animEnd > 0 && owner.animOut === 'pixels' ? Math.max(0.05, Math.round((owner.animEnd - outSeconds('pixels') * 0.8) * 100) / 100) : owner.animEnd,
     keyframes: owner.keyframes ?? [],
   };
 }
@@ -879,7 +895,7 @@ export function effectTiming(
  * Put a finishing layer (lib/effects.ts) on a slide, where its kind belongs in the stack:
  * - backdrop, glow, shadow: directly above the background, in that order, under all content.
  *   A shadow that something solid would hide down there goes right under `under` instead.
- * - vignette, grain: on top of everything (grain last).
+ * - corners: above all content. vignette, grain: on top of everything (grain last).
  * Layers for which `replaces` is true are taken off first, so asking again adjusts a layer
  * instead of stacking another one.
  */
@@ -915,7 +931,8 @@ export function placeEffect(
       }
     } else {
       at = list.length;
-      if (element.effect !== 'grain') while (at > 0 && list[at - 1]!.effect === 'grain') at--;
+      const over = element.effect === 'corners' ? ['vignette', 'grain'] : element.effect === 'vignette' ? ['grain'] : [];
+      while (at > 0 && over.includes(list[at - 1]!.effect)) at--;
     }
     list.splice(at, 0, element);
     target.slide.elements = list;
@@ -1011,7 +1028,7 @@ export function addSlide(
         renamed.set(copied[i]!.id, el.id);
       });
       for (const el of created.elements) {
-        if (el.type !== 'connector') continue;
+        if (el.type !== 'connector' && !el.effect) continue;
         el.from = renamed.get(el.from) ?? el.from;
         el.to = renamed.get(el.to) ?? el.to;
       }
@@ -1110,7 +1127,7 @@ export function splitScene(slide: number | undefined, at: number): Promise<{ sli
     for (const el of source.elements) {
       const { from, until } = timeWindow(el);
       const keys = splitMotion(el.keyframes ?? [], cut);
-      if (until > cut + 1e-6) {
+      if (until > cut + 1e-6 && !(el.effect === 'ripple' && from < cut)) {
         const copy: CanvasElement = { ...el, id: newElementId(canvas), keyframes: keys.after, locked: el.locked };
         // Already on screen at the cut: it is simply there when the second scene starts.
         if (from <= cut) Object.assign(copy, { animIn: 'none', animStart: 0 });
@@ -1127,7 +1144,7 @@ export function splitScene(slide: number | undefined, at: number): Promise<{ sli
     }
     const linked = (list: CanvasElement[]) => list.filter((el) => el.type !== 'connector' || (list.some((e) => e.id === el.from) && list.some((e) => e.id === el.to)));
     for (const el of second.elements) {
-      if (el.type !== 'connector') continue;
+      if (el.type !== 'connector' && !el.effect) continue;
       el.from = renamed.get(el.from) ?? '';
       el.to = renamed.get(el.to) ?? '';
     }

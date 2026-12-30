@@ -10,7 +10,8 @@
  * Used by the MCP server: `add_element` / `update_element` refuse text that would be squeezed,
  * and `check_slide` reports everything for a finished slide.
  */
-import { OUT_SECONDS, hasCamera, isAnimated, isTimedStill, wordCount } from '../scripts/animation.ts';
+import { hasCamera, isAnimated, isTimedStill, outSeconds, wordCount } from '../scripts/animation.ts';
+import { carriedOver } from '../scripts/morph.ts';
 import type { CanvasElement, CanvasState, Slide } from './canvas.ts';
 import { measureTextRows } from './render-png.ts';
 
@@ -273,7 +274,8 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
   // Same composition as an earlier slide: a carousel should vary its layouts. Not for a scene that
   // plays a video clip: scenes cut from one clip look alike on purpose.
   const playsClip = slide.elements.some((el) => el.type === 'video' && el.video);
-  const repeats = (playsClip ? [] : canvas.slides)
+  // A slide that morphs out of the one before is meant to hold the same things.
+  const repeats = (playsClip || canvas.slides[index]!.transition === 'morph' ? [] : canvas.slides)
     .slice(0, index)
     .map((other, i) => ({ slide: i + 1, similarity: layoutSimilarity(slide, other, canvas) }))
     .filter((entry) => entry.similarity >= SAME_LAYOUT);
@@ -327,8 +329,8 @@ export function isVideoDesign(canvas: CanvasState): boolean {
 /** The seconds of its slide during which a text can be read in full: after it has arrived, before it starts to leave. */
 function readable(el: CanvasElement, duration: number): { from: number; until: number } {
   // Words that come one by one are read as they come, so half their run already counts.
-  const arrives = el.animIn === 'none' ? 0 : el.animStart + (el.animIn === 'appear' ? 0 : el.animIn === 'words' ? el.animDuration / 2 : el.animDuration);
-  const leaves = el.animEnd > 0 ? el.animEnd - (el.animOut === 'none' ? 0 : OUT_SECONDS) : duration;
+  const arrives = el.animIn === 'none' ? 0 : el.animStart + (el.animIn === 'appear' ? 0 : el.animIn === 'words' || el.animIn === 'letters' ? el.animDuration / 2 : el.animDuration);
+  const leaves = el.animEnd > 0 ? el.animEnd - (el.animOut === 'none' ? 0 : outSeconds(el.animOut)) : duration;
   return { from: arrives, until: Math.min(duration, leaves) };
 }
 
@@ -384,6 +386,19 @@ function craftFindings(canvas: CanvasState, index: number, texts: CanvasElement[
     add('warning', 'motion-cut-off', [], `The camera has keyframes after the slide ends (t = ${lateCamera.map((key) => r1(key.t)).join(', ')} s on a ${r1(duration)} s slide).`);
   }
 
+  // A morph in which nothing carries on is a plain fade; one name on two things is a coin toss.
+  if (index > 0 && slide.transition === 'morph') {
+    if (carriedOver(canvas.slides, index) === 0) {
+      add('warning', 'morph-nothing', [], `This slide comes in with "morph", but no element has the same \`match\` name as one on slide ${index}, so nothing turns into anything. Give the element that carries on (a card, a headline, a logo) the same \`match\` on both slides, or use "fade".`);
+    }
+    const names = new Map<string, CanvasElement[]>();
+    for (const el of content) if (el.match) names.set(el.match, [...(names.get(el.match) ?? []), el]);
+    for (const [name, elements] of names) if (elements.length > 1) add('warning', 'match-twice', elements, `${elements.length} elements on this slide have \`match\` "${name}": a name may be on only one element per slide.`);
+  }
+  for (const el of content) {
+    if (el.type !== 'text' && (['words', 'letters'].includes(el.animIn) || el.animOut === 'letters')) add('warning', 'letters-not-text', [el], `${label(el)} is not text, so "words" and "letters" do nothing on it. Use "fade", "rise" or "pixels".`);
+  }
+
   // Text that is gone, or still arriving, before it can be read.
   for (const el of texts) {
     if (el.animIn === 'none' && el.animEnd <= 0) continue; // there for the whole slide: the slide's length decides
@@ -421,7 +436,7 @@ function craftFindings(canvas: CanvasState, index: number, texts: CanvasElement[
   }
 
   // A scene in which nothing happens.
-  const moves = hasCamera(slide.camera) || content.some((el) => isAnimated(el) && !isTimedStill(el));
+  const moves = hasCamera(slide.camera) || slide.transition === 'morph' || content.some((el) => isAnimated(el) && !isTimedStill(el));
   if (!playsClip && !moves && content.length > 0 && duration >= 2) {
     add(
       'warning',
@@ -448,10 +463,10 @@ function craftFindings(canvas: CanvasState, index: number, texts: CanvasElement[
   }
 
   // One or two kinds of entrance per video; more reads as a template demo.
-  const kinds = new Set(canvas.slides.flatMap((s) => s.elements.filter((el) => !el.effect).map((el) => el.animIn)).filter((kind) => !['none', 'appear', 'words'].includes(kind)));
+  const kinds = new Set(canvas.slides.flatMap((s) => s.elements.filter((el) => !el.effect).map((el) => el.animIn)).filter((kind) => !['none', 'appear', 'words', 'letters'].includes(kind)));
   const own = new Set(entering.map((el) => el.animIn));
   if (kinds.size > 2 && [...own].some((kind) => kinds.has(kind))) {
-    add('warning', 'too-many-entrances', [], `This video uses ${kinds.size} kinds of entrance (${[...kinds].join(', ')}). Keep to one or two for the whole video ("words" for running text does not count).`);
+    add('warning', 'too-many-entrances', [], `This video uses ${kinds.size} kinds of entrance (${[...kinds].join(', ')}). Keep to one or two for the whole video ("words" and "letters" do not count).`);
   }
 }
 

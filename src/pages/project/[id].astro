@@ -7,6 +7,7 @@
  */
 import { loginEnabled } from '../../lib/auth.ts';
 import { PRESETS, readCanvas } from '../../lib/canvas.ts';
+import { MOODS, MOOD_HINTS, MOOD_IDS } from '../../lib/music/styles.ts';
 import { DESIGN_ID_RE, PROJECT_ID_RE, openProject } from '../../lib/designs.ts';
 import '../../styles/app.css';
 
@@ -306,6 +307,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <button type="button" class="tile" data-add="polygon" data-preset="heart">
                 <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M24,31 C7,20 9,5 17,5 C21,5 24,8 24,11 C24,8 27,5 31,5 C39,5 41,20 24,31 Z" fill="currentColor"></path></svg>
                 <span>Heart</span>
+              </button>
+              <button type="button" class="tile" data-add="polygon" data-preset="cursor">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M14,4 L36,18 L26,20 L21,30 Z" fill="currentColor"></path></svg>
+                <span>Cursor</span>
               </button>
             </div>
 
@@ -857,6 +862,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                   <option value="none">Cut</option>
                   <option value="fade">Fade</option>
                   <option value="slide">Slide</option>
+                  <option value="morph">Morph</option>
                 </select>
               </label>
             </div>
@@ -1029,7 +1035,9 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                       <option value="slide-left">Slide from the right</option>
                       <option value="slide-right">Slide from the left</option>
                       <option value="pop">Pop</option>
+                      <option value="pixels">Out of pixels</option>
                       <option value="words" data-for="text">Word by word</option>
+                      <option value="letters" data-for="text">Letter by letter</option>
                     </select>
                   </label>
                   <label class="prop"><span>Starts at (s)</span><input id="anim-start" type="number" min="0" max="600" step="any" /></label>
@@ -1043,7 +1051,13 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                       <option value="rise">Rise away</option>
                       <option value="drop">Drop away</option>
                       <option value="pop">Shrink</option>
+                      <option value="pixels">Into pixels</option>
+                      <option value="letters" data-for="text">Letter by letter</option>
                     </select>
+                  </label>
+                  <label id="anim-color-field" class="prop" hidden><span id="anim-color-label">Starts in</span><select id="anim-color"></select></label>
+                  <label class="prop" title="Give elements of two scenes the same name, and set the second scene to come in with Morph: the first then turns into the second.">
+                    <span>Morph name</span><input id="anim-match" type="text" maxlength="60" placeholder="none" autocomplete="off" />
                   </label>
                 </div>
                 <div id="kf-section" hidden>
@@ -1172,12 +1186,14 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <fieldset class="gen-field gen-moods">
           <legend>Mood</legend>
           <div class="choices">
-            <label class="choice"><input type="radio" name="music-mood" value="calm" /><span>Calm<small class="muted">Soft and slow</small></span></label>
-            <label class="choice"><input type="radio" name="music-mood" value="upbeat" checked /><span>Upbeat<small class="muted">A beat that moves</small></span></label>
-            <label class="choice"><input type="radio" name="music-mood" value="corporate" /><span>Corporate<small class="muted">Light and steady</small></span></label>
-            <label class="choice"><input type="radio" name="music-mood" value="cinematic" /><span>Cinematic<small class="muted">Slow and deep</small></span></label>
+            {MOOD_IDS.map((id) => <label class="choice"><input type="radio" name="music-mood" value={id} checked={id === 'motion'} /><span>{MOODS[id]}<small class="muted">{MOOD_HINTS[id][0]!.toUpperCase() + MOOD_HINTS[id].slice(1)}</small></span></label>)}
           </div>
         </fieldset>
+        <div id="music-options" class="gen-options">
+          <label class="gen-field"><span>Energy</span><input id="music-energy" type="range" min="0" max="100" step="10" value="50" title="How full and driving it is" /></label>
+          <label class="gen-field"><span>Tempo (BPM)</span><input id="music-bpm" type="number" min="50" max="180" step="1" inputmode="numeric" placeholder="Fits the scenes" /></label>
+        </div>
+        <label class="video-sound"><input id="music-sfx" type="checkbox" checked />Sound effects for what moves, as a clip of their own</label>
         <p id="music-stale" class="gen-alert warn" hidden>The video has changed length since its music was made. Make it again so it ends with the video.</p>
         <div id="music-engine" class="gen-engine">
           <div><strong id="music-length"></strong><small id="music-how"></small></div>
@@ -1186,8 +1202,9 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <p id="music-gen-error" class="gen-alert" role="alert" hidden></p>
         <section id="music-gen-result" class="gen-result" aria-live="polite" hidden>
           <strong id="music-gen-title"></strong>
+          <div id="music-takes" class="gen-takes" role="radiogroup" aria-label="Takes" hidden></div>
           <audio id="music-gen-audio" controls preload="metadata"></audio>
-          <small class="muted">Also kept in the Sound tab.</small>
+          <small id="music-kept" class="muted">Also kept in the Sound tab.</small>
         </section>
         <footer class="gen-foot">
           <p id="music-gen-effect" class="muted"></p>
