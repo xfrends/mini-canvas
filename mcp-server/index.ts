@@ -63,9 +63,10 @@ import { readTranscript, startTranscript, transcriptStatus, writeTranscript } fr
 import { VideoError, videoFileOf, videoInfo } from '../src/lib/videos.ts';
 import { frameTimes, sampleFrames, sceneCuts } from '../src/lib/watch.ts';
 import { listLibrary, placeUpload } from '../src/lib/library.ts';
-import { MOOD_IDS, generateMusic, generateMusicApi, readMusicSettings } from '../src/lib/music.ts';
+import { MOOD_IDS, generateEffects, generateMusic, generateMusicApi, readMusicSettings } from '../src/lib/music.ts';
 import { ImageError, drawSvg, importImage, searchStock, stockProviders } from '../src/lib/images.ts';
-import { BACKDROP_FROM, EFFECT_ROLES, addEffect, type BackdropFrom, type EffectRole } from '../src/lib/effects.ts';
+import { shownSlide } from '../src/scripts/morph.ts';
+import { BACKDROP_FROM, EFFECT_ROLES, MAX_CLICKS, addCursor, addEffect, type BackdropFrom, type EffectRole } from '../src/lib/effects.ts';
 import { isVideoDesign, lintSlide, squeezeProblem, unfinishedSlide } from '../src/lib/lint.ts';
 import { renderSlideAtPng, renderSlidePng } from '../src/lib/render-png.ts';
 
@@ -331,7 +332,9 @@ server.registerTool(
     description:
       'Video timing of one slide. The design can be downloaded as a video in which every slide is a scene: ' +
       '`duration` is how many seconds the slide stays on screen (default 4), `transition` is how it comes in from the ' +
-      'previous slide ("none" = cut, "fade", "slide"; ignored on slide 1). Give a slide enough time to be read: about ' +
+      'previous slide ("none" = cut, "fade", "slide", "morph"; ignored on slide 1). With "morph" the two slides are one picture that rearranges itself: ' +
+      'an element with the same `match` name on both slides (set it with update_element) travels, resizes and changes color from its old place to its new one, ' +
+      'what is identical stays, and the rest fades. Give a slide enough time to be read: about ' +
       '1 second per 3 words, at least 2 seconds. A slide with a video clip should last as long as the part of the clip to show. ' +
       '`camera` moves the view during the slide: keyframes [{ t, zoom, x, y, ease }] with t in seconds of the slide, zoom 1 = the ' +
       'whole slide (2 = twice as close, max 8) and (x, y) the point of the slide at the center of the picture as shares of its ' +
@@ -341,7 +344,7 @@ server.registerTool(
     inputSchema: {
       slide: slideParam,
       duration: z.number().min(MIN_SCENE_SECONDS).max(MAX_SCENE_SECONDS).optional().describe('Seconds on screen'),
-      transition: transitionSchema.optional().describe('How the slide comes in: none, fade, or slide'),
+      transition: transitionSchema.optional().describe('How the slide comes in: none, fade, slide, or morph'),
       camera: cameraSchema.optional().describe('Camera keyframes of the slide; [] = no camera'),
     },
   },
@@ -533,32 +536,52 @@ server.registerTool(
   'make_music',
   {
     description:
-      'Make background music for the video on this computer and put it on the music track. It is composed from simple ' +
-      'synthesized instruments, exactly as long as the video is now, with the tempo and small accents fitted to the changes ' +
-      'of scene, sparse in the first and last scene and full in between. `mood`: "calm" (soft, no drums), "upbeat" (a beat ' +
-      'that moves), "corporate" (light and steady) or "cinematic" (slow and deep). Call it again for another tune. Make it ' +
-      'AFTER the scenes have their final lengths: when the video changes length afterwards, make it again. Use it when the ' +
-      'user asks for music and has no sound file of their own for it; it replaces the music that is there.',
+      'Make background music for the video on this computer and put it on the music track, with sound effects for what moves ' +
+      'as a second clip there. The music is composed and synthesized here, exactly as long as the video is now; its parts ' +
+      '(intro, build, drop, break, outro) begin on the changes of scene, and the drop goes to the scene with a camera punch-in ' +
+      'if there is one. The effects follow the canvas: a whoosh under a change of scene, a pop for "pop", a click where a cursor ' +
+      'is pressed (scale keyframes down and up), ticks under "words", an impact on a punch-in. `mood`: "motion" (the music IS the movement: no beat of its own; every entrance, slide, zoom, word, ' +
+      'click and change of scene is played as notes that rise, fall and pan as it does. The first choice for an animated ' +
+      'video; `bpm` and `sfx` do not apply), "calm" (soft, no drums), ' +
+      '"upbeat" (a beat that moves), "corporate" (light and steady), "cinematic" (slow and deep), "product" (minimal and techy, ' +
+      'deep bass: app and launch films), "lofi" (warm, laid-back), "house" (a steady club beat), "trap" (heavy bass, fast hats). ' +
+      'Call it again for another tune, or with the `seed` of an earlier answer for that tune again. Make it AFTER the scenes ' +
+      'and animations are final: when they change afterwards, make it again. Use it when the user asks for music and has no ' +
+      'sound file of their own for it; it replaces everything on the music track.',
     inputSchema: {
       mood: z.enum(MOOD_IDS).optional().describe("Default: the mood chosen in the user's settings"),
+      energy: z.number().min(0).max(1).optional().describe('How full and driving it is: 0.2 = held back, 0.5 = default, 0.9 = as big as it gets'),
+      bpm: z.number().min(50).max(180).optional().describe('Leave it out: the tempo is then chosen to fit the scenes'),
+      seed: z.number().int().min(0).max(2 ** 31).optional().describe('The same seed on the same video gives the same music'),
+      sfx: z.boolean().optional().describe('Sound effects too (default true). false when the user wants music only'),
       engine: z
         .enum(['local', 'api'])
         .optional()
-        .describe('Leave it out to use what the user chose in Settings. "local": composed on this computer, free, in time with the scenes. "api": the paid music service of the user\'s settings (real-sounding, costs the user money, does not follow the changes of scene). Give it only when the user asks for one of the two by name'),
+        .describe('Leave it out to use what the user chose in Settings. "local": composed on this computer, free, in time with the scenes. "api": the paid music service of the user\'s settings (real-sounding, costs the user money, follows the scenes roughly at best; energy, bpm and seed do not apply to it). Give it only when the user asks for one of the two by name'),
       volume: z.number().min(0).max(1).optional().describe("Default: the volume of the music now, or the one in the user's settings"),
     },
   },
-  handle(async ({ mood, volume, engine }: { mood?: (typeof MOOD_IDS)[number]; volume?: number; engine?: 'local' | 'api' }) => {
+  handle(async ({ mood: wanted, volume, engine, sfx = true, energy, bpm, seed }: { mood?: (typeof MOOD_IDS)[number]; volume?: number; engine?: 'local' | 'api'; sfx?: boolean; energy?: number; bpm?: number; seed?: number }) => {
     const c = await readCanvas();
     const settings = await readMusicSettings();
-    const using = engine ?? settings.engine;
-    const made = using === 'api' ? { ...(await generateMusicApi(c, mood ?? settings.mood)), bpm: undefined } : await generateMusic(c, mood ?? settings.mood);
+    const mood = wanted ?? settings.mood;
+    const using = mood === 'motion' ? 'local' : (engine ?? settings.engine);
+    const made = using === 'api' && mood !== 'motion' ? { ...(await generateMusicApi(c, mood)), plan: undefined, effects: sfx ? await generateEffects(c, seed) : null } : await generateMusic(c, { mood, seed, energy, bpm, sfx });
     await placeUpload(made.src, 'asset');
+    if (made.effects) await placeUpload(made.effects.src, 'asset');
     // A new tune for the whole video takes the place of all the music, keeping how the first clip came in and went out.
     const first = c.music[0];
-    const music = { fadeIn: first?.fadeIn ?? 0, fadeOut: first?.fadeOut ?? 1, src: made.src, name: made.name, duration: made.duration, volume: volume ?? first?.volume ?? settings.volume };
-    await setMusic(music);
-    return { music, mood: mood ?? settings.mood, engine: using, ...(made.bpm ? { beatsPerMinute: made.bpm } : {}) };
+    const loud = volume ?? first?.volume ?? settings.volume;
+    const music = { fadeIn: first?.fadeIn ?? 0, fadeOut: first?.fadeOut ?? 1, src: made.src, name: made.name, duration: made.duration, volume: loud };
+    const effects = made.effects && { fadeIn: 0, fadeOut: 0, src: made.effects.src, name: made.effects.name, duration: made.effects.duration, volume: loud };
+    await setMusic(effects ? [music, effects] : [music]);
+    return {
+      music,
+      soundEffects: made.effects ? { clip: 2, sounds: made.effects.count } : mood === 'motion' ? 'the music itself is made of the movements' : sfx ? 'none: nothing in the video moves or changes in a way that has a sound' : 'not asked for',
+      mood,
+      engine: using,
+      ...(made.plan ? { ...(made.plan.bpm ? { beatsPerMinute: made.plan.bpm } : {}), seed: made.plan.seed, parts: made.plan.sections.map((s) => ({ ...s, from: Math.round(s.from * 100) / 100, until: Math.round(s.until * 100) / 100 })) } : {}),
+    };
   }),
 );
 
@@ -940,25 +963,50 @@ server.registerTool(
       'In a VIDEO use it by default, to give the scenes light and depth, unless the user or the design system asks for a plain look. ' +
       'In an IMAGE (feed post, carousel, slides, thumbnail) use it ONLY when the user or the design system asks for such an effect or for a look that has them; images are plain by default:\n' +
       '- "backdrop": the background becomes a soft wash of light (`color`, default primary; `from`: top-left, top-right, top, bottom, center). One per slide.\n' +
+      '- "dots": a quiet grid of small dots over the whole background (`color`, default text). One per slide.\n' +
       '- "glow": a soft light behind the ONE thing that matters on the slide (`target` = its id; `color`, default accent).\n' +
       '- "shadow": a soft shadow under a card, panel, picture or chart so it sits above the page (`target` = its id).\n' +
+      '- "corners": a frame of four corner marks around an element, to point at it or make it look selected (`target`; `color`, default accent). It moves with it.\n' +
+      '- "ripple" (video): a ring that runs through the dots from an element at second `at` (`target`): under a click or something that lands. Use it over "dots".\n' +
       '- "vignette": darker edges that pull the eye to the middle; over everything, pinned.\n' +
       '- "grain": a fine film texture that ties the picture together; over everything, pinned. Add it last.\n' +
       '`strength` 0..1 (default 0.5) sets how visible it is. Calling it again for the same effect (and target) replaces the old ' +
-      'layer, so you can tune it; `delete_element` with the returned id removes it. backdrop, vignette and grain belong to the ' +
+      'layer, so you can tune it; `delete_element` with the returned id removes it. backdrop, dots, vignette and grain belong to the ' +
       'look of the whole design: `add_slide` with `copy_from` + `keep` carries them to the new slide by itself, so add them once, ' +
-      'on slide 1. Glow and shadow are per slide; they move and are deleted with their target, but after you RESIZE the target call add_effect again for it. ' +
+      'on slide 1. Glow, shadow, corners and ripple are per slide; they move and are deleted with their target, but after you RESIZE the target call add_effect again for it. ' +
       'These layers are pictures the user selects in the Layers panel; do not move, resize or restack them yourself.',
     inputSchema: {
-      effect: effectSchema.describe('backdrop, glow, shadow, vignette, or grain'),
+      effect: effectSchema.describe('backdrop, dots, glow, shadow, corners, ripple, vignette, or grain'),
       slide: slideParam,
-      target: z.string().min(1).max(64).optional().describe('glow / shadow: id of the element it belongs to'),
-      color: z.enum(EFFECT_ROLES).optional().describe('backdrop / glow: design-system color of the light (primary, secondary, accent, text, background)'),
+      target: z.string().min(1).max(64).optional().describe('glow / shadow / corners / ripple: id of the element it belongs to'),
+      color: z.enum(EFFECT_ROLES).optional().describe('backdrop / dots / glow / corners / ripple: design-system color (primary, secondary, accent, text, background)'),
       strength: z.number().min(0).max(1).optional().describe('0..1, how visible (default 0.5)'),
       from: z.enum(BACKDROP_FROM).optional().describe('backdrop: where the light comes from (default top-left)'),
+      at: z.number().min(0).max(MAX_SCENE_SECONDS).optional().describe('ripple: second of the slide it starts'),
     },
   },
-  handle(async (args: { effect: Effect; slide?: number; target?: string; color?: EffectRole; strength?: number; from?: BackdropFrom }) => addEffect(args)),
+  handle(async (args: { effect: Effect; slide?: number; target?: string; color?: EffectRole; strength?: number; from?: BackdropFrom; at?: number }) => addEffect(args)),
+);
+
+server.registerTool(
+  'add_cursor',
+  {
+    description:
+      'Video: put a mouse cursor on a slide that travels to elements and clicks them, e.g. to show a button being pressed. Its path and presses are ' +
+      'worked out for you (keyframes on an ordinary element you can still change), and each press sends a "ripple" out through the background. ' +
+      'Add it after the layout is final: it does not follow an element that is moved later. To show the result of the click, let it appear ' +
+      'at that second (`animIn: "appear"`, `animStart` = the click). Allow about 1 second to get to each target.',
+    inputSchema: {
+      slide: slideParam,
+      clicks: z
+        .array(z.object({ target: z.string().min(1).max(64).describe('id of the element to click'), at: z.number().min(0).max(MAX_SCENE_SECONDS).describe('Second of the slide of the click') }))
+        .min(1)
+        .max(MAX_CLICKS)
+        .describe('What it clicks, and when'),
+      ripple: z.boolean().optional().describe('false = no ripple at the clicks (default true)'),
+    },
+  },
+  handle(async (args: { slide?: number; clicks: { target: string; at: number }[]; ripple?: boolean }) => addCursor(args)),
 );
 
 server.registerTool(
@@ -1011,7 +1059,7 @@ server.registerTool(
         if (at) {
           // A moment past the end shows the last frame; several moments are drawn smaller.
           for (const t of at) {
-            const png = await renderSlideAtPng(canvas, target, Math.min(t, target.duration), at.length > 1 ? 640 : 960);
+            const png = await renderSlideAtPng(canvas, shownSlide(canvas.slides, canvas.slides.indexOf(target), canvas), Math.min(t, target.duration), at.length > 1 ? 640 : 960);
             content.push({ type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
           }
         } else {

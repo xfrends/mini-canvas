@@ -55,7 +55,9 @@ const ENTRANCES: [AnimIn, string][] = [
   ['slide-left', 'From the right'],
   ['slide-right', 'From the left'],
   ['pop', 'Pop'],
+  ['pixels', 'Out of pixels'],
   ['words', 'Word by word'],
+  ['letters', 'Letter by letter'],
 ];
 
 const VIEW_KEY = 'mini-canvas:timelineView';
@@ -714,7 +716,7 @@ function entranceMenu(el: CanvasElement): HTMLSelectElement {
   menu.title = 'How the element comes in';
   menu.setAttribute('aria-label', 'Entrance');
   for (const [value, text] of ENTRANCES) {
-    if (value === 'words' && el.type !== 'text') continue;
+    if ((value === 'words' || value === 'letters') && el.type !== 'text') continue;
     menu.append(new Option(text, value, false, (el.animIn ?? 'none') === value));
   }
   menu.addEventListener('change', () => {
