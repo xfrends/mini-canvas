@@ -179,7 +179,11 @@ the **Share link**.
     project each file belongs to, in `data/library.json`.
 - **Elements**: click to add to the active slide.
   - **Shapes**: Rectangle, Rounded rectangle, Circle, Triangle, Diamond, Pentagon,
-    Hexagon, Star, Speech bubble, Heart.
+    Hexagon, Star, Speech bubble, Heart, Cursor.
+  - **Effects**: **Dots** (a grid behind the slide) and **Corners** (marks around the selected
+    element) switch on and off. In a video also **Ripple** (a ring from the selected element) and
+    **Cursor click** (a cursor travels to it and clicks), both at the playhead; select the next
+    element and press Cursor click again for the cursor's next click.
   - **Lines**: Line, Dashed line, Arrow, Double arrow (thickness, direction, dashes, and both
     ends are set from the toolbar; 8 directions).
   - **Flowchart**: Start/End, Process, Decision, Data, Document, Subprocess, and

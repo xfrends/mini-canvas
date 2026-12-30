@@ -314,6 +314,27 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               </button>
             </div>
 
+            <h3>Effects</h3>
+            <p id="effects-hint" class="muted pane-intro"></p>
+            <div class="tiles">
+              <button type="button" class="tile" data-effect="dots">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="8" r="1.7"></circle><circle cx="19" cy="8" r="1.7"></circle><circle cx="29" cy="8" r="1.7"></circle><circle cx="39" cy="8" r="1.7"></circle><circle cx="9" cy="18" r="1.7"></circle><circle cx="19" cy="18" r="1.7"></circle><circle cx="29" cy="18" r="1.7"></circle><circle cx="39" cy="18" r="1.7"></circle><circle cx="9" cy="28" r="1.7"></circle><circle cx="19" cy="28" r="1.7"></circle><circle cx="29" cy="28" r="1.7"></circle><circle cx="39" cy="28" r="1.7"></circle></g></svg>
+                <span>Dots</span>
+              </button>
+              <button type="button" class="tile" data-effect="corners">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="15" y="12" width="18" height="12" rx="2" fill="currentColor" fill-opacity=".25"></rect><path d="M8 12V6h6M34 6h6v6M40 24v6h-6M14 30H8v-6" fill="none" stroke="currentColor" stroke-width="2.5"></path></svg>
+                <span>Corners</span>
+              </button>
+              <button type="button" class="tile video-only" data-effect="ripple">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="24" cy="18" r="4" fill="currentColor"></circle><circle cx="24" cy="18" r="9" stroke-opacity=".6"></circle><circle cx="24" cy="18" r="14" stroke-opacity=".3"></circle></g></svg>
+                <span>Ripple</span>
+              </button>
+              <button type="button" class="tile video-only" data-effect="click">
+                <svg viewBox="0 0 48 36" aria-hidden="true"><path d="M20,12 L37,22 L29,24 L25,32 Z" fill="currentColor"></path><path d="M19 7V3M12 10 9 7M10 17H6M27 9l3-3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path></svg>
+                <span>Cursor click</span>
+              </button>
+            </div>
+
             <h3>Lines</h3>
             <div class="tiles">
               <button type="button" class="tile" data-add="line">

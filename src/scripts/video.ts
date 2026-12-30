@@ -34,7 +34,7 @@ import { captionElements, type Measure, type Word } from './captions.ts';
 import { getRenderedCanvas, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
 import { showCameraGizmo } from './camera-gizmo.ts';
 import { showSubtitleGizmo } from './subtitle-gizmo.ts';
-import { commitSelected, getSelected, onEditorSync, selectElement } from './editor.ts';
+import { commitSelected, getSelected, getSelectedId, onEditorSync, selectElement } from './editor.ts';
 import { FONT_STACKS, applyAnimation, fitTexts, renderAnimated, renderElement, svgEl } from './render.ts';
 
 /** Must match TRANSITION_SECONDS in lib/canvas.ts. */
@@ -1290,6 +1290,7 @@ export async function openPreview(at?: number, paused = false): Promise<void> {
   inline = !timelinePanel.hidden;
   if (inline) {
     // On the canvas: the player lies exactly over it until the video is stopped.
+    heldSelection = getSelectedId();
     selectElement(null);
     const box = editorCanvas.getBoundingClientRect();
     const area = editorStage.getBoundingClientRect();
@@ -1338,6 +1339,10 @@ export async function scrubTo(seconds: number): Promise<void> {
   } else seekPreview(at);
 }
 
+/** The element that was selected when the video took over the canvas; nothing is selected while it shows. */
+let heldSelection: string | null = null;
+export const getHeldSelection = (): string | null => (preview && inline ? heldSelection : null);
+
 export function closePreview(): void {
   if (!preview) return;
   pausePreview();
@@ -1355,6 +1360,7 @@ export function closePreview(): void {
   preview = null;
   stage.replaceChildren(); // also stops and frees the <video> elements
   if (dialog.open) dialog.close();
+  document.dispatchEvent(new CustomEvent('mini-canvas:preview-closed'));
 }
 
 // ---------- Download MP4 ----------

@@ -627,12 +627,19 @@ body.resizing {
   color: var(--muted);
 }
 
-.tile:hover {
+.tile:hover:enabled,
+.tile[aria-pressed='true'] {
   border-color: var(--accent);
 }
 
-.tile:hover svg {
+.tile:hover:enabled svg,
+.tile[aria-pressed='true'] svg {
   color: var(--accent);
+}
+
+.tile:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* Text presets: one list per group, each row written at the size of its role */

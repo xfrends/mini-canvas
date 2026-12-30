@@ -18,7 +18,7 @@
  * the shared renderer draws (scripts/render.ts). A cursor that clicks (addCursor) is an ordinary
  * shape with its keyframes worked out here.
  */
-import { CanvasError, addElement, elementInputSchema, placeEffect, readCanvas, type CanvasElement, type CanvasState, type Effect } from './canvas.ts';
+import { CanvasError, MAX_KEYFRAMES, addElement, elementInputSchema, placeEffect, readCanvas, updateElement, type CanvasElement, type CanvasState, type Effect } from './canvas.ts';
 import { DEFAULT_COLORS } from './design-system.ts';
 import { drawSvg } from './images.ts';
 import { resolveColor } from './render-png.ts';
@@ -274,6 +274,22 @@ const REST_SECONDS = 0.12;
 const PRESS_SECONDS = 0.14;
 export const MAX_CLICKS = 6;
 
+const seconds = (value: number) => Math.round(value * 1000) / 1000;
+
+/** The keyframes of a cursor drawn at `home` that goes to `el` and presses it at `at`, being free from second `free`. */
+function clickKeyframes(el: Box, at: number, free: number, home: { x: number; y: number }): CanvasElement['keyframes'] {
+  const arrives = at - REST_SECONDS;
+  // The tip lands a little below and right of the middle, so the label stays readable.
+  const dx = Math.round(el.x + el.width * 0.62 - home.x);
+  const dy = Math.round(el.y + el.height * 0.6 - home.y);
+  return [
+    { t: seconds(Math.max(free, arrives - TRAVEL_SECONDS)) },
+    { t: seconds(arrives), dx, dy },
+    { t: seconds(at), scale: 0.8, ease: 'out' },
+    { t: seconds(at + PRESS_SECONDS), scale: 1, ease: 'out' },
+  ];
+}
+
 /** Put a mouse cursor on a slide that travels to elements and clicks them. */
 export async function addCursor(request: CursorRequest): Promise<{ id: string; slide: number; clicks: { target: string; at: number }[]; ripples: string[] }> {
   const canvas = await readCanvas();
@@ -289,19 +305,13 @@ export async function addCursor(request: CursorRequest): Promise<{ id: string; s
   const y = Math.round(canvas.height * 0.86);
 
   const keyframes: CanvasElement['keyframes'] = [];
-  const round = (value: number) => Math.round(value * 1000) / 1000;
   let free = 0;
   for (const { target, at } of clicks) {
     const el = slide.elements.find((o) => o.id === target);
     if (!el || el.effect) throw new CanvasError(`Slide ${number} has no element with id "${target}" to click.`);
-    if (at - REST_SECONDS - free < 0.2) throw new CanvasError(`No time to get to "${target}" by ${at} s: leave at least ${round(free + REST_SECONDS + 0.2)} s before that click.`);
+    if (at - REST_SECONDS - free < 0.2) throw new CanvasError(`No time to get to "${target}" by ${at} s: leave at least ${seconds(free + REST_SECONDS + 0.2)} s before that click.`);
     if (at + PRESS_SECONDS > slide.duration) throw new CanvasError(`The click at ${at} s falls outside the slide, which lasts ${slide.duration} s.`);
-    const arrives = at - REST_SECONDS;
-    const leaves = Math.max(free, arrives - TRAVEL_SECONDS);
-    // The tip lands a little below and right of the middle, so the label stays readable.
-    const dx = Math.round(el.x + el.width * 0.62 - x);
-    const dy = Math.round(el.y + el.height * 0.6 - y);
-    keyframes.push({ t: round(leaves) }, { t: round(arrives), dx, dy }, { t: round(at), scale: 0.8, ease: 'out' }, { t: round(at + PRESS_SECONDS), scale: 1, ease: 'out' });
+    keyframes.push(...clickKeyframes(el, at, free, { x, y }));
     free = at + PRESS_SECONDS;
   }
 
@@ -309,10 +319,38 @@ export async function addCursor(request: CursorRequest): Promise<{ id: string; s
   const fill = luminance(palette.text) <= luminance(palette.background) ? palette.text : palette.background;
   const starts = Math.max(0, keyframes[0]!.t - 0.2);
   const { element } = await addElement(
-    elementInputSchema.parse({ type: 'polygon', shape: 'cursor', x, y, width, height, fill, keyframes, ...(starts > 0 ? { animIn: 'fade', animStart: round(starts), animDuration: 0.2 } : {}) }),
+    elementInputSchema.parse({ type: 'polygon', shape: 'cursor', x, y, width, height, fill, keyframes, ...(starts > 0 ? { animIn: 'fade', animStart: seconds(starts), animDuration: 0.2 } : {}) }),
     number,
   );
   const ripples: string[] = [];
   if (request.ripple ?? true) for (const { target, at } of clicks) ripples.push((await addEffect({ effect: 'ripple', slide: number, target, at })).id);
   return { id: element.id, slide: number, clicks, ripples };
+}
+
+/**
+ * One more click, for the button in the editor: the cursor already on the slide goes on to
+ * `target`, and a slide without one gets a cursor. `at` is where the playhead is; a moment the
+ * cursor cannot make becomes the first one it can.
+ */
+export async function addClick({ slide: wanted, target, at }: { slide?: number; target: string; at: number }): Promise<{ id: string; at: number }> {
+  const canvas = await readCanvas();
+  const number = wanted ?? canvas.activeSlide;
+  const slide = canvas.slides[number - 1];
+  if (!slide) throw new CanvasError(`Slide ${number} does not exist. The canvas has ${canvas.slides.length} slide(s).`);
+  const el = slide.elements.find((o) => o.id === target);
+  if (!el || el.effect || el.type === 'connector' || (el.type === 'polygon' && el.shape === 'cursor')) throw new CanvasError('Select the element the cursor should click first.');
+
+  const cursor = slide.elements.findLast((o) => o.type === 'polygon' && o.shape === 'cursor' && !o.locked && o.animEnd === 0 && o.keyframes.length > 0);
+  const free = cursor ? cursor.keyframes.at(-1)!.t : 0;
+  const click = seconds(Math.max(at, free + TRAVEL_SECONDS + REST_SECONDS));
+  if (click + PRESS_SECONDS > slide.duration) {
+    throw new CanvasError(`This scene lasts ${slide.duration} s, too short for a click at ${click} s. Make the scene longer, or move the playhead back.`);
+  }
+  if (!cursor) return { id: (await addCursor({ slide: number, clicks: [{ target, at: click }] })).id, at: click };
+
+  const keyframes = [...cursor.keyframes, ...clickKeyframes(el, click, free, cursor)];
+  if (keyframes.length > MAX_KEYFRAMES) throw new CanvasError(`One cursor can make ${MAX_CLICKS} clicks in a scene. Put the next one in a new scene.`);
+  await updateElement(cursor.id, { keyframes });
+  await addEffect({ effect: 'ripple', slide: number, target, at: click });
+  return { id: cursor.id, at: click };
 }
