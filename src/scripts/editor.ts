@@ -786,7 +786,8 @@ async function addElement(type: CanvasElement['type'], preset = ''): Promise<voi
     extra.shape = (preset || 'diamond') as CanvasElement['shape'];
     width = height = short * 0.25;
     if (extra.shape === 'callout') [width, height] = [short * 0.4, short * 0.28];
-    fill = (extra.shape === 'star' || extra.shape === 'heart' ? ds?.colors.accent : ds?.colors.secondary) ?? '#8b5cf6';
+    if (extra.shape === 'cursor') [width, height] = [short * 0.05, short * 0.06];
+    fill = extra.shape === 'cursor' ? '#111111' : (extra.shape === 'star' || extra.shape === 'heart' ? ds?.colors.accent : ds?.colors.secondary) ?? '#8b5cf6';
   } else if (type === 'line' || type === 'arrow') {
     // Short box = horizontal line; tall enough for the arrowhead and easy to click.
     extra.strokeWidth = Math.max(3, Math.round(short * 0.008));

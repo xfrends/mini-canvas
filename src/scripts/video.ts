@@ -28,12 +28,13 @@
  */
 import { saveExport } from './native-app.ts';
 import { animationAt, cameraAt, cameraMatrix, cameraTrack, hasCamera, isAnimated, travelFor, wordCount, type CameraKey, type Ease, type Keyframe, type Resolved } from './animation.ts';
+import { shownSlide } from './morph.ts';
 import { duckAt, fadeAt, musicFileTime, musicSpan } from './audio-mix.ts';
 import { captionElements, type Measure, type Word } from './captions.ts';
 import { getRenderedCanvas, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
 import { showCameraGizmo } from './camera-gizmo.ts';
 import { showSubtitleGizmo } from './subtitle-gizmo.ts';
-import { commitSelected, getSelected, onEditorSync, selectElement } from './editor.ts';
+import { commitSelected, getSelected, getSelectedId, onEditorSync, selectElement } from './editor.ts';
 import { FONT_STACKS, applyAnimation, fitTexts, renderAnimated, renderElement, svgEl } from './render.ts';
 
 /** Must match TRANSITION_SECONDS in lib/canvas.ts. */
@@ -62,6 +63,8 @@ const animIn = $<HTMLSelectElement>('#anim-in');
 const animStart = $<HTMLInputElement>('#anim-start');
 const animDuration = $<HTMLInputElement>('#anim-duration');
 const animOut = $<HTMLSelectElement>('#anim-out');
+const animColor = $<HTMLSelectElement>('#anim-color');
+const animMatch = $<HTMLInputElement>('#anim-match');
 const animEnd = $<HTMLInputElement>('#anim-end');
 const capOn = $<HTMLInputElement>('#cap-on');
 const capControls = $('#cap-controls');
@@ -693,17 +696,32 @@ function syncAnimation(el: CanvasElement | null): void {
   if (el) animPinned.checked = Boolean(el.pinned);
   if (!el || clip) return;
   syncKeyframes(kfList, (el.keyframes ?? []) as unknown as Key[], MOTION_COLUMNS, `el:${el.id}`, sceneSeconds(), (keyframes) => void commitSelected({ keyframes: keyframes as unknown as Keyframe[] }));
-  // Word by word is only for text.
-  animIn.querySelector<HTMLOptionElement>('option[data-for="text"]')!.hidden = el.type !== 'text';
+  // Word by word and letter by letter are only for text.
+  for (const option of animControls.querySelectorAll<HTMLOptionElement>('option[data-for="text"]')) option.hidden = el.type !== 'text';
   animIn.value = el.animIn ?? 'none';
   animOut.value = el.animOut ?? 'none';
   if (document.activeElement !== animStart) animStart.value = String(el.animStart ?? 0);
   if (document.activeElement !== animDuration) animDuration.value = String(el.animDuration ?? 0.5);
   if (document.activeElement !== animEnd) animEnd.value = String(el.animEnd ?? 0);
+  syncAnimColor(el);
+  if (document.activeElement !== animMatch) animMatch.value = el.match ?? '';
   // Timing only matters once there is something to time.
   const comesIn = animIn.value !== 'none';
   animStart.disabled = animDuration.disabled = !comesIn;
   animOut.disabled = !((el.animEnd ?? 0) > 0);
+}
+
+/** The color letters start in, or pixels have: the element's own or one of the design's. */
+function syncAnimColor(el: CanvasElement): void {
+  const pixels = el.animIn === 'pixels' || el.animOut === 'pixels';
+  $('#anim-color-field').hidden = !pixels && el.animIn !== 'letters';
+  $('#anim-color-label').textContent = pixels ? 'Pixel color' : 'Starts in';
+  const colors = getRenderedCanvas()?.state.designSystem?.colors;
+  const own = el.animColor ?? '';
+  const options: [string, string][] = [['', 'Its own color'], ...(colors ? (['accent', 'primary', 'secondary', 'text'] as const).map((role): [string, string] => [colors[role], role[0]!.toUpperCase() + role.slice(1)]) : [])];
+  if (!options.some(([value]) => value === own)) options.push([own, own]);
+  animColor.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
+  animColor.value = own;
 }
 
 /** Seconds the scene being edited lasts. */
@@ -753,8 +771,9 @@ export const useVoice = (src: string, name: string, duration = 0) => addSound('v
 /**
  * A sound made for the whole video (Sound tab: Generate music, or a voice-over made from the
  * script): it takes the place of all the clips of its track, keeping how the first one sounded.
+ * `effects` = the sound effects made with the music.
  */
-export async function replaceSound(track: Track, src: string, name: string, duration = 0, volume?: number): Promise<boolean> {
+export async function replaceSound(track: Track, src: string, name: string, duration = 0, volume?: number, effects?: { src: string; name: string; duration: number }): Promise<boolean> {
   const state = getRenderedCanvas()?.state;
   if (!state) return false;
   const id = newClipId();
@@ -762,7 +781,9 @@ export async function replaceSound(track: Track, src: string, name: string, dura
   const keep = first ? { volume: first.volume, fadeIn: first.fadeIn, fadeOut: first.fadeOut, ...('duck' in first ? { duck: first.duck, duckLevel: first.duckLevel } : {}) } : newClipLooks(state, track);
   const start = track === 'voice' ? (first?.start ?? 0) : 0;
   const clip = { ...keep, ...(volume !== undefined ? { volume } : {}), id, src, name: name.slice(0, 120), duration, start, offset: 0, length: 0 };
-  const done = await saveTrack(track, [clip]);
+  // Sound effects made with music: a second clip, as loud as the first.
+  const clips = effects ? [clip, { ...clip, ...effects, id: newClipId(), fadeIn: 0, fadeOut: 0 }] : [clip];
+  const done = await saveTrack(track, clips);
   if (done) inspectSound(track, id);
   return Boolean(done);
 }
@@ -1127,7 +1148,7 @@ function sceneAt(seconds: number): number {
 /** Show scene `index` at `seconds` into the video; `withTransition` plays its transition over the old scene. */
 function enterScene(index: number, seconds: number, withTransition: boolean): void {
   if (!preview) return;
-  const slide = preview.state.slides[index]!;
+  const slide = shownSlide(preview.state.slides, index, preview.state);
   const old = preview.current;
   const words = preview.words;
   const scene = buildScene(preview.state, slide, preview.starts[index]!, (video) => words.get(video));
@@ -1142,7 +1163,7 @@ function enterScene(index: number, seconds: number, withTransition: boolean): vo
   preview.current = { ...scene, index };
   animate(preview.current, seconds);
 
-  const transition = withTransition && index > 0 ? slide.transition : 'none';
+  const transition = withTransition && index > 0 && slide.transition !== 'morph' ? slide.transition : 'none'; // a morph is in the scene itself
   preview.leaving?.node.remove();
   preview.leaving = null;
   if (old && transition !== 'none') {
@@ -1269,6 +1290,7 @@ export async function openPreview(at?: number, paused = false): Promise<void> {
   inline = !timelinePanel.hidden;
   if (inline) {
     // On the canvas: the player lies exactly over it until the video is stopped.
+    heldSelection = getSelectedId();
     selectElement(null);
     const box = editorCanvas.getBoundingClientRect();
     const area = editorStage.getBoundingClientRect();
@@ -1317,6 +1339,10 @@ export async function scrubTo(seconds: number): Promise<void> {
   } else seekPreview(at);
 }
 
+/** The element that was selected when the video took over the canvas; nothing is selected while it shows. */
+let heldSelection: string | null = null;
+export const getHeldSelection = (): string | null => (preview && inline ? heldSelection : null);
+
 export function closePreview(): void {
   if (!preview) return;
   pausePreview();
@@ -1334,6 +1360,7 @@ export function closePreview(): void {
   preview = null;
   stage.replaceChildren(); // also stops and frees the <video> elements
   if (dialog.open) dialog.close();
+  document.dispatchEvent(new CustomEvent('mini-canvas:preview-closed'));
 }
 
 // ---------- Download MP4 ----------
@@ -1431,6 +1458,8 @@ export function initVideo(): void {
   });
   animIn.addEventListener('change', () => void commitSelected({ animIn: animIn.value as CanvasElement['animIn'] }));
   animOut.addEventListener('change', () => void commitSelected({ animOut: animOut.value as CanvasElement['animOut'] }));
+  animColor.addEventListener('change', () => void commitSelected({ animColor: animColor.value }));
+  animMatch.addEventListener('change', () => void commitSelected({ match: animMatch.value.trim() }));
   animStart.addEventListener('change', () => saveAnimNumber(animStart, 'animStart'));
   animDuration.addEventListener('change', () => saveAnimNumber(animDuration, 'animDuration'));
   animEnd.addEventListener('change', () => saveAnimNumber(animEnd, 'animEnd'));

@@ -29,6 +29,7 @@
  * scene has a transition (no second encode), otherwise through one filter graph that crossfades
  * or slides where asked. A scene followed by a transition is rendered a little longer, so the
  * transition overlaps that tail and every scene still starts at the sum of the durations before it.
+ * A `morph` transition is part of the new scene itself (scripts/morph.ts) and joined as a cut.
  */
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -36,6 +37,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
 import { cameraTrack, hasCamera, isAnimated, isTimedStill, timeWindow, type Ease, type Resolved } from '../scripts/animation.ts';
+import { shownSlide } from '../scripts/morph.ts';
 import { captionElements, type Word } from '../scripts/captions.ts';
 import { DUCK_LEVEL, DUCK_RAMP_SECONDS, musicSpan } from '../scripts/audio-mix.ts';
 import { audioFileOf, audioSeconds } from './audio.ts';
@@ -54,9 +56,12 @@ export const MAX_EXPORT_SECONDS = 15 * 60;
 /** Total length of the design as a video, in seconds. */
 export const videoLength = (state: CanvasState) => state.slides.reduce((sum, slide) => sum + slide.duration, 0);
 
-/** Whether a slide comes in with a transition (the first slide never does). */
+/**
+ * The transition laid over a slide and the one before it (the first slide never has one). A `morph`
+ * is drawn within the new scene (scripts/morph.ts), so the files are simply cut together.
+ */
 const transitionInto = (state: CanvasState, index: number) =>
-  index > 0 && state.slides[index]!.transition !== 'none' ? state.slides[index]!.transition : null;
+  index > 0 && !['none', 'morph'].includes(state.slides[index]!.transition) ? state.slides[index]!.transition : null;
 
 /** H.264 needs even dimensions; an odd canvas loses its last row/column of pixels. */
 const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
@@ -542,7 +547,7 @@ export async function renderVideo(
       const captions = captionElements(state as unknown as Parameters<typeof captionElements>[0], slide as unknown as Parameters<typeof captionElements>[1], sceneStart, wordsOf, measure) as unknown as Element[];
       sceneStart += slide.duration;
       // Scenes that will be encoded once more when joined are kept at a higher quality.
-      await renderScene(state, slide, captions, length, transitions ? 14 : 20, dir, file);
+      await renderScene(state, shownSlide(state.slides, i, state), captions, length, transitions ? 14 : 20, dir, file);
       files.push(file);
       lengths.push(length);
       onProgress(((i + 1) / state.slides.length) * (transitions ? 0.8 : 0.95));

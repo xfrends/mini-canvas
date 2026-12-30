@@ -179,7 +179,11 @@ the **Share link**.
     project each file belongs to, in `data/library.json`.
 - **Elements**: click to add to the active slide.
   - **Shapes**: Rectangle, Rounded rectangle, Circle, Triangle, Diamond, Pentagon,
-    Hexagon, Star, Speech bubble, Heart.
+    Hexagon, Star, Speech bubble, Heart, Cursor.
+  - **Effects**: **Dots** (a grid behind the slide) and **Corners** (marks around the selected
+    element) switch on and off. In a video also **Ripple** (a ring from the selected element) and
+    **Cursor click** (a cursor travels to it and clicks), both at the playhead; select the next
+    element and press Cursor click again for the cursor's next click.
   - **Lines**: Line, Dashed line, Arrow, Double arrow (thickness, direction, dashes, and both
     ends are set from the toolbar; 8 directions).
   - **Flowchart**: Start/End, Process, Decision, Data, Document, Subprocess, and
@@ -315,11 +319,15 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
   **Sound** (make or choose a voice-over, choose music). The timeline replaces the slide strip.
   In a slide design there is one **Video** tab; its button opens the slide's length in Properties.
 - **Animation**: select an element on the canvas and choose how it **comes in** (fade, rise,
-  drop, slide, pop, or, for text, word by word), at which second of the scene it starts and how
+  drop, slide, pop, out of pixels, or, for text, word by word or letter by letter, starting in
+  another color if you like), at which second of the scene it starts and how
   long it takes; optionally the second at which it **leaves** and how. Stack two elements in the
   same place, one leaving when the other comes in, to swap content in place. Video clips cannot
   be animated. The canvas keeps showing every element in its final state; the motion is seen in
   the preview and the exported file.
+- **Morph**: give an element of two scenes in a row the same **Morph name** and let the second scene
+  come in with **Morph**: the first turns into the second (place, size, corners, color), what is the
+  same on both stays, and the rest fades (`src/scripts/morph.ts`).
 - **Motion keyframes**: under **Motion in the video** in the Properties panel, **Add keyframe** gives the selected element a moment of
   its own motion: at that second it is moved (right / down, in px from where it is drawn),
   resized, turned and faded as the fields say. The element glides from one keyframe to the next
@@ -388,15 +396,22 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
   key, model and extra style words. **Make the voice-over** and **Make the music**
   on this page choose, for each, between *On this computer* and *With the API service*; the Sound
   tab then has one button for each that uses that choice (a project with its own voice settings
-  chooses in its dialog). With the paid music service a description of the mood and length is sent to the service, the
-  result is cut to the video's length with a fade-out, and it does not follow the scene changes. Stored in
+  chooses in its dialog). With the paid music service a description of the mood and length is sent to the service, and the
+  result is cut to the video's length with a fade-out. ElevenLabs is also sent the parts of the video
+  and their lengths; Stable Audio does not follow the scene changes. Stored in
   `data/tts.json` (key `*`) and `data/music.json`.
 - **Make the music** (Sound tab, **Generate music**) composes background music on this
-  computer: choose a mood (Calm, Upbeat, Corporate, Cinematic) and press the button. It is built
-  from simple synthesized instruments (free, offline, nothing is downloaded), is exactly as long as
-  the video, picks a tempo at which the changes of scene fall on bar lines, marks every change of
-  scene with a small swell and chime, and is sparse in the first and last scene. Press again for
-  another tune; make it again after changing the length of the video. The file is kept in Uploads.
+  computer (free, offline, nothing is downloaded): choose a mood (Motion, Calm, Upbeat, Corporate,
+  Cinematic, Product, Lo-fi, House, Trap), how much **energy** it has and, if you like, a tempo. It is
+  synthesized electronic music, exactly as long as the video; its parts (intro, build, drop, break,
+  outro) begin on the changes of scene. You get three takes to compare; only the one you use is
+  kept in Uploads. Make it again after changing the length of the video.
+  - The mood **Motion** has no beat or tune of its own: the music is made of the movements in the
+    video. What comes in, slides, grows, pops, is clicked or zoomed in on is played as notes that rise,
+    fall and move left and right as it does, and it goes quiet when the picture rests.
+  - **Sound effects** for what moves (a whoosh under a change of scene, a pop, a click where a cursor
+    is pressed, ticks under words that appear one by one, an impact on a camera punch-in) come as a
+    second clip on the music track with the other moods: turn it down or delete it without touching the music.
 - **Music** and **Voice-over** are two separate sound tracks over the whole video. Upload a sound
   file in the **Uploads** menu (MP3, WAV, M4A, OGG and most other sound files, up to 100 MB) and
   press **Music** or **Voice** on it. In the timeline each is a row of its own (**Voice-over**, **Music**) below the elements, showing the part heard in the open scene; click the row for its volume and other settings in Properties.
@@ -824,8 +839,8 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
    photo search, download from a public URL (private and local network addresses are refused),
    and SVG drawn by the agent, sanitized and rendered to PNG. All three save into `data/uploads/`.
    `add_effect` (`src/lib/effects.ts`) gives a slide light and depth with a named finishing layer
-   (backdrop, glow, shadow, vignette, grain), drawn from the design system and stacked where its
-   kind belongs.
+   (backdrop, dots, glow, shadow, corners, ripple, vignette, grain), drawn from the design system and
+   stacked where its kind belongs. `add_cursor` adds a mouse cursor that travels to elements and clicks them.
    Input is validated with zod, and elements whose box leaves the canvas bounds are rejected.
    All tools read/write the canvas of that design, `data/canvases/<id>.json`.
 
@@ -885,7 +900,7 @@ is stored in the browser (localStorage) per design; what the agent remembers is 
 }
 ```
 
-`activeSlide` is 1-based. `duration` (seconds) and `transition` (`none`, `fade`, `slide`) are the
+`activeSlide` is 1-based. `duration` (seconds) and `transition` (`none`, `fade`, `slide`, `morph`) are the
 slide's timing in the exported video; `camera` is the slide's camera keyframes
 (`[{ t, zoom, x, y, ease }]`: second of the slide, zoom 1..8, and the point at the center of the
 picture as shares of the slide's width and height; `[]` = no camera). `captions` at the root is
@@ -925,12 +940,15 @@ src/lib/videos.ts       video clips: upload, ffprobe check, conversion, poster, 
 src/lib/audio.ts        background music: upload, conversion to AAC, range serving
 src/lib/voice-script.ts the script for a voice-over, written by the agent CLI from the scenes
 src/lib/tts.ts          voice-over from a script: local engine (Piper) or a paid API, settings per project
-src/lib/music.ts        background music for a video: composed here (synth) or by a paid API
+src/lib/music.ts        background music for a video: composed here or by a paid API; its settings
+src/lib/music/          the composer: styles, arrangement, synth, drums, sound effects, mastering
+src/lib/cues.ts         what happens when in a video (scenes, entrances, clicks), for its sound
 src/lib/agent-settings.ts  the agent and model new designs start with
 src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), stored per clip
 src/lib/auto-edit.ts    cutting a clip into scenes at the speaker's pauses
+src/scripts/morph.ts    the morph transition: a scene that begins with what is left of the one before
 src/scripts/captions.ts subtitles as timed elements (shared by preview and export)
-src/lib/effects.ts      finishing layers the agent asks for by name: backdrop, glow, shadow, vignette, grain
+src/lib/effects.ts      finishing layers the agent asks for by name (backdrop, dots, glow, shadow, corners, ripple, ...) and the clicking cursor
 src/lib/lint.ts         design checks for the agent: text fit, contrast, layout, and for video light, depth and timing
 src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music, voice-over)
 src/scripts/animation.ts element animation, motion keyframes and the camera as pure functions of time (shared by preview and export)

@@ -206,6 +206,8 @@ async function addRendered(target: PptxSlide, state: CanvasState, slide: Slide, 
 
 /** The canvas types PowerPoint draws itself; everything else is placed as a picture. */
 async function addElement(target: PptxSlide, pptx: PptxGenJS, state: CanvasState, slide: Slide, el: Element) {
+  if (el.effect === 'ripple') return; // only there while it moves
+  if (el.effect === 'corners') return addRendered(target, state, slide, el);
   switch (el.type) {
     case 'text':
       return addText(target, el);
@@ -214,7 +216,7 @@ async function addElement(target: PptxSlide, pptx: PptxGenJS, state: CanvasState
     case 'triangle':
       return addShape(target, pptx, el);
     case 'polygon':
-      return el.shape === 'callout' ? addRendered(target, state, slide, el) : addShape(target, pptx, el);
+      return el.shape === 'callout' || el.shape === 'cursor' ? addRendered(target, state, slide, el) : addShape(target, pptx, el);
     case 'line':
     case 'arrow':
       return addLine(target, pptx, el);

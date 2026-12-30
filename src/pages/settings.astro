@@ -15,7 +15,7 @@ import { readAgentDefault } from '../lib/agent-settings.ts';
 import { agentInstall, listAgents } from '../lib/agents.ts';
 import { isMainUser } from '../lib/context.ts';
 import { getProjects } from '../lib/designs.ts';
-import { MOODS, MOOD_IDS, MUSIC_PROVIDERS, publicMusicSettings, readMusicSettings } from '../lib/music.ts';
+import { MOODS, MOOD_HINTS, MOOD_IDS, MUSIC_PROVIDERS, publicMusicSettings, readMusicSettings } from '../lib/music.ts';
 import { GENERAL, PROVIDERS, apiStatus, localStatus, projectsWithOwnSettings, readSettings } from '../lib/tts.ts';
 
 export const prerender = false;
@@ -30,7 +30,7 @@ const music = publicMusicSettings(musicAll);
 const api = apiStatus(voice);
 const localVoice = local.voices.includes(voice.localVoice) ? voice.localVoice : (local.voices[0] ?? '');
 const ownProjects = projects.filter((p) => own.includes(p.id));
-const moodHint: Record<string, string> = { calm: 'soft and slow, no drums', upbeat: 'a beat that moves', corporate: 'light and steady', cinematic: 'slow and deep' };
+const moodHint = MOOD_HINTS;
 
 // How to get the key of each paid service: the page where it is made, and the steps.
 // A step is text, or [text, link] for a page to open.
@@ -297,7 +297,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
 
         <section id="music">
           <h2>Music generator</h2>
-          <p class="muted">Makes background music as long as the video. On this computer it is composed from simple synthesized instruments, in time with the scenes: free, offline, nothing to install. A paid service makes real-sounding music from a description of the mood instead.</p>
+          <p class="muted">Makes background music as long as the video. On this computer it is composed and synthesized to the scenes, with sound effects for what moves: free, offline, nothing to install. A paid service makes real-sounding music from a description instead.</p>
 
           <form id="music-form" class="card" data-defaults={JSON.stringify(MUSIC_PROVIDERS)} data-stored={music.provider}>
             <label class="field">
@@ -322,13 +322,13 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
             <fieldset data-engine="local" hidden={music.engine !== 'local'}>
               <legend>On this computer (free)</legend>
               <p class="state ok">Ready.</p>
-              <p class="muted small">Nothing to set up. The tempo is fitted to the changes of scene, and every change gets a small accent.</p>
+              <p class="muted small">Nothing to set up. The parts of the music begin on the changes of scene.</p>
             </fieldset>
 
             <fieldset data-engine="api" hidden={music.engine !== 'api'}>
               <legend>API (paid)</legend>
               <p class={music.api.ready ? 'state ok' : 'state off'}>{music.api.ready ? `Ready: ${music.api.providerLabel}, key ${music.api.keyHint}.` : `Off: ${music.api.reason}`}</p>
-              <p class="muted small">A description of the mood and the length of the video is sent to this service and billed to your account there. The result is cut to the length of the video; it does not follow the changes of scene.</p>
+              <p class="muted small">A description of the mood and the length of the video is sent to this service and billed to your account there. The result is cut to the length of the video; ElevenLabs is also told the parts of the video and their lengths; Stable Audio does not follow the scenes.</p>
               <label class="field">
                 <span>Service</span>
                 <select name="provider">

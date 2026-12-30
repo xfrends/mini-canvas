@@ -56,6 +56,7 @@ export function layerName(el: CanvasElement): string {
         star: 'Star',
         callout: 'Speech bubble',
         heart: 'Heart',
+        cursor: 'Cursor',
       }[el.shape];
     case 'line':
       return 'Line';

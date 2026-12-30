@@ -9,10 +9,12 @@
  * Out: with `animEnd` > 0 the element is gone from that second; `animOut` plays just before it.
  * In between, `keyframes` move, scale, turn and fade it. A scene's camera is a keyframe track of
  * the same kind (`cameraTrack`), applied to everything in the scene that is not pinned.
+ * An element that carries on from the scene before (the `morph` transition, morph.ts) starts in
+ * the box it had there.
  */
 
-export type AnimIn = 'none' | 'appear' | 'fade' | 'rise' | 'drop' | 'slide-left' | 'slide-right' | 'pop' | 'words';
-export type AnimOut = 'none' | 'fade' | 'rise' | 'drop' | 'pop';
+export type AnimIn = 'none' | 'appear' | 'fade' | 'rise' | 'drop' | 'slide-left' | 'slide-right' | 'pop' | 'words' | 'letters' | 'pixels';
+export type AnimOut = 'none' | 'fade' | 'rise' | 'drop' | 'pop' | 'letters' | 'pixels';
 
 /** How a value travels to a keyframe: at an even pace, starting slowly, landing softly, or both. */
 export type Ease = 'linear' | 'in' | 'out' | 'in-out';
@@ -46,6 +48,25 @@ export interface CameraKey {
   ease?: Ease;
 }
 
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** How an element carries on from the scene before (made by morph.ts, never stored). */
+export interface Morph {
+  from: Box;
+  to: Box;
+  seconds: number;
+  /** `whole` = one thing that changes shape; `in` / `out` = the new and the old look, crossfaded on the same path. */
+  role: 'whole' | 'in' | 'out';
+  /** `whole`, for a rect: its corner radius and color there. */
+  radius?: number;
+  fill?: string;
+}
+
 export interface Animated {
   animIn: AnimIn;
   animStart: number;
@@ -53,6 +74,9 @@ export interface Animated {
   animOut: AnimOut;
   animEnd: number;
   keyframes?: Keyframe[];
+  morph?: Morph;
+  type?: string;
+  effect?: string;
 }
 
 export interface AnimationState {
@@ -69,12 +93,22 @@ export interface AnimationState {
   rotate: number;
   /** For `words`: how many words are shown, fractional (2.5 = two words and the third half faded in). Infinity = all. */
   words: number;
+  /** For `letters`: how far the wave through the text is, 0..1, coming in and leaving. */
+  letters: number;
+  lettersOut: number;
+  /** For `pixels`: how far apart the element is, 0 (whole) .. 1 (gone). */
+  pixels: number;
+  /** For a ripple (lib/effects.ts): how far it has run, 0..1. */
+  ripple: number;
+  /** Carrying on from the scene before: how far (0..1), and the box it is in now. null = in its own place. */
+  morph: { e: number; box: Box } | null;
 }
 
 /** Seconds an exit animation takes. */
 export const OUT_SECONDS = 0.3;
+export const outSeconds = (out: AnimOut | undefined): number => (out === 'pixels' ? 0.7 : out === 'letters' ? 0.5 : OUT_SECONDS);
 
-const REST: AnimationState = { visible: true, opacity: 1, dx: 0, dy: 0, scale: 1, rotate: 0, words: Infinity };
+const REST: AnimationState = { visible: true, opacity: 1, dx: 0, dy: 0, scale: 1, rotate: 0, words: Infinity, letters: 1, lettersOut: 0, pixels: 0, ripple: 0, morph: null };
 const HIDDEN: AnimationState = { ...REST, visible: false, opacity: 0 };
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
@@ -93,6 +127,9 @@ const EASES: Record<Ease, (p: number) => number> = {
   out: (p) => 1 - (1 - p) ** 3,
   'in-out': (p) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2),
 };
+
+/** How far along a movement is (0..1) at share `p` of its time. */
+export const easeAt = (ease: Ease, p: number): number => EASES[ease](clamp01(p));
 
 /** A keyframe with every value filled in. */
 export type Resolved<F extends string> = { t: number; ease: Ease } & Record<F, number>;
@@ -218,7 +255,7 @@ export function cameraMatrix(camera: CameraState, width: number, height: number)
 
 /** True if the element changes during its scene (so it must be drawn frame by frame). */
 export function isAnimated(el: Partial<Animated>): boolean {
-  return (el.animIn ?? 'none') !== 'none' || (el.animEnd ?? 0) > 0 || (el.keyframes?.length ?? 0) > 0;
+  return Boolean(el.morph) || (el.animIn ?? 'none') !== 'none' || (el.animEnd ?? 0) > 0 || (el.keyframes?.length ?? 0) > 0;
 }
 
 /**
@@ -227,7 +264,7 @@ export function isAnimated(el: Partial<Animated>): boolean {
  */
 export function isTimedStill(el: Partial<Animated>): boolean {
   const animIn = el.animIn ?? 'none';
-  if ((el.keyframes?.length ?? 0) > 0) return false;
+  if ((el.keyframes?.length ?? 0) > 0 || el.morph || el.effect === 'ripple') return false;
   return isAnimated(el) && (animIn === 'none' || animIn === 'appear') && ((el.animEnd ?? 0) <= 0 || (el.animOut ?? 'none') === 'none');
 }
 
@@ -255,6 +292,7 @@ export function animationAt(el: Partial<Animated>, t: number, travel: number, wo
   if (end > 0 && t >= end) return HIDDEN;
 
   const state: AnimationState = { ...REST };
+  if (el.effect === 'ripple') state.ripple = clamp01((t - start) / Math.max(0.05, el.animDuration ?? 1));
 
   if (animIn !== 'none') {
     const p = clamp01((t - start) / Math.max(0.05, el.animDuration ?? 0.5));
@@ -290,15 +328,23 @@ export function animationAt(el: Partial<Animated>, t: number, travel: number, wo
           // Each word takes one share of the time to fade in, one after another.
           state.words = p * Math.max(1, words);
           break;
+        case 'letters':
+          state.letters = p;
+          break;
+        case 'pixels':
+          state.pixels = 1 - p;
+          break;
       }
     }
   }
 
   const animOut = el.animOut ?? 'none';
-  if (end > 0 && animOut !== 'none' && t > end - OUT_SECONDS) {
-    const p = clamp01((t - (end - OUT_SECONDS)) / OUT_SECONDS);
+  if (end > 0 && animOut !== 'none' && t > end - outSeconds(animOut)) {
+    const p = clamp01((t - (end - outSeconds(animOut))) / outSeconds(animOut));
     const e = easeIn(p);
-    state.opacity *= 1 - p;
+    if (animOut === 'letters') state.lettersOut = p;
+    else if (animOut === 'pixels') state.pixels = Math.max(state.pixels, p);
+    else state.opacity *= 1 - p;
     if (animOut === 'rise') state.dy -= travel * e;
     if (animOut === 'drop') state.dy += travel * e;
     if (animOut === 'pop') state.scale *= 1 - 0.4 * e;
@@ -313,6 +359,17 @@ export function animationAt(el: Partial<Animated>, t: number, travel: number, wo
     state.rotate = k.rotate;
     state.opacity *= clamp01(k.opacity);
   }
+
+  if (el.morph && t < el.morph.seconds) {
+    const { from, to, seconds, role } = el.morph;
+    const e = easeAt('in-out', t / seconds);
+    const mix = (a: number, b: number) => a + (b - a) * e;
+    state.morph = { e, box: { x: mix(from.x, to.x), y: mix(from.y, to.y), width: mix(from.width, to.width), height: mix(from.height, to.height) } };
+    // Two texts on top of each other cannot be read, so one makes way for the other. Anything else
+    // is covered by its new look before the old one goes.
+    if (role === 'in') state.opacity *= el.type === 'text' ? clamp01((e - 0.4) / 0.45) : clamp01(e * 2);
+    if (role === 'out') state.opacity *= el.type === 'text' ? clamp01(1 - e / 0.45) : clamp01(2 - e * 2);
+  } else if (el.morph?.role === 'out') return HIDDEN;
   return state;
 }
 
@@ -320,7 +377,7 @@ export function animationAt(el: Partial<Animated>, t: number, travel: number, wo
 export function stateKey(state: AnimationState): string {
   if (!state.visible) return '-';
   const r = (n: number) => Math.round(n * 1000) / 1000;
-  return `${r(state.opacity)},${r(state.dx)},${r(state.dy)},${r(state.scale)},${r(state.rotate)},${state.words === Infinity ? 'a' : r(state.words)}`;
+  return `${r(state.opacity)},${r(state.dx)},${r(state.dy)},${r(state.scale)},${r(state.rotate)},${state.words === Infinity ? 'a' : r(state.words)},${r(state.letters)},${r(state.lettersOut)},${r(state.pixels)},${r(state.ripple)},${state.morph ? state.morph.e.toFixed(5) : ''}`;
 }
 
 /** How far a rise/drop/slide travels on a canvas of this size. */
