@@ -667,7 +667,9 @@ Things to know:
 - **PNGs are rendered on the server** (no browser) with the same renderer as the view, then
   rasterized by resvg. Shapes and layout match the Download button in the UI; the font
   may differ slightly because the server uses the system's default sans-serif font (fontconfig),
-  while the browser uses the desktop interface font.
+  while the browser uses the desktop interface font. Serif and Mono use the font a browser on the
+  server would pick. Emoji are taken from Noto Color Emoji
+  (`fonts-noto-color-emoji` on Debian and Ubuntu); without that font they come out as empty boxes.
 - Status codes: `400` invalid body, `401` wrong key, `404` design/slide not found,
   `409` the agent is working, `415` unsupported upload format, `422` the design system website
   could not be read.
