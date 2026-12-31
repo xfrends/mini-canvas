@@ -6,6 +6,7 @@
 const pop = document.querySelector<HTMLElement>('#pop-share')!;
 const onBox = document.querySelector<HTMLElement>('#share-on')!;
 const urlInput = document.querySelector<HTMLInputElement>('#share-url')!;
+const openLink = document.querySelector<HTMLAnchorElement>('#share-open')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#share-copy')!;
 const offButton = document.querySelector<HTMLButtonElement>('#share-off')!;
 const createButton = document.querySelector<HTMLButtonElement>('#share-create')!;
@@ -22,6 +23,7 @@ function show(state: ShareState): void {
   onBox.hidden = !state.enabled;
   createButton.hidden = state.enabled;
   urlInput.value = state.url ?? '';
+  openLink.href = state.url ?? '';
   localNote.hidden = !state.local;
 }
 

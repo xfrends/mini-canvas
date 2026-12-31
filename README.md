@@ -316,8 +316,19 @@ the **Share link**.
   bubbles are placed as transparent pictures, drawn by the same renderer as the canvas, so they
   look the same. Fonts map to Arial, Georgia and Consolas. Text the canvas squeezes to fit its box
   gets a smaller font instead, since PowerPoint cannot squeeze letters.
-- **Share → Share link** creates a `/s/<token>` address: a view-only page with all the slides of
-  that design, which anyone holding the link can open without signing in. Its contents always
+- **Import PowerPoint** (on the start page, inside a project) turns a `.pptx` into a design that can be
+  edited (`src/lib/pptx/`); Google Slides and Keynote can save one too. Texts, shapes, lines, pictures,
+  tables, simple charts and SmartArt drawings land where they were, with the colors of the theme and
+  the background and logo of the layout. Shapes the canvas does not have become pictures, letters are set
+  in the canvas typefaces, and tables come in as separate cells. Animations, sounds, videos (shown as
+  a still), speaker notes and hidden slides are not brought along; after the import a list says what
+  was left out of the slides. Limits: 95 MB and 60 slides.
+- **Share → Share link** creates a `/s/<token>` address: the design as a slideshow that fills the
+  window, which anyone holding the link can open without signing in. Next and back with the arrow keys,
+  space, a click or a swipe; a bar at the bottom left (shown while the mouse moves) has the slide
+  list, full screen (`F`), a pointer (`L`) and auto-play; `B` and `W` make the screen black or white, a
+  number and Enter goes to a slide, and `#3` at the end of the address opens slide 3. Fade and slide
+  transitions are shown. `/s/<token>/all` lists all slides, to look through or download. The contents always
   follow the latest canvas, and the design title is shown there too. **Turn off link** makes
   the old address invalid. To make it reachable from outside this computer: set `CANVAS_PUBLIC_URL`
   to your domain, list its host in `CANVAS_ALLOWED_HOSTS`, and forward `/s/*` in the reverse
@@ -991,6 +1002,8 @@ src/lib/lint.ts         design checks for the agent: text fit, contrast, layout,
 src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music, voice-over)
 src/scripts/animation.ts element animation, motion keyframes and the camera as pure functions of time (shared by preview and export)
 src/lib/video-jobs.ts   video export as a background job with progress
+src/lib/pptx/           importing a PowerPoint file: package, colors, outlines, text layout, tables, charts
+src/pages/s/[token]/    the share link: slideshow, all slides, one slide as a PNG
 src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
 src/pages/api/          chat.ts, canvas.ts, designs.ts, projects.ts, upload.ts, library.ts, uploads/[name].ts

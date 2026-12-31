@@ -184,6 +184,14 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
             )
           }
           {
+            view === 'project' && (
+              <button type="button" class="btn with-icon" data-do="import-pptx" data-id={project!.id} title="Import a PowerPoint file (.pptx) as a design you can edit">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"></path></svg>
+                <span>Import PowerPoint</span>
+              </button>
+            )
+          }
+          {
             view === 'project' ? (
               <a class="btn primary with-icon" href={`/project/${project!.id}?new=1`}>
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
@@ -310,6 +318,18 @@ const FOLDER = 'M3.5 7.5a2 2 0 0 1 2-2h3.6l2.2 2.3h7.2a2 2 0 0 1 2 2v7.7a2 2 0 0
           <button type="submit" class="btn primary" id="name-save">Create project</button>
         </div>
       </form>
+    </dialog>
+
+    <!-- A PowerPoint file to import (scripts/projects.ts). -->
+    <input id="pptx-file" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" aria-label="PowerPoint file" hidden />
+    <dialog id="import-dialog" class="dialog">
+      <h2 id="import-title">Importing…</h2>
+      <p id="import-text" class="muted" role="status"></p>
+      <ul id="import-notes" class="import-notes" hidden></ul>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="import-close" hidden>Close</button>
+        <a class="btn primary" id="import-open" hidden>Open the slides</a>
+      </div>
     </dialog>
 
     <!-- Who can work in this project. -->

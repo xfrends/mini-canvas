@@ -353,6 +353,24 @@ export function createDesign(
   });
 }
 
+/**
+ * A new design with this canvas (an imported presentation) in project `projectId`; it becomes the active design.
+ * Null if this user has no such project.
+ */
+export function importDesign(projectId: string, title: string, canvas: CanvasState): Promise<Design | null> {
+  return serial(async () => {
+    const store = await load();
+    if (!projectFor(store, projectId)) return null;
+    const created = blankDesign(projectId);
+    created.title = title.replace(/\s+/g, ' ').trim().slice(0, 80) || UNTITLED;
+    store.designs.push(created);
+    await resetCanvas(created.id, canvas);
+    open(store, created.id);
+    await save(store);
+    return created;
+  });
+}
+
 /** "Title (copy)", kept within the title length limit. */
 function copyTitle(title: string): string {
   const suffix = ' (copy)';

@@ -125,7 +125,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <!-- Share link of the active design (share.ts). -->
         <div class="share-link">
           <p class="pop-title">Share link</p>
-          <p class="share-note">Anyone with the link can view this design's slides, but can't change them.</p>
+          <p class="share-note">Anyone with the link can watch this design as a slideshow, but can't change it.</p>
           <div id="share-on" class="share-on" hidden>
             <div class="share-row">
               <input id="share-url" type="text" readonly aria-label="Share link" />
@@ -134,7 +134,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
             <p id="share-local" class="share-note warn" hidden>
               This link has a local address, so it only opens on this computer. Set <code>CANVAS_PUBLIC_URL</code> to your domain so other people can open it.
             </p>
-            <button id="share-off" type="button" class="btn">Turn off link</button>
+            <div class="share-row">
+              <a id="share-open" class="btn" target="_blank" rel="noopener">Open slideshow</a>
+              <button id="share-off" type="button" class="btn">Turn off link</button>
+            </div>
           </div>
           <button id="share-create" type="button" class="btn primary">Create link</button>
           <p id="share-error" class="share-note error" role="alert" hidden></p>
