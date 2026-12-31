@@ -111,7 +111,7 @@ function initHold(): void {
   window.addEventListener(
     'pointerup',
     (event) => {
-      touchedAt = performance.now();
+      if (event.pointerType === 'touch') touchedAt = performance.now(); // a mouse may right-click right away
       const done = press;
       drop();
       if (!done?.held || done.id !== event.pointerId) return;
