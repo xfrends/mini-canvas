@@ -130,6 +130,10 @@ function buildRow(el: CanvasElement): HTMLLIElement {
   row.className = 'layer';
   row.draggable = true;
   row.dataset.id = el.id;
+  if (el.group && elements.filter((e) => e.group === el.group).length > 1) {
+    row.classList.add('grouped');
+    row.title = 'In a group';
+  }
   if (getSelectedIds().includes(el.id)) row.setAttribute('aria-current', 'true');
 
   const swatch = document.createElement('span');

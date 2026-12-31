@@ -15,10 +15,14 @@ import {
   getSelected,
   getSelectedIds,
   hasClipboard,
+  isGroup,
   pasteClipboard,
+  pickElement,
   reorderSelected,
   restackSelected,
   selectElement,
+  takesPicture,
+  toggleGroup,
   toggleLock,
 } from './editor.ts';
 
@@ -93,7 +97,10 @@ function openGroupMenu(event: MouseEvent): void {
       { label: 'Duplicate', keys: 'Ctrl+D', run: () => void duplicateSelected() },
       { label: 'Delete', keys: 'Del', disabled: picked.every((e) => e.locked), run: () => void deleteSelected() },
     ],
-    [{ label: locked ? 'Unlock' : 'Lock in place', run: () => void toggleLock() }],
+    [
+      isGroup() ? { label: 'Ungroup', keys: 'Ctrl+Shift+G', run: () => void toggleGroup() } : { label: 'Group', keys: 'Ctrl+G', run: () => void toggleGroup() },
+      { label: locked ? 'Unlock' : 'Lock in place', run: () => void toggleLock() },
+    ],
   ]);
 }
 
@@ -127,6 +134,7 @@ export function openElementMenu(event: MouseEvent, id: string, extra: MenuItem[]
 
   open(event, [
     el.type === 'text' ? [{ label: 'Edit text', run: editText }] : [],
+    takesPicture(el) ? [{ label: el.type === 'image' ? 'Replace picture…' : 'Put a picture in it…', run: () => void document.dispatchEvent(new CustomEvent('mini-canvas:replace-picture')) }] : [],
     [
       { label: 'Copy', keys: 'Ctrl+C', run: () => void copySelected() },
       paste(),
@@ -147,7 +155,10 @@ export function openElementMenu(event: MouseEvent, id: string, extra: MenuItem[]
 export function initContextMenu(): void {
   svg.addEventListener('contextmenu', (event) => {
     const el = elementAtEvent(event);
-    if (el) return openElementMenu(event, el.id);
+    if (el) {
+      pickElement(el);
+      return openElementMenu(event, el.id);
+    }
     selectElement(null);
     open(event, [[paste()]]);
   });

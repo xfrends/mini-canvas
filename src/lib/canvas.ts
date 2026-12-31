@@ -321,6 +321,9 @@ const chartDataSchema = z
   .array(z.object({ label: z.string().max(30), value: z.number().finite().min(0) }))
   .max(12);
 
+/** Elements of a slide with the same `group` are picked, moved, resized and turned as one in the editor. */
+const groupSchema = z.string().trim().max(64).optional().describe('Elements of a slide with the same name here belong together (a card with its icon and text): the user picks, moves, resizes and turns them as one. "" = none');
+
 /** Style fields that older elements do not have; without them everything looks as it always did. */
 const styleFields = {
   fillTo: z.string().trim().max(64).optional().describe('rect, circle, triangle, polygon, text: a second color; the fill runs from `fill` to it (a gradient). "" = one color'),
@@ -433,6 +436,7 @@ export const elementInputSchema = z.object({
     .describe('Degrees clockwise the element is turned around the middle of its box (default 0). The box stays that of the element before it is turned: a text to be read bottom to top is a wide box with rotation -90. Not for video clips and connectors'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
   ...styleFields,
+  group: groupSchema,
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
   blur: z.number().min(0).max(200).default(0).describe('type "image": blur in px (0 = sharp); for a soft background made of the picture itself'),
   radius: z.number().min(0).default(0).describe('Corner radius in px (rect only)'),
@@ -488,6 +492,7 @@ export const elementPatchSchema = z.object({
   locked: z.boolean().optional(),
   rotation: z.number().finite().min(-360).max(360).optional(),
   ...styleFields,
+  group: groupSchema,
   effect: z.enum(['', ...EFFECTS]).optional(),
   opacity: z.number().min(0).max(1).optional(),
   blur: z.number().min(0).max(200).optional(),
@@ -910,8 +915,13 @@ export function addElements(copies: (ElementInput & { id: string })[]): Promise<
     const canvas = await readCanvas();
     const { slide } = resolveSlide(canvas);
     const ids = new Map<string, string>();
+    // Copies of a group are a group of their own; one element taken out of a group is in none.
+    const groups = new Map<string, string>();
+    for (const { group } of copies) {
+      if (group && !groups.has(group)) groups.set(group, copies.filter((copy) => copy.group === group).length > 1 ? randomId('gr_') : '');
+    }
     const added = copies.map((copy) => {
-      const element: CanvasElement = { ...copy, id: newElementId(canvas), keyframes: byTime(copy.keyframes ?? []) };
+      const element: CanvasElement = { ...copy, id: newElementId(canvas), keyframes: byTime(copy.keyframes ?? []), ...(copy.group ? { group: groups.get(copy.group) } : {}) };
       assertInBounds(element, canvas);
       ids.set(copy.id, element.id);
       slide.elements.push(element);
@@ -1162,7 +1172,7 @@ const isBlank = (slide: Slide, { width, height }: Pick<CanvasState, 'width' | 'h
  * Put ready-made slides (lib/templates.ts) after the open slide, or in its place if it is still empty,
  * and open the first of them.
  */
-export function insertSlides(slides: Slide[]): Promise<void> {
+export function insertSlides(slides: Slide[]): Promise<{ first: number; count: number }> {
   return serial(async () => {
     const canvas = await readCanvas();
     const open = canvas.activeSlide - 1;
@@ -1171,10 +1181,23 @@ export function insertSlides(slides: Slide[]): Promise<void> {
     const at = open + 1 - replaced;
     const added = slides.map((slide) => ({ ...structuredClone(slide), id: randomId('sl_') }));
     canvas.slides.splice(at, replaced, ...added);
-    for (const el of added.flatMap((slide) => slide.elements)) el.id = newElementId(canvas);
+    for (const { elements } of added) {
+      const ids = new Map<string, string>();
+      for (const el of elements) {
+        const id = newElementId(canvas);
+        ids.set(el.id, id);
+        el.id = id;
+      }
+      // Connector lines, and layers that belong to an element, go along with it.
+      for (const el of elements) {
+        el.from = ids.get(el.from) ?? el.from;
+        el.to = ids.get(el.to) ?? el.to;
+      }
+    }
     canvas.slides[0]!.transition = 'none';
     canvas.activeSlide = at + 1;
     await writeCanvas(canvas);
+    return { first: at + 1, count: added.length };
   });
 }
 
@@ -1433,7 +1456,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * - the background is stretched to fill the new canvas
  * - other elements are scaled uniformly (no squashing) and the whole design is centered
  */
-function fitElement(
+export function fitElement(
   el: CanvasElement,
   from: Pick<CanvasState, 'width' | 'height'>,
   to: Pick<CanvasState, 'width' | 'height'>,
@@ -1453,6 +1476,7 @@ function fitElement(
     strokeWidth: round2(Math.max(1, el.strokeWidth * scale)),
     ...(el.borderWidth ? { borderWidth: round2(el.borderWidth * scale) } : {}),
     ...(el.effects ? { effects: scaleEffects(el.effects, scale) } : {}),
+    keyframes: (el.keyframes ?? []).map((key) => ({ ...key, ...(key.dx === undefined ? {} : { dx: round2(key.dx * scale) }), ...(key.dy === undefined ? {} : { dy: round2(key.dy * scale) }) })),
   };
 }
 

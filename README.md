@@ -250,6 +250,12 @@ the **Share link**.
   **Select more** in the small bar, then tap the others. They are moved, nudged, copied, duplicated,
   locked and deleted together (one undo), and the toolbar lines them up: left, centers, right, top,
   middles, bottom, and equal space between three or more. What lies inside a selected card moves with it.
+- **Groups**: select several elements and press **Group** (Ctrl+G). A click then picks all of them, and they move,
+  resize (by a corner) and turn as one; double-click changes a single one. Ctrl+Shift+G takes the group apart.
+- **Replace a picture**: select it and press **Replace picture…**, then click another one in Uploads. Its place, size and
+  motion stay. A rectangle takes a picture the same way.
+- **Your own templates**: **Save as a template…** in the Templates menu keeps this design, or one slide of it. In
+  another design it takes on that design's size, colors and font (or keeps its own look). Only you see yours.
 - **Templates** (left menu): ready-made slides (Tips, Product, Report) laid out in the size, colors and font of the
   open design; in a video they come with motion. Click a slide to add it after the open one, or add the whole set.
   An empty slide is replaced.

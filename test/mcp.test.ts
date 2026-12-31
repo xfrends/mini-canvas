@@ -18,7 +18,7 @@ const call = async (name: string, args: Record<string, unknown> = {}) => (await 
 
 test('the tools CLAUDE.md names are there', async () => {
   const names = (await client.listTools()).tools.map((tool) => tool.name);
-  for (const name of ['get_canvas', 'add_element', 'set_scene', 'check_slide', 'add_effect', 'add_cursor', 'make_music']) assert.ok(names.includes(name), name);
+  for (const name of ['get_canvas', 'add_element', 'set_scene', 'check_slide', 'add_effect', 'add_cursor', 'make_music', 'list_templates', 'use_template']) assert.ok(names.includes(name), name);
 });
 
 test('the agent builds a slide and looks at it', async () => {
@@ -28,6 +28,18 @@ test('the agent builds a slide and looks at it', async () => {
   const checked = await call('check_slide', { at: [0.2, 2] });
   assert.ok(!checked.isError);
   assert.equal(checked.content.filter((part) => part.type === 'image').length, 2);
+});
+
+test('the agent fills in a template', async () => {
+  const read = (answer: Answer) => JSON.parse(answer.content[0]!.text!);
+  const { templates } = read(await call('list_templates'));
+  assert.ok(templates.some((t: { template: string; own: boolean }) => t.template === 'report' && !t.own));
+  const { added, slideCount } = read(await call('use_template', { template: 'report', slide: 2 }));
+  assert.equal(slideCount, 2, 'after the slide that is in use');
+  const chart = added[0].elements.find((el: { type: string }) => el.type === 'chart');
+  assert.equal(chart.data.length, 4);
+  assert.ok(!(await call('update_element', { id: chart.id, data: [{ label: 'Q1', value: 5 }] })).isError);
+  assert.ok((await call('use_template', { template: 'nope' })).isError);
 });
 
 test('a mistake comes back as an error the agent can read', async () => {

@@ -642,6 +642,30 @@ body.resizing {
   cursor: default;
 }
 
+/* Choosing the picture that takes the place of one on the canvas. */
+.upload-replace {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.upload-replace[hidden] {
+  display: none;
+}
+
+.upload-replace span {
+  flex: 1;
+}
+
+/* A row of the Layers list whose element is in a group. */
+.layer.grouped {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 /* Templates: each set has its name and button, then its slides. */
 .template-list {
   display: grid;
@@ -660,8 +684,14 @@ body.resizing {
   margin: 0;
 }
 
-.template .btn {
+.template-tools {
+  display: flex;
+  gap: 6px;
   grid-row: span 2;
+}
+
+.template-list[hidden] {
+  display: none;
 }
 
 .template p {

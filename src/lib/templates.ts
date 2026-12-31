@@ -82,6 +82,13 @@ class Page {
     return el;
   }
 
+  /** Everything `draw` adds belongs together: the editor picks and moves it as one. */
+  together(draw: () => void): void {
+    const first = this.elements.length;
+    draw();
+    for (const el of this.elements.slice(first)) el.group = `${this.name}-${first}`;
+  }
+
   /** A panel to put things on; in a video it lies a little above the page. */
   panel(x: number, y: number, width: number, height: number, values: Values = {}): CanvasElement {
     const depth: Values = this.place.video ? { effects: { shadow: { strength: 0.5, opacity: 0.2, blur: this.s * 0.022 } } } : {};
@@ -210,9 +217,11 @@ const list = (title: string, items: Point[]): Draw => (place, name) => {
     y = p.text(title, p.left, y, p.wide, p.s * 0.075) + p.s * (p.tall ? 0.09 : 0.055);
     const x = p.left + dot + p.s * 0.04;
     items.forEach((item, i) => {
-      p.next().add({ type: 'circle', x: p.left, y, width: dot, height: dot });
       const size = p.s * 0.04;
-      p.text(String(i + 1), p.left, y + (dot - size / FONT_RATIO) / 2, dot, size, { align: 'center', on: p.colors.primary });
+      p.next().together(() => {
+        p.add({ type: 'circle', x: p.left, y, width: dot, height: dot });
+        p.text(String(i + 1), p.left, y + (dot - size / FONT_RATIO) / 2, dot, size, { align: 'center', on: p.colors.primary });
+      });
       const end = p.text(item.title, x, y, p.right - x, p.s * 0.044);
       y = p.text(item.text, x, end, p.right - x, p.s * 0.034, { bold: false }) + p.s * (p.tall ? 0.075 : 0.045);
     });
@@ -261,15 +270,17 @@ const cards = (title: string, items: Point[], kinds: ElementInput['kind'][]): Dr
   const icon = p.s * (p.tall ? 0.12 : 0.11);
   items.forEach((item, i) => {
     const [x, y] = p.tall ? [p.left, top + i * (height + gap)] : [p.left + i * (width + gap), top];
-    p.next().panel(x, y, width, height);
     const beside = p.tall ? icon + pad : 0;
-    p.middle(y + pad / 2, y + height - pad / 2, (at) => {
-      const first = at;
-      if (!p.tall) at += icon + p.s * 0.035;
-      at = p.text(item.title, x + pad + beside, at, width - 2 * pad - beside, p.s * 0.046, { on });
-      at = p.text(item.text, x + pad + beside, at + p.s * 0.012, width - 2 * pad - beside, p.s * 0.036, { on, bold: false });
-      p.add({ type: 'node', kind: kinds[i], text: '', x: x + pad, y: p.tall ? first + (at - first - icon) / 2 : first, width: icon, height: icon, fill: p.ink(on, p.colors.accent, 3) });
-      return at;
+    p.next().together(() => {
+      p.panel(x, y, width, height);
+      p.middle(y + pad / 2, y + height - pad / 2, (at) => {
+        const first = at;
+        if (!p.tall) at += icon + p.s * 0.035;
+        at = p.text(item.title, x + pad + beside, at, width - 2 * pad - beside, p.s * 0.046, { on });
+        at = p.text(item.text, x + pad + beside, at + p.s * 0.012, width - 2 * pad - beside, p.s * 0.036, { on, bold: false });
+        p.add({ type: 'node', kind: kinds[i], text: '', x: x + pad, y: p.tall ? first + (at - first - icon) / 2 : first, width: icon, height: icon, fill: p.ink(on, p.colors.accent, 3) });
+        return at;
+      });
     });
   });
   return p.slide();
@@ -327,8 +338,10 @@ const steps = (title: string, items: Point[]): Draw => (place, name) => {
   p.add({ type: 'rect', fill: p.colors.secondary, ...(p.tall ? { x: p.left + (dot - line) / 2, y: top + dot / 2, width: line, height: length } : { x: p.left + dot / 2, y: top + (dot - line) / 2, width: length, height: line }) });
   items.forEach((item, i) => {
     const [x, y] = p.tall ? [p.left, top + i * step] : [p.left + i * step, top];
-    p.next().add({ type: 'circle', x, y, width: dot, height: dot });
-    p.text(String(i + 1), x, y + (dot - size / FONT_RATIO) / 2, dot, size, { align: 'center', on: p.colors.primary });
+    p.next().together(() => {
+      p.add({ type: 'circle', x, y, width: dot, height: dot });
+      p.text(String(i + 1), x, y + (dot - size / FONT_RATIO) / 2, dot, size, { align: 'center', on: p.colors.primary });
+    });
     const [tx, ty] = p.tall ? [x + dot + p.s * 0.05, y] : [x, y + dot + p.s * 0.045];
     const width = p.tall ? p.right - tx : step - p.s * 0.05;
     const end = p.text(item.title, tx, ty, width, p.s * 0.044);
@@ -345,8 +358,10 @@ const closing = (title: string, button: string, address: string): Draw => (place
     const wide = p.wide * (p.tall ? 1 : 0.8);
     y = p.text(title, (p.w - wide) / 2, y, wide, p.s * 0.11, { align: 'center' }) + p.s * 0.07;
     const [width, height, size] = [p.s * 0.52, p.s * 0.125, p.s * 0.042];
-    p.next().panel((p.w - width) / 2, y, width, height, { fill: on, radius: height / 2 });
-    p.text(button, (p.w - width) / 2 + height / 3, y + (height - size / FONT_RATIO) / 2, width - (height * 2) / 3, size, { align: 'center', on });
+    p.next().together(() => {
+      p.panel((p.w - width) / 2, y, width, height, { fill: on, radius: height / 2 });
+      p.text(button, (p.w - width) / 2 + height / 3, y + (height - size / FONT_RATIO) / 2, width - (height * 2) / 3, size, { align: 'center', on });
+    });
     return p.next().text(address, p.left, y + height + p.s * 0.05, p.wide, p.s * 0.036, { align: 'center', bold: false });
   });
   return p.slide(true);

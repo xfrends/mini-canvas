@@ -145,6 +145,8 @@ export interface CanvasElement {
   /** Text: extra space between letters (share of the font size), and the distance between lines (1 = the usual). */
   letterSpacing?: number;
   lineSpacing?: number;
+  /** Elements of a slide with the same name here are picked, moved, resized and turned as one. */
+  group?: string;
   /** Degrees clockwise it is turned around the middle of its box (turn.ts). */
   rotation?: number;
   /** Its own glow, shadow and corner marks, drawn with it (lib/canvas.ts, elementEffectsSchema). */
@@ -509,12 +511,17 @@ function renderImage(el: CanvasElement): SVGElement {
     preserveAspectRatio: 'xMidYMid slice',
   });
   const blur = el.blur ?? 0;
-  if (!(blur > 0) || !el.id) return image;
+  const rx = Math.min(el.radius ?? 0, el.width / 2, el.height / 2);
+  if (!el.id || !(blur > 0 || rx > 0)) return image;
   // Blurred: the picture is drawn a little larger than its box and cut back to it, so the
   // edges stay full instead of fading out.
   const group = svgEl('g', { 'clip-path': `url(#blur-clip-${el.id})` });
   const clip = svgEl('clipPath', { id: `blur-clip-${el.id}` });
-  clip.append(svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height }));
+  clip.append(svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height, rx }));
+  if (!(blur > 0)) {
+    group.append(clip, image);
+    return group;
+  }
   const filter = svgEl('filter', {
     id: `blur-${el.id}`,
     filterUnits: 'userSpaceOnUse',
@@ -816,7 +823,7 @@ function dressed(el: CanvasElement, node: SVGElement): SVGElement {
     const line = { stroke: el.borderColor || '#000000', 'stroke-linejoin': 'round' };
     if (el.type === 'image') {
       const group = svgEl('g');
-      group.append(node, svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height, fill: 'none', 'stroke-width': el.borderWidth, stroke: line.stroke }));
+      group.append(node, svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height, rx: el.radius ?? 0, fill: 'none', 'stroke-width': el.borderWidth, stroke: line.stroke }));
       node = group;
     } else {
       // Under the letters, half of the line is hidden: twice as wide, so all of the width is seen.

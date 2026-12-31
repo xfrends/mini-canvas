@@ -72,6 +72,8 @@ export interface RunContext {
    * added to this CLI for themselves (their other MCP servers, connected apps).
    */
   guest: boolean;
+  /** Who the message comes from: the canvas tools show the templates of this user. */
+  userId: string;
   /** Project root: where mcp.json, mcp-server/, and the agent instruction files live. */
   root: string;
 }
@@ -134,7 +136,7 @@ const mcpArgs = (root: string, design: string[]) => [
  */
 const privateFiles = (root: string) => [
   path.join(root, '.env*'),
-  ...['*.json', 'canvases/**', 'history/**', 'voice-scripts/**'].map((name) => dataPath(name)),
+  ...['*.json', 'canvases/**', 'history/**', 'voice-scripts/**', 'templates/**'].map((name) => dataPath(name)),
 ];
 
 // ---------- Claude Code ----------
@@ -144,13 +146,13 @@ const claude: AgentDef = {
   label: 'Claude Code',
   bin: process.env.CLAUDE_BIN ?? 'claude',
   // The message goes after "--" so a message starting with "-" isn't taken as a CLI option.
-  args: ({ message, model, readUploads, resumeId, root, designId, guest }) => [
+  args: ({ message, model, readUploads, resumeId, root, designId, userId, guest }) => [
     '-p',
     ...(model ? ['--model', model] : []),
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages', // per-token text deltas -> smooth streaming in the UI
-    '--mcp-config', JSON.stringify({ mcpServers: { canvas: { command: MCP_COMMAND, args: mcpArgs(root, ['--design', designId]) } } }),
+    '--mcp-config', JSON.stringify({ mcpServers: { canvas: { command: MCP_COMMAND, args: mcpArgs(root, ['--design', designId, '--user', userId]) } } }),
     '--strict-mcp-config', // only the canvas MCP server; ignore the user's other MCP servers
     // The only built-in tools there are: no terminal, no searching or writing files, whatever this
     // computer's own Claude Code settings allow.
@@ -235,7 +237,7 @@ const codex: AgentDef = {
   id: 'codex',
   label: 'Codex CLI',
   bin: process.env.CODEX_BIN ?? 'codex',
-  args: ({ message, model, images, resumeId, root, designId, guest }) => [
+  args: ({ message, model, images, resumeId, root, designId, userId, guest }) => [
     'exec',
     ...(resumeId ? ['resume'] : []),
     ...CODEX_LOCKED,
@@ -249,7 +251,7 @@ const codex: AgentDef = {
     ...(model ? ['-c', `model=${toml(model)}`] : []),
     // ...except the canvas MCP server's tools, which are approved up front.
     '-c', `mcp_servers.canvas.command=${toml(MCP_COMMAND)}`,
-    '-c', `mcp_servers.canvas.args=${toml(mcpArgs(root, ['--design', designId]))}`,
+    '-c', `mcp_servers.canvas.args=${toml(mcpArgs(root, ['--design', designId, '--user', userId]))}`,
     '-c', `mcp_servers.canvas.cwd=${toml(root)}`,
     '-c', `mcp_servers.canvas.env={CANVAS_DATA_DIR=${toml(dataDir())}}`,
     '-c', 'mcp_servers.canvas.default_tools_approval_mode="approve"',
