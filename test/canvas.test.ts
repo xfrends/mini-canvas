@@ -1,0 +1,119 @@
+/** Changing the canvas: the rules the editor and the agent share, effects, clicks, morph and undo. */
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { CanvasError, addElement, addSlide, deleteElement, elementInputSchema, readCanvas, splitScene, stepHistory, updateElement } from '../src/lib/canvas.ts';
+import { addClick, addCursor, addEffect } from '../src/lib/effects.ts';
+import { lintSlide } from '../src/lib/lint.ts';
+import { POST } from '../src/pages/api/canvas.ts';
+import { animationAt } from '../src/scripts/animation.ts';
+import { shownSlide } from '../src/scripts/morph.ts';
+import { canvasOf, element, find, openCanvas, text, useTempData } from './helpers.ts';
+
+useTempData();
+
+const background = () => element({ id: 'bg', type: 'rect', x: 0, y: 0, width: 1920, height: 1080, fill: '#F3F5F8' });
+const start = () =>
+  canvasOf(
+    { duration: 5, elements: [background(), element({ id: 'card', type: 'rect', x: 300, y: 300, width: 800, height: 400, fill: '#ffffff', match: 'card' }), element({ id: 'button', type: 'rect', x: 600, y: 560, width: 200, height: 80, fill: '#2F6BFF' })] },
+    { duration: 4, transition: 'morph', elements: [element({ ...background(), id: 'bg2' }), element({ id: 'page', type: 'rect', x: 100, y: 100, width: 1700, height: 880, fill: '#ffffff', match: 'card' })] },
+  );
+beforeEach(() => openCanvas(start()));
+
+const effects = async (slide = 1) => (await readCanvas()).slides[slide - 1]!.elements.filter((el) => el.effect);
+const refused = (message: RegExp) => (err: unknown) => err instanceof CanvasError && message.test(err.message);
+
+test('an element outside the canvas is refused', async () => {
+  const input = elementInputSchema.parse({ type: 'rect', x: 1800, y: 0, width: 400, height: 100, fill: '#000' });
+  await assert.rejects(addElement(input), CanvasError);
+  await assert.rejects(updateElement('card', { x: 1500 }), CanvasError);
+  assert.equal((await find('card')).x, 300, 'and nothing changed');
+});
+
+test('undo and redo', async () => {
+  await updateElement('card', { x: 400 });
+  assert.equal(await stepHistory('undo'), true);
+  assert.equal((await find('card')).x, 300);
+  assert.equal(await stepHistory('redo'), true);
+  assert.equal((await find('card')).x, 400);
+});
+
+test('effects are stacked under the content and belong to their element', async () => {
+  await addEffect({ effect: 'dots', slide: 1 });
+  const shadow = await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
+  await addEffect({ effect: 'corners', slide: 1, target: 'card' });
+  const order = (await readCanvas()).slides[0]!.elements.map((el) => el.effect || el.id);
+  assert.deepEqual(order, ['bg', 'dots', 'shadow', 'card', 'button', 'corners']);
+
+  const before = await find(shadow.id);
+  await updateElement('card', { x: 340 });
+  assert.equal((await find(shadow.id)).x, before.x + 40, 'moves with it');
+  await addEffect({ effect: 'corners', slide: 1, target: 'card' });
+  assert.equal((await effects()).filter((el) => el.effect === 'corners').length, 1, 'again = replaced');
+  await deleteElement('card');
+  assert.deepEqual((await effects()).map((el) => el.effect), ['dots'], 'deleted with it');
+});
+
+test('effects of a copied slide belong to the copies', async () => {
+  await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
+  const { slide } = await addSlide(1);
+  const copy = (await readCanvas()).slides[slide - 1]!;
+  const shadow = copy.elements.find((el) => el.effect === 'shadow')!;
+  assert.ok(copy.elements.some((el) => el.id === shadow.from && el.type === 'rect'));
+});
+
+test('a cursor travels to what it clicks, with a ripple at the click', async () => {
+  const { id, ripples } = await addCursor({ slide: 1, clicks: [{ target: 'button', at: 2 }] });
+  const cursor = await find(id);
+  const [button, press] = [await find('button'), animationAt(cursor, 2, 54)];
+  const [x, y] = [cursor.x + press.dx, cursor.y + press.dy];
+  assert.ok(x > button.x && x < button.x + button.width && y > button.y && y < button.y + button.height, 'its tip is on the button');
+  assert.equal((await find(ripples[0]!)).animStart, 2);
+
+  await assert.rejects(addCursor({ slide: 1, clicks: [{ target: 'button', at: 0.1 }] }), refused(/No time/));
+  await assert.rejects(addCursor({ slide: 1, clicks: [{ target: 'button', at: 9 }] }), refused(/lasts 5 s/));
+  await assert.rejects(addEffect({ effect: 'ripple', slide: 1 }), refused(/target/));
+});
+
+test('Cursor click: the same cursor goes on to the next element', async () => {
+  const first = await addClick({ slide: 1, target: 'button', at: 0 });
+  assert.equal(first.at, 0.82, 'the first moment it can make');
+  const second = await addClick({ slide: 1, target: 'card', at: 3 });
+  assert.deepEqual([second.id, second.at], [first.id, 3]);
+  assert.equal((await find(first.id)).keyframes.length, 8);
+  await assert.rejects(addClick({ slide: 1, target: 'button', at: 4.95 }), refused(/too short/));
+  await assert.rejects(addClick({ slide: 1, target: first.id, at: 4 }), refused(/Select the element/));
+});
+
+test('morph: an element starts in its old box and ends in its own', async () => {
+  const state = await readCanvas();
+  const page = shownSlide(state.slides, 1, state).elements.find((el) => el.id === 'page')!;
+  const box = animationAt(page, 0, 54).morph!.box;
+  assert.deepEqual([box.x, box.y, box.width, box.height].map(Math.round), [300, 300, 800, 400]);
+  assert.equal(animationAt(page, 0.61, 54).morph, null, 'it is there after 0.6 s');
+});
+
+test('splitting a scene keeps its length and its way in', async () => {
+  await splitScene(2, 1.5);
+  const { slides } = await readCanvas();
+  assert.deepEqual(slides.map((slide) => [slide.duration, slide.transition]), [[5, 'none'], [1.5, 'morph'], [2.5, 'none']]);
+});
+
+test('the check reports text on a background it cannot be read on', async () => {
+  await openCanvas(canvasOf({ elements: [background(), text('Tidak terbaca', { fill: '#E9ECF0', width: 900 })] }));
+  const rules = (await lintSlide(await readCanvas(), 0)).map((finding) => finding.rule);
+  assert.ok(rules.includes('low-contrast'), rules.join());
+});
+
+test('the editor API answers with the new canvas, or with what is wrong', async () => {
+  const post = async (body: unknown) => {
+    const request = new Request('http://localhost/api/canvas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await POST({ request } as Parameters<typeof POST>[0]);
+    return { status: res.status, body: (await res.json()) as { error?: string; slides?: { elements: { effect: string }[] }[] } };
+  };
+  const added = await post({ action: 'add_effect', effect: 'corners', target: 'card' });
+  assert.equal(added.status, 200);
+  assert.ok(added.body.slides![0]!.elements.some((el) => el.effect === 'corners'));
+  assert.equal((await post({ action: 'add_click', target: 'button', at: 1 })).status, 200);
+  assert.equal((await post({ action: 'add_effect', effect: 'sparkles' })).status, 400);
+  assert.match((await post({ action: 'add_effect', effect: 'corners', target: 'nope' })).body.error!, /nope/);
+});
