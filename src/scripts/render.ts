@@ -136,6 +136,8 @@ export interface CanvasElement {
   effect?: string;
   /** What the effect was asked to look like (lib/canvas.ts, effectLookSchema). */
   look?: { strength?: number; color?: string; from?: string };
+  /** Degrees clockwise it is turned around the middle of its box (turn.ts). */
+  rotation?: number;
   /** Its own glow, shadow and corner marks, drawn with it (lib/canvas.ts, elementEffectsSchema). */
   effects?: ElementEffects;
   opacity: number;
@@ -217,6 +219,7 @@ export interface CanvasState {
   } | null;
 }
 
+import { normalTurn, turnOf, turnTransform, turnedBox } from './turn.ts';
 import { cameraMatrix, type AnimIn, type AnimOut, type AnimationState, type CameraKey, type CameraState, type Keyframe, type Morph } from './animation.ts';
 import { renderDiagram } from './diagram.ts';
 import { renderConnector, renderNode } from './nodes.ts';
@@ -777,6 +780,14 @@ function renderShape(el: CanvasElement, siblings: CanvasElement[]): SVGElement {
 
 type Box = Pick<CanvasElement, 'x' | 'y' | 'width' | 'height'>;
 
+/** Something of an element, turned with it. While it morphs, applyAnimation changes the angle. */
+function turned(el: CanvasElement, node: SVGElement): SVGElement {
+  if (!turnOf(el) && !el.morph?.turn) return node;
+  const group = svgEl('g', { transform: turnTransform(el, turnOf(el)), 'data-turn': '' });
+  group.append(node);
+  return group;
+}
+
 /** Where the light of a glow falls: wider than what it lights, but never a fog over the whole slide. */
 const glowCircle = (box: Box, reach: number) => ({ cx: box.x + box.width / 2, cy: box.y + box.height / 2, r: Math.min(Math.max(box.width, box.height) * 0.8, reach) });
 
@@ -786,6 +797,7 @@ const shadowDrop = (blur: number) => blur * 0.7;
 /** The part of the canvas an element and its shadow can take up. */
 export function shadowBox(el: CanvasElement, box: Box = el): Box {
   const blur = el.effects?.shadow?.blur ?? 0;
+  box = turnedBox({ ...box, type: el.type, rotation: el.rotation });
   // Strokes and letters reach a little out of their box.
   const reach = blur * 3 + (el.strokeWidth ?? 0) + (el.type === 'text' ? el.height * 0.4 : 0);
   return { x: box.x - reach, y: box.y - reach, width: box.width + reach * 2, height: box.height + reach * 2 + shadowDrop(blur) };
@@ -799,7 +811,7 @@ export function shadowBox(el: CanvasElement, box: Box = el): Box {
 function withEffects(el: CanvasElement, { glow, shadow, corners }: ElementEffects, shape: SVGElement): SVGElement {
   const group = svgEl('g');
   // Copies of a slide (its thumbnail) are in the same page: the same id is always the same drawing.
-  const key = [el.id, el.x, el.y, el.width, el.height].join('-').replace(/[^\w.-]/g, '');
+  const key = [el.id, el.x, el.y, el.width, el.height, turnOf(el)].join('-').replace(/[^\w.-]/g, '');
   const halo = svgEl('g', { 'data-halo': '' });
   if (glow) {
     const id = `glow-${key}-${glow.fill.replace(/\W/g, '')}-${glow.opacity}`;
@@ -807,7 +819,10 @@ function withEffects(el: CanvasElement, { glow, shadow, corners }: ElementEffect
     for (const [offset, share] of [[0, 1], [0.55, 0.35], [1, 0]] as const) light.append(svgEl('stop', { offset, 'stop-color': glow.fill, 'stop-opacity': glow.opacity * share }));
     halo.append(light, svgEl('circle', { ...glowCircle(el, glow.reach), fill: `url(#${id})`, 'data-glow': '' }));
   }
-  if (corners) halo.append(svgEl('path', { d: cornersAround(el, corners), fill: 'none', stroke: corners.fill, 'stroke-width': corners.stroke, 'data-corners': '' }));
+  if (corners) {
+    const marks = svgEl('path', { d: cornersAround(el, corners), fill: 'none', stroke: corners.fill, 'stroke-width': corners.stroke, 'data-corners': '' });
+    halo.append(turned(el, marks));
+  }
   if (glow || corners) group.append(halo);
   if (!shadow) {
     group.append(shape);
@@ -832,6 +847,11 @@ function withEffects(el: CanvasElement, { glow, shadow, corners }: ElementEffect
 
 const cornersAround = (box: Box, { stroke, gap }: NonNullable<ElementEffects['corners']>) =>
   cornersPath({ x: box.x - gap, y: box.y - gap, width: box.width + gap * 2, height: box.height + gap * 2 }, stroke);
+
+/** Turn an element that is on its way from the scene before to the angle it has there. */
+function turnTo(wrapper: Element, box: Box, degrees: number): void {
+  for (const node of wrapper.querySelectorAll('[data-turn]')) node.setAttribute('transform', turnTransform(box, degrees));
+}
 
 /** Draw the effects for another box, while the element passes through it. */
 function fitEffects(wrapper: Element, el: CanvasElement, box: Box): void {
@@ -860,7 +880,7 @@ function applyHalo(wrapper: Element, state: AnimationState): void {
  * them to find the positions of the two elements it links.
  */
 export function renderElement(el: CanvasElement, siblings: CanvasElement[] = []): SVGElement {
-  const shape = renderShape(el, siblings);
+  const shape = turned(el, renderShape(el, siblings));
   const node = el.effects ? withEffects(el, el.effects, shape) : shape;
   if ((el.opacity ?? 1) < 1) node.setAttribute('opacity', String(el.opacity));
   return node;
@@ -880,7 +900,7 @@ export function renderAnimated(el: CanvasElement, siblings: CanvasElement[] = []
     const body = svgEl('g', { 'data-body': '' });
     body.append(drawn);
     const own = el.animColor || el.fill;
-    const bits = [own, own, '#ffffff'].map((fill, i) => svgEl('path', { 'data-bits': i, fill, 'fill-opacity': [1, 0.55, 0.9][i]! }));
+    const bits = [own, own, '#ffffff'].map((fill, i) => svgEl('path', { 'data-bits': i, transform: turnTransform(el, turnOf(el)), fill, 'fill-opacity': [1, 0.55, 0.9][i]! }));
     wrapper.append(body, ...bits);
   } else if (el.effect === 'ripple') wrapper.append(svgEl('path', { 'data-ripple': '', fill: el.fill }));
   else wrapper.append(drawn);
@@ -980,13 +1000,16 @@ function applyLetters(wrapper: Element, el: CanvasElement, state: AnimationState
 
 /** Draw an element in the box it is passing through on its way from the scene before; returns the transform that puts it there. */
 function morphTransform(wrapper: Element, el: CanvasElement, state: AnimationState): string {
-  const { from, role, radius, fill } = el.morph!;
+  const { from, role, radius, fill, turn = turnOf(el) } = el.morph!;
+  // The short way round.
+  const angle = state.morph ? turn + normalTurn(turnOf(el) - turn) * state.morph.e : turnOf(el);
   const corners = el.effect === 'corners' ? wrapper.querySelector('[data-corners]') : null;
   if (corners) {
     corners.setAttribute('d', cornersPath(state.morph?.box ?? el, el.strokeWidth));
     return '';
   }
   const shape = el.type === 'rect' && role === 'whole' ? wrapper.querySelector('rect') : null;
+  turnTo(wrapper, shape ? (state.morph?.box ?? el) : el, angle);
   if (!state.morph) {
     if (shape) fitEffects(wrapper, el, el);
     if (shape) for (const [name, value] of Object.entries({ x: el.x, y: el.y, width: el.width, height: el.height, rx: el.radius ?? 0, fill: el.fill })) shape.setAttribute(name, String(value));
@@ -995,7 +1018,7 @@ function morphTransform(wrapper: Element, el: CanvasElement, state: AnimationSta
   const { e, box } = state.morph;
   if (shape) {
     // Redrawn, not stretched: its corners stay round.
-    fitEffects(wrapper, el, box);
+    fitEffects(wrapper, { ...el, rotation: angle }, box);
     const rx = (radius ?? 0) + ((el.radius ?? 0) - (radius ?? 0)) * e;
     for (const [name, value] of Object.entries({ x: box.x, y: box.y, width: box.width, height: box.height, rx })) shape.setAttribute(name, value.toFixed(2));
     shape.setAttribute('fill', mixColor(fill ?? el.fill, el.fill, e));

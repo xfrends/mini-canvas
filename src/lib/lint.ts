@@ -10,6 +10,7 @@
  * Used by the MCP server: `add_element` / `update_element` refuse text that would be squeezed,
  * and `check_slide` reports everything for a finished slide.
  */
+import { turnedBox, unturned } from '../scripts/turn.ts';
 import { hasCamera, isAnimated, isTimedStill, outSeconds, wordCount } from '../scripts/animation.ts';
 import { carriedOver } from '../scripts/morph.ts';
 import type { CanvasElement, CanvasState, Slide } from './canvas.ts';
@@ -122,6 +123,11 @@ const SOLID = new Set(['rect', 'circle', 'triangle', 'polygon']);
 const contains = (box: Box, px: number, py: number) =>
   px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + box.height;
 
+const covers = (el: CanvasElement, px: number, py: number) => {
+  const { x, y } = unturned(el, px, py);
+  return contains(el, x, y);
+};
+
 /** False if, in the video, one element has left before the other appears (see scripts/animation.ts). */
 function onScreenTogether(a: CanvasElement, b: CanvasElement): boolean {
   const from = (el: CanvasElement) => (el.animIn !== 'none' ? el.animStart : 0);
@@ -139,7 +145,7 @@ function overlapArea(a: Box, b: Box): number {
 function inkBox(el: CanvasElement, fit: TextFit): Box {
   const width = Math.min(el.width, fit.naturalWidth);
   const x = el.align === 'center' ? el.x + (el.width - width) / 2 : el.align === 'right' ? el.x + el.width - width : el.x;
-  return { x, y: el.y, width, height: el.height };
+  return turnedBox(el, { x, y: el.y, width, height: el.height });
 }
 
 /** What is painted behind the center of `el`: the topmost solid shape below it, an image, or the canvas color. */
@@ -148,7 +154,7 @@ function backdrop(el: CanvasElement, slide: Slide, canvasColor: string): { color
   const cy = el.y + el.height / 2;
   const below = slide.elements.slice(0, slide.elements.indexOf(el)).reverse();
   for (const other of below) {
-    if (!contains(other, cx, cy)) continue;
+    if (!covers(other, cx, cy)) continue;
     if (other.effect) continue; // a finishing layer tints what is behind it, it does not replace it
     if (other.type === 'image' || other.type === 'video') return { color: null }; // a photo: cannot be judged from here
     if (SOLID.has(other.type) && (other.opacity ?? 1) >= 0.6) return { color: other.fill };

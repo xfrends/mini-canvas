@@ -7,6 +7,7 @@
  * - several slides -> carousel
  * Slide numbers are always 1-based (the first slide = 1).
  */
+import { turnOf } from '../scripts/turn.ts';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -418,6 +419,8 @@ export const elementInputSchema = z.object({
   look: effectLookSchema.optional().describe('Set by add_effect; leave it out'),
   effects: elementEffectsSchema.optional().describe('Glow, shadow and corner marks of this element. Set by add_effect; leave it out'),
   pinned: z.boolean().default(false).describe('Video: true = the slide\'s camera does not move it (a title or label that stays put, drawn above everything the camera moves)'),
+  rotation: z.number().finite().min(-360).max(360).optional()
+    .describe('Degrees clockwise the element is turned around the middle of its box (default 0). The box stays that of the element before it is turned: a text to be read bottom to top is a wide box with rotation -90. Not for video clips and connectors'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
   blur: z.number().min(0).max(200).default(0).describe('type "image": blur in px (0 = sharp); for a soft background made of the picture itself'),
@@ -472,6 +475,7 @@ export const elementPatchSchema = z.object({
   match: z.string().trim().max(60).optional(),
   pinned: z.boolean().optional(),
   locked: z.boolean().optional(),
+  rotation: z.number().finite().min(-360).max(360).optional(),
   effect: z.enum(['', ...EFFECTS]).optional(),
   opacity: z.number().min(0).max(1).optional(),
   blur: z.number().min(0).max(200).optional(),
@@ -737,9 +741,15 @@ export function stepHistory(direction: 'undo' | 'redo'): Promise<boolean> {
 
 /** Why an element is outside the canvas, or null if it's fine. */
 export function outOfBoundsReason(
-  el: Pick<CanvasElement, 'x' | 'y' | 'width' | 'height'>,
+  el: Pick<CanvasElement, 'x' | 'y' | 'width' | 'height'> & { type?: string; rotation?: number },
   canvas: Pick<CanvasState, 'width' | 'height'>,
 ): string | null {
+  // The box of a turned element is not where it is seen (a long text standing at the left edge): its middle counts.
+  if (turnOf(el) !== 0) {
+    const [cx, cy] = [el.x + el.width / 2, el.y + el.height / 2];
+    if (cx >= 0 && cy >= 0 && cx <= canvas.width && cy <= canvas.height) return null;
+    return `The middle of the turned element (${Math.round(cx)}, ${Math.round(cy)}) is outside the ${canvas.width}x${canvas.height} canvas.`;
+  }
   const right = el.x + el.width;
   const bottom = el.y + el.height;
   if (el.x < 0 || el.y < 0 || right > canvas.width || bottom > canvas.height) {

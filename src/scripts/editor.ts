@@ -29,6 +29,7 @@ import {
 } from './canvas-view.ts';
 import { around, arranged, guidesFor, snap, unitsOf, type Arrangement, type Box, type Guide } from './arrange.ts';
 import { ICONS } from './diagram.ts';
+import { canTurn, normalTurn, turnOf, turnPoint, turnTransform, turnedBox, unturned } from './turn.ts';
 import { connectorLine, isNetworkKind } from './nodes.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -50,6 +51,8 @@ const fillInput = document.querySelector<HTMLInputElement>('#edit-fill')!;
 const fillHexInput = document.querySelector<HTMLInputElement>('#edit-fill-hex')!;
 const textField = document.querySelector<HTMLElement>('#prop-text-field')!;
 const textInput = document.querySelector<HTMLTextAreaElement>('#edit-text')!;
+const turnField = document.querySelector<HTMLElement>('#prop-turn-field')!;
+const turnInput = document.querySelector<HTMLInputElement>('#prop-turn')!;
 const boxInputs = {
   x: document.querySelector<HTMLInputElement>('#prop-x')!,
   y: document.querySelector<HTMLInputElement>('#prop-y')!,
@@ -104,6 +107,8 @@ let adding = false;
 let draft: CanvasElement | null = null;
 interface Drag {
   handle: Handle | null;
+  /** Being turned: the angle from its middle to where the pointer took hold, less its own. */
+  turnFrom?: number;
   startX: number;
   startY: number;
   /** The elements being moved, as they were; the one being resized. */
@@ -185,6 +190,7 @@ function hits(el: CanvasElement, x: number, y: number, list: CanvasElement[]): b
     const reach = el.strokeWidth / 2 + 6 * unitsPerPixel();
     return distanceToSegment(x, y, line.x1, line.y1, line.x2, line.y2) <= reach;
   }
+  ({ x, y } = unturned(el, x, y));
   if (x < el.x || y < el.y || x > el.x + el.width || y > el.y + el.height) return false;
   if (el.type !== 'circle') return true;
   const dx = (x - (el.x + el.width / 2)) / (el.width / 2);
@@ -222,9 +228,9 @@ function elementsWithDraft(): CanvasElement[] {
   });
 }
 
-/** The box that represents the element on screen; for a connector = its line's bounding box. */
+/** The box around the element as it is seen on screen; for a connector = its line's bounding box. */
 function visualBox(el: CanvasElement): Box {
-  if (el.type !== 'connector') return el;
+  if (el.type !== 'connector') return turnedBox(el);
   const line = connectorLine(el, elementsWithDraft());
   if (!line) return el;
   return {
@@ -240,7 +246,8 @@ function handlePx(box: Box): number {
   return COARSE && Math.min(box.width, box.height) / unitsPerPixel() >= HANDLE_PX_TOUCH * 4 ? HANDLE_PX_TOUCH : HANDLE_PX;
 }
 
-function handleAt(box: Box, x: number, y: number): Handle | null {
+function handleAt(box: CanvasElement, x: number, y: number): Handle | null {
+  ({ x, y } = unturned(box, x, y));
   // The hit area is wider than the handle, but on a small element it leaves the middle free to drag it.
   const short = Math.min(box.width, box.height) / unitsPerPixel();
   const slack = COARSE ? clamp(short / 6, 3, 14) : 3;
@@ -252,6 +259,36 @@ function handleAt(box: Box, x: number, y: number): Handle | null {
   }
   return null;
 }
+
+/** Turning sticks to the eighths of a circle when this close to one (degrees); with Shift it goes in steps. */
+const TURN_SNAP = 3;
+const TURN_STEP = 15;
+
+/**
+ * Where the round handle that turns an element is: a little off the middle of a side, the first one
+ * where it is on the canvas, or else inside the element.
+ */
+function turnHandle(el: CanvasElement): { x: number; y: number; from: { x: number; y: number }; r: number } {
+  const state = getState();
+  const unit = unitsPerPixel();
+  const r = (COARSE ? 11 : 6) * unit;
+  const off = (COARSE ? 34 : 22) * unit;
+  const [cx, cy] = [el.x + el.width / 2, el.y + el.height / 2];
+  const place = (hx: number, hy: number, out: number) => {
+    const at = (away: number) => turnPoint(cx + hx * (el.width / 2 + away), cy + hy * (el.height / 2 + away), turnOf(el), cx, cy);
+    return { ...at(out), from: at(0), r };
+  };
+  const spots = ([[0, 1], [1, 0], [-1, 0], [0, -1]] as const).map(([hx, hy]) => place(hx, hy, off));
+  return spots.find(({ x, y }) => state && x >= r && y >= r && x <= state.width - r && y <= state.height - r) ?? place(0, 1, -off);
+}
+
+function onTurnHandle(el: CanvasElement, x: number, y: number): boolean {
+  if (!canTurn(el)) return false;
+  const spot = turnHandle(el);
+  return Math.hypot(x - spot.x, y - spot.y) <= spot.r + (COARSE ? 8 : 4) * unitsPerPixel();
+}
+
+const angleTo = (el: Box, x: number, y: number) => (Math.atan2(y - (el.y + el.height / 2), x - (el.x + el.width / 2)) * 180) / Math.PI;
 
 /** Convert any CSS color (name, rgb(), #abc) to #rrggbb for <input type="color">. */
 const colorProbe = document.createElement('canvas').getContext('2d');
@@ -287,7 +324,7 @@ function placeQuickActions(box: Box): void {
 const ACCENT = '#2f6bff';
 const GUIDE = '#ff3d8b';
 
-function overlayNode(name: 'rect' | 'line' | 'circle', attrs: Record<string, string | number>): SVGElement {
+function overlayNode(name: 'rect' | 'line' | 'circle' | 'text', attrs: Record<string, string | number>): SVGElement {
   const node = document.createElementNS(SVG_NS, name);
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
   return node;
@@ -300,6 +337,7 @@ function outline(el: CanvasElement, unit: number): SVGElement[] {
     return [
       overlayNode('rect', {
         x, y, width, height,
+        transform: turnTransform(el, turnOf(el)),
         fill: 'none',
         stroke: el.locked ? '#8a8f98' : ACCENT,
         'stroke-width': 1.5 * unit,
@@ -345,11 +383,24 @@ function drawOverlay(): void {
           y: only.y + (only.height * (handle.hy + 1)) / 2 - size / 2,
           width: size,
           height: size,
+          transform: turnTransform(only, turnOf(only)),
           fill: '#ffffff',
           stroke: ACCENT,
           'stroke-width': 1.5 * unit,
         }),
       );
+    }
+    if (canTurn(only)) {
+      const { x, y, from, r } = turnHandle(only);
+      group.append(
+        overlayNode('line', { x1: from.x, y1: from.y, x2: x, y2: y, stroke: ACCENT, 'stroke-width': 1.5 * unit }),
+        overlayNode('circle', { cx: x, cy: y, r, fill: '#ffffff', stroke: ACCENT, 'stroke-width': 1.5 * unit, 'data-turn-handle': '' }),
+      );
+      if (drag?.moved && drag.turnFrom !== undefined) {
+        const label = overlayNode('text', { x: x + (x - from.x) * 1.1, y: y + (y - from.y) * 1.1, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 14 * unit, 'font-family': 'sans-serif', 'font-weight': 700, fill: ACCENT, stroke: '#ffffff', 'stroke-width': 4 * unit, 'paint-order': 'stroke' });
+        label.textContent = `${Math.round(turnOf(only))}°`;
+        group.append(label);
+      }
     }
   }
   for (const { axis, at, from, to, margin } of guides) {
@@ -408,6 +459,8 @@ function syncPanel(): void {
   syncLock(locked);
   deleteBtn.disabled = locked;
   for (const input of Object.values(boxInputs)) input.disabled = locked;
+  turnInput.disabled = locked;
+  turnField.hidden = !canTurn(el);
   colorField.hidden = el.type === 'image' || el.type === 'video'; // pictures have no fill color
   renderPalette();
   // Don't overwrite a field the user is typing in.
@@ -421,6 +474,7 @@ function syncPanel(): void {
   for (const key of ['x', 'y', 'width', 'height'] as const) {
     if (idle(boxInputs[key])) boxInputs[key].value = String(Math.round(el[key] * 100) / 100);
   }
+  if (idle(turnInput)) turnInput.value = String(turnOf(el));
 }
 
 function syncLock(locked: boolean): void {
@@ -484,6 +538,26 @@ function openPanel(): void {
   document.dispatchEvent(new CustomEvent('mini-canvas:open-panel'));
 }
 
+/** An element at another angle; one that is upright again is put back inside the canvas. */
+function atTurn(el: CanvasElement, degrees: number, state: CanvasState): CanvasElement {
+  const rotation = normalTurn(degrees);
+  return { ...el, rotation, ...(rotation === 0 && turnOf(el) !== 0 ? roundBox(moved({ ...el, rotation: 0 }, 0, 0, state)) : {}) };
+}
+
+const placeOf = ({ x, y, width, height, rotation }: CanvasElement) => ({ x, y, width, height, ...(rotation === undefined ? {} : { rotation }) });
+
+async function applyTurn(): Promise<void> {
+  const el = selectedElement();
+  const state = getState();
+  const value = Number(turnInput.value);
+  if (!el || !state || turnInput.value.trim() === '' || !Number.isFinite(value)) return syncPanel();
+  await flushPending();
+  await commit(el.id, placeOf(atTurn(el, value, state)));
+  const saved = selectedElement();
+  if (saved) turnInput.value = String(turnOf(saved));
+  syncPanel();
+}
+
 /** Apply the number from the X/Y/Width/Height fields, clamped to stay inside the canvas. */
 async function applyBoxInput(key: keyof typeof boxInputs): Promise<void> {
   const el = selectedElement();
@@ -492,11 +566,17 @@ async function applyBoxInput(key: keyof typeof boxInputs): Promise<void> {
   if (!el || !state || boxInputs[key].value.trim() === '' || !Number.isFinite(value)) return syncPanel();
 
   await flushPending();
-  const box: Box = { x: el.x, y: el.y, width: el.width, height: el.height };
-  if (key === 'x') box.x = clamp(value, 0, state.width - box.width);
-  if (key === 'y') box.y = clamp(value, 0, state.height - box.height);
-  if (key === 'width') box.width = clamp(value, MIN_SIZE, state.width - Math.max(box.x, 0));
-  if (key === 'height') box.height = clamp(value, MIN_SIZE, state.height - Math.max(box.y, 0));
+  let box: Box = { x: el.x, y: el.y, width: el.width, height: el.height };
+  if (turnOf(el) !== 0) {
+    if (key === 'width' || key === 'height') box[key] = clamp(value, MIN_SIZE, Math.max(state.width, state.height));
+    else box[key] = value;
+    box = moved({ ...el, ...box }, 0, 0, state);
+  } else {
+    if (key === 'x') box.x = clamp(value, 0, state.width - box.width);
+    if (key === 'y') box.y = clamp(value, 0, state.height - box.height);
+    if (key === 'width') box.width = clamp(value, MIN_SIZE, state.width - Math.max(box.x, 0));
+    if (key === 'height') box.height = clamp(value, MIN_SIZE, state.height - Math.max(box.y, 0));
+  }
   await commit(el.id, box);
   // Show the value that was actually saved (possibly clamped), even if the field still has focus.
   const saved = selectedElement();
@@ -624,7 +704,24 @@ function resized(orig: Box, handle: Handle, dx: number, dy: number, state: Canva
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-function moved(orig: Box, dx: number, dy: number, state: CanvasState): Box {
+/** Resize a turned element: the pointer is followed along its own sides, and the opposite side stays where it is. */
+function resizedTurned(orig: CanvasElement, handle: Handle, dx: number, dy: number, state: CanvasState): Box {
+  const turn = turnOf(orig);
+  const by = turnPoint(dx, dy, -turn);
+  const longest = Math.max(state.width, state.height);
+  const width = Math.round(clamp(orig.width + handle.hx * by.x, MIN_SIZE, longest));
+  const height = Math.round(clamp(orig.height + handle.hy * by.y, MIN_SIZE, longest));
+  const shift = turnPoint((handle.hx * (width - orig.width)) / 2, (handle.hy * (height - orig.height)) / 2, turn);
+  const box = { x: orig.x + (orig.width - width) / 2 + shift.x, y: orig.y + (orig.height - height) / 2 + shift.y, width, height };
+  return { ...box, x: Math.round(box.x * 10) / 10, y: Math.round(box.y * 10) / 10 };
+}
+
+function moved(orig: Box & { type?: string; rotation?: number }, dx: number, dy: number, state: CanvasState): Box {
+  if (turnOf(orig) !== 0) {
+    // Its middle stays on the canvas (lib/canvas.ts, outOfBoundsReason).
+    const { width, height } = orig;
+    return { x: clamp(orig.x + dx, -width / 2, state.width - width / 2), y: clamp(orig.y + dy, -height / 2, state.height - height / 2), width, height };
+  }
   // An element that (after a conversion without fitting) is larger than the canvas is shrunk first.
   const width = Math.min(orig.width, state.width);
   const height = Math.min(orig.height, state.height);
@@ -712,12 +809,13 @@ function onPointerDown(event: PointerEvent): void {
   if (!state) return;
   const current = selectedElement();
   const resizable = current && canMove(current) ? current : null;
-  const handle = resizable ? handleAt(resizable, x, y) : null;
-  const target = handle ? resizable : elementAt(x, y);
+  const turning = resizable !== null && onTurnHandle(resizable, x, y);
+  const handle = resizable && !turning ? handleAt(resizable, x, y) : null;
+  const target = handle || turning ? resizable : elementAt(x, y);
   const more = event.shiftKey || adding;
 
   // An empty part, or a background: a box to select with, unless it stays a click.
-  if (!handle && (!target || covers(target, state))) return startMarquee(event, more ? getSelectedIds() : [], more ? null : (target?.id ?? null));
+  if (!handle && !turning && (!target || covers(target, state))) return startMarquee(event, more ? getSelectedIds() : [], more ? null : (target?.id ?? null));
   if (!target) return;
 
   // A click on one of the selected elements changes the selection only once it is let go without
@@ -726,14 +824,14 @@ function onPointerDown(event: PointerEvent): void {
   if (!getSelectedIds().includes(target.id)) {
     if (more) toggleSelected(target.id);
     else select(target.id);
-  } else if (more && !handle) onClick = () => toggleSelected(target.id);
+  } else if (more && !handle && !turning) onClick = () => toggleSelected(target.id);
   else if (many.length > 0) onClick = () => select(target.id);
 
   void flushPending();
   // A connector can't be dragged: its position is set by the elements it connects.
   // A locked element is selected (to unlock or style it) but stays where it is.
-  const origs = handle ? [target] : canMove(target) ? selectedElements().filter(canMove) : [];
-  drag = { handle, startX: x, startY: y, origs, moved: false, onClick, since: performance.now() };
+  const origs = handle || turning ? [target] : canMove(target) ? selectedElements().filter(canMove) : [];
+  drag = { handle, ...(turning ? { turnFrom: angleTo(target, x, y) - turnOf(target) } : {}), startX: x, startY: y, origs, moved: false, onClick, since: performance.now() };
   svg.setPointerCapture(event.pointerId);
   holdUpdates(true);
   event.preventDefault();
@@ -761,7 +859,10 @@ function dragMarquee(x: number, y: number, state: CanvasState): void {
   if (!marquee.moved && Math.hypot(x - marquee.startX, y - marquee.startY) < 3 * unitsPerPixel()) return;
   Object.assign(marquee, { x, y, moved: true });
   const box = marqueeBox(marquee);
-  const touched = pickable(state).filter((el) => el.x < box.x + box.width && el.x + el.width > box.x && el.y < box.y + box.height && el.y + el.height > box.y);
+  const touched = pickable(state).filter((el) => {
+    const seen = visualBox(el);
+    return seen.x < box.x + box.width && seen.x + seen.width > box.x && seen.y < box.y + box.height && seen.y + seen.height > box.y;
+  });
   selectAll([...new Set([...marquee.base, ...touched.map((el) => el.id)])]);
 }
 
@@ -785,7 +886,13 @@ function onPointerMove(event: PointerEvent): void {
       return;
     }
     const current = selectedElement();
-    const handle = current && canMove(current) ? handleAt(current, x, y) : null;
+    if (current && canMove(current) && onTurnHandle(current, x, y)) {
+      svg.style.cursor = 'grab';
+      return;
+    }
+    const pulled = current && canMove(current) ? handleAt(current, x, y) : null;
+    // The arrows of the cursor turn with the element, in eighths.
+    const handle = pulled && current ? HANDLES[(HANDLES.indexOf(pulled) + Math.round(turnOf(current) / 45) + 8) % 8]! : null;
     const under = elementAt(x, y);
     svg.style.cursor = handle ? handle.cursor : !under || (state && covers(under, state)) ? 'default' : under.type === 'connector' || under.locked ? 'pointer' : 'move';
     return;
@@ -802,7 +909,22 @@ function onPointerMove(event: PointerEvent): void {
   // Ctrl (or Cmd) held: the element goes exactly where the pointer does.
   const reach = event.ctrlKey || event.metaKey ? 0 : SNAP_PX * unitsPerPixel();
   const ids = new Set(origs.map((el) => el.id));
-  const others = activeElements().filter((el) => !ids.has(el.id) && !el.effect && el.type !== 'connector' && !covers(el, state));
+  const [first] = origs;
+  if (drag.turnFrom !== undefined) {
+    svg.style.cursor = 'grabbing';
+    let angle = angleTo(first!, x, y) - drag.turnFrom;
+    const eighth = Math.round(angle / 45) * 45;
+    if (event.shiftKey) angle = Math.round(angle / TURN_STEP) * TURN_STEP;
+    else if (reach > 0 && Math.abs(angle - eighth) <= TURN_SNAP) angle = eighth;
+    draft = atTurn(first!, Math.round(angle), state);
+    return showDragDraft();
+  }
+  if (handle && turnOf(first!) !== 0) {
+    draft = { ...first!, ...resizedTurned(first!, handle, dx, dy, state) };
+    return showDragDraft();
+  }
+  const others = activeElements().filter((el) => !ids.has(el.id) && !el.effect && el.type !== 'connector' && !covers(el, state)).map(visualBox);
+  if (origs.some((el) => turnOf(el) !== 0)) return dragTurned(origs, others, dx, dy, state, reach);
   const start = around(origs);
   const free = handle ? resized(start, handle, dx, dy, state) : moved(start, dx, dy, state);
   const pull = reach > 0 ? snap(free, others, state, reach, handle ?? undefined) : { dx: 0, dy: 0 };
@@ -810,6 +932,29 @@ function onPointerMove(event: PointerEvent): void {
   guides = reach > 0 ? guidesFor(box, others, state, handle ?? undefined) : [];
   if (origs.length === 1) draft = { ...origs[0]!, ...box };
   else drafts = origs.map((el) => ({ ...el, x: el.x + box.x - start.x, y: el.y + box.y - start.y }));
+  showDragDraft();
+}
+
+/** As far as all of the elements can go of a way to move them together. */
+const allowedShift = (elements: CanvasElement[], by: { dx: number; dy: number }, state: CanvasState) =>
+  elements.reduce((far, el) => {
+    const to = moved(el, far.dx, far.dy, state);
+    return { dx: to.x - el.x, dy: to.y - el.y };
+  }, by);
+
+/** Move elements of which some are turned: they stick to the guides by the box around what is seen. */
+function dragTurned(origs: CanvasElement[], others: Box[], dx: number, dy: number, state: CanvasState, reach: number): void {
+  const seen = around(origs.map(visualBox));
+  const shifted = (by: { dx: number; dy: number }) => ({ ...seen, x: seen.x + by.dx, y: seen.y + by.dy });
+  let by = allowedShift(origs, { dx, dy }, state);
+  if (reach > 0) {
+    const pull = snap(shifted(by), others, state, reach);
+    by = allowedShift(origs, { dx: by.dx + pull.dx, dy: by.dy + pull.dy }, state);
+  }
+  const placed = origs.map((el) => ({ ...el, x: Math.round((el.x + by.dx) * 10) / 10, y: Math.round((el.y + by.dy) * 10) / 10 }));
+  guides = reach > 0 ? guidesFor(shifted(by), others, state) : [];
+  if (placed.length === 1) draft = placed[0]!;
+  else drafts = placed;
   showDragDraft();
 }
 
@@ -845,8 +990,7 @@ async function onPointerUp(event: PointerEvent): Promise<void> {
 
   guides = [];
   if (finished.moved && draft) {
-    const { x, y, width, height } = draft;
-    await commit(draft.id, { x, y, width, height });
+    await commit(draft.id, placeOf(draft));
   } else if (finished.moved && drafts.length > 0) {
     await commitMany(drafts.map(({ id, x, y }) => ({ id, patch: { x, y } })));
   } else if (!finished.moved && performance.now() - finished.since < LONG_PRESS_MS) finished.onClick?.();
@@ -1102,9 +1246,10 @@ export async function arrangeSelected(how: Arrangement): Promise<void> {
   const picked = selectedElements().filter((el) => el.type !== 'connector');
   const free = picked.filter(canMove);
   const spread = how.startsWith('spread');
-  const units = unitsOf(free);
-  const outer = units.map(([first]) => free[first!]!);
-  const at = arranged(outer, how, spread ? undefined : around(picked));
+  const seen = free.map(visualBox);
+  const units = unitsOf(seen);
+  const outer = units.map(([first]) => seen[first!]!);
+  const at = arranged(outer, how, spread ? undefined : around(picked.map(visualBox)));
   await commitMany(
     units.flatMap((unit, u) => {
       const [dx, dy] = [at[u]!.x - outer[u]!.x, at[u]!.y - outer[u]!.y];
@@ -1227,8 +1372,13 @@ export async function pasteClipboard(): Promise<void> {
   }
   // On a slide that already has something at that exact spot, step aside so the copies are seen.
   const own = placed(clip.elements);
-  const start = around(own);
   const first = own[0]!;
+  if (own.some((el) => turnOf(el) !== 0)) {
+    let by = allowedShift(own, { dx: 0, dy: 0 }, state);
+    for (let i = 0; i < 12 && list.some((e) => Math.abs(e.x - first.x - by.dx) < 1 && Math.abs(e.y - first.y - by.dy) < 1); i++) by = allowedShift(own, { dx: by.dx + 24, dy: by.dy + 24 }, state);
+    return insertCopies(clip.elements, by.dx, by.dy);
+  }
+  const start = around(own);
   let box = moved(start, 0, 0, state);
   const taken = () => list.some((e) => e.x === Math.round(first.x + box.x - start.x) && e.y === Math.round(first.y + box.y - start.y));
   for (let i = 0; i < 12 && taken(); i++) {
@@ -1247,6 +1397,10 @@ export async function duplicateSelected(): Promise<void> {
   const elements = selectionToCopy();
   const state = getState();
   if (elements.length === 0 || !state) return;
+  if (elements.some((el) => turnOf(el) !== 0)) {
+    const by = allowedShift(placed(elements), { dx: 24, dy: 24 }, state);
+    return insertCopies(elements, by.dx, by.dy);
+  }
   const start = around(placed(elements));
   const box = moved(start, 24, 24, state);
   await insertCopies(elements, box.x - start.x, box.y - start.y);
@@ -1256,6 +1410,10 @@ async function nudge(dx: number, dy: number): Promise<void> {
   const state = getState();
   const free = selectedElements().filter(canMove);
   if (free.length === 0 || !state) return;
+  if (free.some((el) => turnOf(el) !== 0)) {
+    const by = allowedShift(free, { dx, dy }, state);
+    return commitMany(free.map((el) => ({ id: el.id, patch: { x: el.x + by.dx, y: el.y + by.dy } })));
+  }
   const start = around(free);
   const box = roundBox(moved(start, dx, dy, state));
   if (free.length === 1) return commit(free[0]!.id, box);
@@ -1338,6 +1496,7 @@ export function initEditor(): void {
   });
   fillHexInput.addEventListener('input', applyFillText);
   fillHexInput.addEventListener('blur', () => void flushPending().then(syncPanel));
+  turnInput.addEventListener('change', () => void applyTurn());
   for (const key of Object.keys(boxInputs) as (keyof typeof boxInputs)[]) {
     boxInputs[key].addEventListener('change', () => void applyBoxInput(key));
   }

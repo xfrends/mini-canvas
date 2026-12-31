@@ -250,6 +250,9 @@ the **Share link**.
   **Select more** in the small bar, then tap the others. They are moved, nudged, copied, duplicated,
   locked and deleted together (one undo), and the toolbar lines them up: left, centers, right, top,
   middles, bottom, and equal space between three or more. What lies inside a selected card moves with it.
+- **Turn**: drag the round handle next to the selected element. It sticks to eighths of a circle; Shift
+  turns in steps of 15°, Ctrl freely. The exact angle is **Turn (°)** in Properties. Video clips and
+  connectors stay upright.
 - **Guides**: an element that is dragged or resized sticks to the edges and middle of the canvas, its 5%
   margin, and the edges and middles of other elements; a pink line shows with what. Hold `Ctrl` to
   place it freely.

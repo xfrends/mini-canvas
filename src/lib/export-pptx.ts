@@ -9,6 +9,7 @@
  * transparent PNG rendered by the same renderer as the slide, at the same spot, so the slide looks
  * the same and the rest stays editable.
  */
+import { turnOf } from '../scripts/turn.ts';
 import JSZip from 'jszip';
 import PptxGenJS from 'pptxgenjs';
 import { lineEndpoints } from '../scripts/render.ts';
@@ -57,6 +58,9 @@ function backgroundOf(state: CanvasState, slide: Slide): Element | undefined {
 
 // ---------- Native objects ----------
 
+/** PowerPoint turns a box around its middle too, clockwise from 0 to 360. */
+const turn = (el: Element): { rotate?: number } => (turnOf(el) ? { rotate: (turnOf(el) + 360) % 360 } : {});
+
 async function addText(target: PptxSlide, el: Element): Promise<void> {
   if (!el.text?.trim()) return;
   const rows = el.text.split('\n');
@@ -68,6 +72,7 @@ async function addText(target: PptxSlide, el: Element): Promise<void> {
   const { color: hex, transparency } = color(el.fill, el.opacity ?? 1);
   target.addText(el.uppercase ? el.text.toUpperCase() : el.text, {
     ...box(el),
+    ...turn(el),
     fontFace: FONT_FACES[el.fontFamily] ?? FONT_FACES.sans,
     fontSize: Math.max(1, Math.round(pt(rowHeight * 0.8 * shrink) * 10) / 10),
     lineSpacing: pt(rowHeight),
@@ -86,7 +91,7 @@ async function addText(target: PptxSlide, el: Element): Promise<void> {
 
 function addShape(target: PptxSlide, pptx: PptxGenJS, el: Element): void {
   const fill = color(el.fill, el.opacity ?? 1);
-  const common = { ...box(el), fill, line: { type: 'none' as const } };
+  const common = { ...box(el), ...turn(el), fill, line: { type: 'none' as const } };
   switch (el.type) {
     case 'rect': {
       const radius = Math.min(el.radius ?? 0, el.width / 2, el.height / 2);
@@ -182,6 +187,7 @@ async function addPicture(target: PptxSlide, el: Element): Promise<boolean> {
   if (!upload || !size) return false;
   target.addImage({
     data: `data:${upload.mime};base64,${upload.bytes.toString('base64')}`,
+    ...turn(el),
     x: inch(el.x),
     y: inch(el.y),
     w: inch(size.width), // the picture's own size: the crop is worked out from it
@@ -225,10 +231,10 @@ async function addElement(target: PptxSlide, pptx: PptxGenJS, state: CanvasState
       return el.shape === 'callout' || el.shape === 'cursor' ? addRendered(target, state, slide, el) : addShape(target, pptx, el);
     case 'line':
     case 'arrow':
-      return addLine(target, pptx, el);
+      return turnOf(el) ? addRendered(target, state, slide, el) : addLine(target, pptx, el);
     case 'table':
-      // PowerPoint tables have no transparency of their own.
-      return (el.opacity ?? 1) < 1 ? addRendered(target, state, slide, el) : addTable(target, el);
+      // PowerPoint tables have no transparency of their own, and cannot be turned.
+      return (el.opacity ?? 1) < 1 || turnOf(el) ? addRendered(target, state, slide, el) : addTable(target, el);
     case 'image':
       if (el.src && (await addPicture(target, el))) return;
       return addRendered(target, state, slide, el);

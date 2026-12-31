@@ -9,6 +9,7 @@
  * old one's elements still in it. So this file turns a slide into the slide to draw, and the
  * browser preview, the MP4 export and the still pictures all draw that. No DOM here.
  */
+import { turnOf } from './turn.ts';
 import { animationAt, cameraAt, cameraMatrix, cameraTrack, hasCamera, isAnimated, travelFor, type Box } from './animation.ts';
 import type { CanvasElement, Slide } from './render.ts';
 
@@ -81,10 +82,10 @@ export function shownSlide<S extends Slide>(slides: readonly S[], index: number,
       const whole = el.type === twin.el.type && (el.type === 'rect' || sameLook(el, twin.el));
       const morph = { from: twin.end.box, to, seconds };
       if (!whole) movingOut.set(el.id, { ...twin.el, id: `${twin.el.id}-was`, animIn: 'none', animEnd: 0, animOut: 'none', keyframes: [], pinned: el.pinned, morph: { ...morph, role: 'out' } });
-      return { ...el, animIn: 'none', animStart: 0, morph: { ...morph, role: whole ? 'whole' : 'in', radius: (twin.el.radius ?? 0) * twin.end.scale, fill: twin.el.fill } };
+      return { ...el, animIn: 'none', animStart: 0, morph: { ...morph, role: whole ? 'whole' : 'in', radius: (twin.el.radius ?? 0) * twin.end.scale, fill: twin.el.fill, ...(whole ? { turn: turnOf(twin.el) } : {}) } };
     }
     // The same thing in the same place: it was there and it stays.
-    const still = old.find((o) => !gone.has(o.el) && !o.name && sameLook(o.el, el) && Math.abs(o.end.box.x - el.x) < 0.5 && Math.abs(o.end.box.y - el.y) < 0.5 && Math.abs(o.end.box.width - el.width) < 0.5 && Math.abs(o.end.box.height - el.height) < 0.5 && (o.el.radius ?? 0) === (el.radius ?? 0) && o.end.rotate === 0 && o.end.opacity > 0.98);
+    const still = old.find((o) => !gone.has(o.el) && !o.name && sameLook(o.el, el) && turnOf(o.el) === turnOf(el) && Math.abs(o.end.box.x - el.x) < 0.5 && Math.abs(o.end.box.y - el.y) < 0.5 && Math.abs(o.end.box.width - el.width) < 0.5 && Math.abs(o.end.box.height - el.height) < 0.5 && (o.el.radius ?? 0) === (el.radius ?? 0) && o.end.rotate === 0 && o.end.opacity > 0.98);
     if (still && !el.keyframes?.length) {
       gone.set(still.el, el.id);
       stayed.add(el.id);

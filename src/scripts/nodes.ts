@@ -5,6 +5,7 @@
  * A connector stores no coordinates: its line is computed from the positions of the
  * `from` and `to` elements every time it is drawn, so it follows when an element is moved.
  */
+import { turnOf, turnPoint } from './turn.ts';
 import { ICONS } from './diagram.ts';
 import type { CanvasElement } from './render.ts';
 
@@ -131,6 +132,9 @@ function edgePoint(target: CanvasElement, dx: number, dy: number, gap: number): 
   const cy = target.y + target.height / 2;
   const halfW = target.width / 2 + gap;
   const halfH = target.height / 2 + gap;
+  // Worked out on the element as if it were upright, then turned with it.
+  const turn = turnOf(target);
+  ({ x: dx, y: dy } = turnPoint(dx, dy, -turn));
   let t: number;
   if (target.type === 'node' && target.kind === 'decision') {
     t = 1 / (Math.abs(dx) / halfW + Math.abs(dy) / halfH || 1); // diamond
@@ -140,7 +144,8 @@ function edgePoint(target: CanvasElement, dx: number, dy: number, gap: number): 
     t = Math.min(dx ? halfW / Math.abs(dx) : Infinity, dy ? halfH / Math.abs(dy) : Infinity); // box
   }
   if (!Number.isFinite(t)) t = 0;
-  return [cx + dx * t, cy + dy * t];
+  const edge = turnPoint(dx * t, dy * t, turn);
+  return [cx + edge.x, cy + edge.y];
 }
 
 /**
