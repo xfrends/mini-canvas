@@ -20,6 +20,9 @@ const title = document.querySelector<HTMLElement>('#side-title')!;
 const closeBtn = document.querySelector<HTMLButtonElement>('#side-close')!;
 const panes = [...document.querySelectorAll<HTMLElement>('.pane[data-pane]')];
 
+/** The tab that is open, or null when the side panel is closed. */
+export const openTab = (): string | null => tabs.find((t) => t.getAttribute('aria-pressed') === 'true')?.dataset.tab ?? null;
+
 /** Show a tab, or close the side panel when `tab` is null. */
 export function showTab(tab: string | null): void {
   const known = tabs.some((t) => t.dataset.tab === tab) ? tab : null;

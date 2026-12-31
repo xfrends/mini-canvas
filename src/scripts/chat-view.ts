@@ -7,6 +7,7 @@
  */
 import { onCanvasChange, refreshCanvas } from './canvas-view.ts';
 import { askDesignSystem } from './design-system.ts';
+import { openTab } from './sidebar.ts';
 
 interface DesignInfo {
   id: string;
@@ -350,12 +351,21 @@ const postDesign = (body: Record<string, unknown>) =>
     body: JSON.stringify(body),
   });
 
+/**
+ * Open another design (`request`), then the chat, ready to write in. That can take a moment on a
+ * busy server: a tab the user opened or closed in the meantime stays as they left it.
+ */
+async function openWithChat(request: () => Promise<boolean>): Promise<void> {
+  const before = openTab();
+  if (!(await request()) || openTab() !== before) return;
+  showTab('chat');
+  input.focus();
+}
+
 /** Switch designs: its canvas and conversation are loaded too. */
 async function switchDesign(id: string): Promise<void> {
   if (turnId) return; // do not switch while the agent is still answering
-  if (id !== activeId) await postDesign({ action: 'switch', id });
-  showTab('chat');
-  input.focus();
+  await openWithChat(async () => id === activeId || postDesign({ action: 'switch', id }));
 }
 
 /**
@@ -378,10 +388,7 @@ async function newDesign(): Promise<void> {
   if (!preset) return;
   const designSystem = await askDesignSystem({ title: 'New design: design system', submit: 'Create design' });
   if (!designSystem) return;
-  if (await postDesign({ action: 'new', designSystem, preset })) {
-    showTab('chat');
-    input.focus();
-  }
+  await openWithChat(() => postDesign({ action: 'new', designSystem, preset }));
 }
 
 async function renameDesign(design: DesignInfo): Promise<void> {
@@ -393,10 +400,7 @@ async function renameDesign(design: DesignInfo): Promise<void> {
 /** Copy a design (canvas + design system); the copy opens right away with an empty conversation. */
 async function duplicateDesign(design: DesignInfo): Promise<void> {
   if (turnId) return;
-  if (await postDesign({ action: 'duplicate', id: design.id })) {
-    showTab('chat');
-    input.focus();
-  }
+  await openWithChat(() => postDesign({ action: 'duplicate', id: design.id }));
 }
 
 async function removeDesign(design: DesignInfo): Promise<void> {

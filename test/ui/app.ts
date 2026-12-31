@@ -110,10 +110,10 @@ const STYLE = `# Test style
 - Accent: #FFB020
 `;
 
-/** Make a project and a design in it the way a user does, and work on it. Errors in the page fail the test. */
-async function newDesign(page: Page, kind: 'thumbnail' | 'youtube', use: (editor: Editor) => Promise<void>): Promise<void> {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+type Kind = 'thumbnail' | 'youtube';
+
+/** Make a project and ask for a design in it, the way a user does. The server may still be making it afterwards. */
+export async function askForDesign(page: Page, kind: Kind): Promise<void> {
   await page.goto('/');
   await page.locator('[data-do="new-project"]:visible').first().click();
   await page.locator('#name-input').fill('Browser test');
@@ -127,6 +127,13 @@ async function newDesign(page: Page, kind: 'thumbnail' | 'youtube', use: (editor
   await page.locator('#ds-file').setInputFiles({ name: 'style.md', mimeType: 'text/markdown', buffer: Buffer.from(STYLE) });
   await page.locator('#ds-submit').click();
   await expect(page.locator('#ds-dialog')).toBeHidden();
+}
+
+/** Work on a new design. Errors in the page fail the test. */
+async function newDesign(page: Page, kind: Kind, use: (editor: Editor) => Promise<void>): Promise<void> {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await askForDesign(page, kind);
   // The design is made on the server; when it is there, the editor opens the chat to write in.
   await expect(page.locator('#input')).toBeFocused();
   await expect(page.locator('body')).toHaveAttribute('data-mode', kind === 'youtube' ? 'video' : 'slides');
