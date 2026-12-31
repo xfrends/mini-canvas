@@ -14,6 +14,7 @@
  * first with the Convert button.
  */
 import { getRenderedCanvas, onCanvasChange, type CanvasState, type Slide } from './canvas-view.ts';
+import { embeddedFonts } from './fonts.ts';
 import { saveBlob } from './native-app.ts';
 import { createZip } from './zip.ts';
 
@@ -94,6 +95,9 @@ async function buildExportSvg(
   root.append(inner);
 
   await inlineImages(root);
+  const fonts = document.createElementNS(SVG_NS, 'style');
+  fonts.textContent = `text{text-rendering:geometricPrecision}${await embeddedFonts(root)}`; // as in app.css
+  root.prepend(fonts);
   return new XMLSerializer().serializeToString(root);
 }
 

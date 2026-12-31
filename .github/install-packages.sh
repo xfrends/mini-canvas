@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs what the tests need on GitHub's Ubuntu: ffmpeg for the videos, and the fonts the server draws text with.
+# Installs what the tests need on GitHub's Ubuntu: ffmpeg for the videos, and fonts for what the app's own (fonts/) do not have.
 # The package servers sometimes hang: each attempt gets 80 seconds, and there are three.
 set -u
 

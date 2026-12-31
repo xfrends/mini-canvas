@@ -6,10 +6,13 @@
  * (linkedom) is provided here. The resulting SVG is rasterized with resvg.
  */
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
 import { Resvg, type ResvgRenderOptions } from '@resvg/resvg-js';
 import { parseHTML } from 'linkedom';
 import { type AnimationState, cameraAt, cameraTrack, animationAt, hasCamera, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
-import { FONT_STACKS, applyAnimation, cameraTransform, renderAnimated, renderElement, shadowBox, squeezeText } from '../scripts/render.ts';
+import { applyAnimation, cameraTransform, renderAnimated, renderElement, shadowBox, squeezeText } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
 import { hasEmoji, readEmojiFont, splitEmoji, type EmojiFont, type EmojiPicture } from './emoji.ts';
 import { readUpload } from './uploads.ts';
@@ -24,74 +27,46 @@ type Slide = CanvasState['slides'][number];
 
 // ---------- Fonts ----------
 
-/** Ask fontconfig (if present) for one font property for a pattern; an empty string on failure. */
-function fontconfig(pattern: string, property: 'family' | 'file'): Promise<string> {
+/** The fonts that come with the app: the browser draws the canvas with the same files (scripts/fonts.ts). */
+function fontFolder(): string {
+  // This code runs from src/lib or from a built server (dist/server/chunks): the folder is in one of those above it.
+  for (let dir = import.meta.dirname; ; dir = path.dirname(dir)) {
+    const fonts = path.join(dir, 'fonts');
+    if (existsSync(path.join(fonts, 'NotoSans-Regular.ttf'))) return fonts;
+    if (dir === path.dirname(dir)) throw new Error('The fonts folder of Mini Canvas is missing.');
+  }
+}
+
+/** Where fontconfig (if present) has a font; an empty string on failure. */
+function fontFile(pattern: string): Promise<string> {
   return new Promise((resolve) => {
-    execFile('fc-match', ['-f', `%{${property}}`, pattern], { timeout: 5000 }, (err, stdout) => {
-      resolve(err ? '' : stdout.split(',')[0]!.trim());
-    });
+    execFile('fc-match', ['-f', '%{file}', pattern], { timeout: 5000 }, (err, stdout) => resolve(err ? '' : stdout.trim()));
   });
 }
 
 interface Fonts {
-  /** For the final rasterization: all system fonts are loaded (any script is handled). */
+  /** For the final rasterization: with all system fonts, for the scripts the app's own do not have. */
   render: ResvgRenderOptions['font'];
   /**
-   * For measuring text width: only the default font files (regular/bold/italic), because
+   * For measuring text width: only the fonts that come with the app, because
    * measuring is done per text and loading all system fonts each time is too slow.
    */
   measure: ResvgRenderOptions['font'];
   /** Pictures for the emoji, which resvg cannot draw itself (lib/emoji.ts); null without an emoji font. */
   emoji: EmojiFont | null;
-  /** Font stack of the renderer (serif, mono) -> the same with the installed font it means here in front. */
-  stacks: Map<string, string>;
 }
 
-/** Fonts with the letter widths of another one, which a browser takes in its place. */
-const SAME_WIDTHS: Record<string, string> = { georgia: 'gelasio', 'times new roman': 'liberation serif', 'courier new': 'liberation mono' };
-
-/** The installed font a browser on this computer picks from a font stack; '' if it can't be told. */
-async function installedFont(stack: string): Promise<string> {
-  for (const name of stack.split(',').map((part) => part.trim().replaceAll('"', ''))) {
-    // A dash, colon or comma means something in a fontconfig pattern.
-    const found = await fontconfig(name.replace(/[-:,]/g, '\\$&'), 'family');
-    const wanted = name.toLowerCase();
-    // Fontconfig always answers with something: only the font itself counts, or its stand-in.
-    if (found && (wanted === 'serif' || wanted === 'monospace' || [wanted, SAME_WIDTHS[wanted]].includes(found.toLowerCase()))) return found;
-  }
-  return '';
-}
-
-/**
- * Generic families (sans-serif, serif, monospace) are mapped to the system's default fonts
- * so the result is as close as possible to the browser view. Note: the browser uses the desktop
- * UI font for `system-ui` (e.g. Ubuntu Sans); here fontconfig's default sans-serif font
- * is used, because variable fonts like that are not yet rendered bold correctly by resvg.
- *
- * resvg-js draws "serif" and "monospace" in the default (sans-serif) font whatever it is told, so
- * for those two the installed font is put in the SVG by name (nameFonts).
- */
 let fontOptions: Promise<Fonts> | undefined;
 function fonts(): Promise<Fonts> {
   fontOptions ??= (async () => {
-    const [sans, serif, mono] = await Promise.all([fontconfig('sans-serif', 'family'), installedFont(FONT_STACKS.serif), installedFont(FONT_STACKS.mono)]);
-    const used = ['sans-serif', ...[serif, mono].filter(Boolean).map((name) => name.replace(/[-:,]/g, '\\$&'))];
-    const styles = ['', ':bold', ':italic', ':bold:italic'];
-    const files = await Promise.all(used.flatMap((name) => styles.map((style) => fontconfig(name + style, 'file'))));
-    const emojiFile = await fontconfig('Noto Color Emoji', 'file');
-    const families = {
-      ...(sans ? { sansSerifFamily: sans, defaultFontFamily: sans } : {}),
-    };
-    const stacks = new Map<string, string>();
-    if (serif) stacks.set(FONT_STACKS.serif, `"${serif}", ${FONT_STACKS.serif}`);
-    if (mono) stacks.set(FONT_STACKS.mono, `"${mono}", ${FONT_STACKS.mono}`);
-    const fontFiles = [...new Set(files.filter(Boolean))];
+    const folder = fontFolder();
+    const fontFiles = (await readdir(folder)).filter((name) => name.endsWith('.ttf')).map((name) => path.join(folder, name));
+    const emojiFile = await fontFile('Noto Color Emoji');
+    const families = { fontFiles, sansSerifFamily: 'Noto Sans', defaultFontFamily: 'Noto Sans' };
     return {
       render: { loadSystemFonts: true, ...families },
-      // Without fontconfig, measuring uses system fonts too (slower but still correct).
-      measure: fontFiles.length > 0 ? { loadSystemFonts: false, fontFiles, ...families } : { loadSystemFonts: true },
+      measure: { loadSystemFonts: false, ...families },
       emoji: emojiFile ? await readEmojiFont(emojiFile) : null,
-      stacks,
     };
   })();
   return fontOptions;
@@ -118,14 +93,6 @@ async function inlineImages(root: Element): Promise<void> {
   }
 }
 
-/** Name the installed serif and monospace fonts in the SVG, before anything is measured or drawn. */
-function nameFonts(root: Element, fonts: Fonts): void {
-  for (const node of root.querySelectorAll('[font-family]')) {
-    const named = fonts.stacks.get(node.getAttribute('font-family')!);
-    if (named) node.setAttribute('font-family', named);
-  }
-}
-
 /** An emoji picture and the piece of text it stands in, which an animation may fade or shift. */
 interface PlacedEmoji {
   image: Element;
@@ -143,7 +110,6 @@ interface PlacedEmoji {
  * applyAnimation, so that they follow the words and letters they stand between.
  */
 function fitTexts(root: Element, fonts: Fonts): () => void {
-  nameFonts(root, fonts);
   const placed: PlacedEmoji[] = [];
   for (const text of root.querySelectorAll('text')) {
     const line = placeEmoji(text, root, fonts, placed);
@@ -316,7 +282,6 @@ export async function measureTextRows(el: Slide['elements'][number]): Promise<nu
   const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
   root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0]) as unknown as Element);
   const available = await fonts();
-  nameFonts(root, available);
   return [...root.querySelectorAll('text')].map((text) =>
     text.textContent?.trim() ? (lineWidth(text, root, available) ?? 0) : 0,
   );
@@ -654,8 +619,7 @@ export async function createTextMeasure(): Promise<(text: string, size: number, 
       const el = { type: 'text', x: 0, y: 0, width: 100000, height: REFERENCE / 0.8, text, bold, fontFamily: family, fill: '#000', align: 'left', animIn: 'none' };
       const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
       root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0]) as unknown as Element);
-      nameFonts(root, available);
-      const node = root.querySelector('text');
+          const node = root.querySelector('text');
       width = (node && lineWidth(node, root, available)) || text.length * REFERENCE * 0.56;
       known.set(key, width);
     }

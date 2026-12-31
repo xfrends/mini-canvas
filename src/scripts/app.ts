@@ -9,6 +9,7 @@ import { initExport } from './export.ts';
 import { initCameraGizmo } from './camera-gizmo.ts';
 import { initSubtitleGizmo } from './subtitle-gizmo.ts';
 import { initContextMenu } from './context-menu.ts';
+import { initFonts } from './fonts.ts';
 import { initHistory } from './history.ts';
 import { initLayers } from './layers.ts';
 import { initPropsData } from './props-data.ts';
@@ -37,6 +38,7 @@ window.fetch = async (...args) => {
 initSidebar();
 initSheet();
 initResizers();
+initFonts();
 initCanvas();
 initTouch(); // before the editor: a second finger must not reach it
 initEditor();

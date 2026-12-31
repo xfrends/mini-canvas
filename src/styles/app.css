@@ -642,6 +642,12 @@ body.resizing {
   cursor: default;
 }
 
+/* Text of a design: some browsers round every letter to whole pixels, which makes a line longer or
+   shorter than the server draws it. */
+svg text {
+  text-rendering: geometricPrecision;
+}
+
 /* Choosing the picture that takes the place of one on the canvas. */
 .upload-replace {
   display: flex;

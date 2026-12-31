@@ -238,10 +238,15 @@ import { renderConnector, renderNode } from './nodes.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/**
+ * The first font of each comes with the app (fonts/): the browser (fonts.ts) and the server
+ * (lib/render-png.ts) draw with the same files, so a design looks the same everywhere. The
+ * others are for writing systems those do not have.
+ */
 export const FONT_STACKS: Record<CanvasElement['fontFamily'], string> = {
-  sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-  serif: 'Georgia, "Times New Roman", serif',
-  mono: 'ui-monospace, Menlo, Consolas, "Liberation Mono", monospace',
+  sans: '"Noto Sans", system-ui, sans-serif',
+  serif: '"Liberation Serif", Georgia, serif',
+  mono: '"Liberation Mono", ui-monospace, monospace',
 };
 
 type Attrs = Record<string, string | number>;
@@ -262,17 +267,25 @@ function label(content: string, x: number, y: number, maxWidth: number, attrs: A
 
 /**
  * Text wider than its allotment is compressed so it stays inside the box.
- * Must be called after the SVG is attached to the document (needs text measurement).
+ * Must be called after the SVG is attached to the document (needs text measurement). Can be
+ * called again when the widths have changed (a font has arrived).
  */
-export function fitTexts(root: SVGSVGElement): void {
+export function fitTexts(root: ParentNode): void {
   for (const text of root.querySelectorAll<SVGTextElement>('text[data-max-width]')) {
+    for (const name of text.dataset.fitted?.split(' ') ?? []) text.removeAttribute(name);
+    delete text.dataset.fitted;
     const max = Number(text.dataset.maxWidth);
     // Browsers also put letter spacing after the last letter, where it is not seen: leave it out.
     const after = Number(text.parentElement?.getAttribute('letter-spacing') ?? 0);
     const width = text.getComputedTextLength() - after;
     const anchor = text.getAttribute('text-anchor');
-    if (width > max) squeezeText(text, width, max);
-    else if (after && anchor !== 'start') text.setAttribute('dx', String(anchor === 'end' ? after : after / 2));
+    if (width > max) {
+      squeezeText(text, width, max);
+      text.dataset.fitted = text.hasAttribute('textLength') ? 'textLength lengthAdjust' : 'transform';
+    } else if (after && anchor !== 'start') {
+      text.setAttribute('dx', String(anchor === 'end' ? after : after / 2));
+      text.dataset.fitted = 'dx';
+    }
   }
 }
 

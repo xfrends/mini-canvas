@@ -74,7 +74,7 @@ test('emoji come in with the words and letters around them', { skip: noEmoji }, 
   }
 });
 
-test('serif and mono are drawn in fonts of their own', { skip: missingFonts('Liberation Serif', 'Liberation Mono') }, async () => {
+test('serif and mono are drawn in fonts of their own', async () => {
   const width = async (content: string, fontFamily: 'sans' | 'serif' | 'mono') => (await measureTextRows(text(content, { fontFamily, bold: false })))[0]!;
   assert.ok(Math.abs((await width('|iiiiiiii|', 'mono')) - (await width('|WWWWWWWW|', 'mono'))) < 1, 'all letters of mono are equally wide');
   assert.ok((await width('|WWWWWWWW|', 'serif')) - (await width('|iiiiiiii|', 'serif')) > 100, 'those of serif are not');
