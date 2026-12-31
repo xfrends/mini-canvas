@@ -43,7 +43,7 @@ function endOf(el: CanvasElement, slide: Slide, canvas: Picture): { box: Box; dx
 
 const playsClip = (el: CanvasElement) => el.type === 'video' && Boolean(el.video);
 const covers = (el: CanvasElement, canvas: Picture) => el.type === 'rect' && el.x <= 0 && el.y <= 0 && el.x + el.width >= canvas.width && el.y + el.height >= canvas.height;
-const LOOK = ['type', 'fill', 'text', 'src', 'shape', 'kind', 'strokeWidth', 'direction', 'dashed', 'bothEnds', 'chartType', 'fontFamily', 'bold', 'italic', 'underline', 'strike', 'uppercase', 'align', 'blur', 'opacity', 'effect'] as const;
+const LOOK = ['type', 'fill', 'text', 'src', 'shape', 'kind', 'strokeWidth', 'direction', 'dashed', 'bothEnds', 'chartType', 'fontFamily', 'bold', 'italic', 'underline', 'strike', 'uppercase', 'align', 'blur', 'opacity', 'effect', 'fillTo', 'fillAngle', 'borderWidth', 'borderColor', 'letterSpacing', 'lineSpacing'] as const;
 const sameLook = (a: CanvasElement, b: CanvasElement) => LOOK.every((key) => (a[key] ?? '') === (b[key] ?? '')) && JSON.stringify([a.cells, a.data, a.effects]) === JSON.stringify([b.cells, b.data, b.effects]);
 
 /** The name an element goes by across scenes; its shadow, glow and corners go by its name too. */
@@ -82,7 +82,7 @@ export function shownSlide<S extends Slide>(slides: readonly S[], index: number,
       const whole = el.type === twin.el.type && (el.type === 'rect' || sameLook(el, twin.el));
       const morph = { from: twin.end.box, to, seconds };
       if (!whole) movingOut.set(el.id, { ...twin.el, id: `${twin.el.id}-was`, animIn: 'none', animEnd: 0, animOut: 'none', keyframes: [], pinned: el.pinned, morph: { ...morph, role: 'out' } });
-      return { ...el, animIn: 'none', animStart: 0, morph: { ...morph, role: whole ? 'whole' : 'in', radius: (twin.el.radius ?? 0) * twin.end.scale, fill: twin.el.fill, ...(whole ? { turn: turnOf(twin.el) } : {}) } };
+      return { ...el, animIn: 'none', animStart: 0, morph: { ...morph, role: whole ? 'whole' : 'in', radius: (twin.el.radius ?? 0) * twin.end.scale, fill: twin.el.fill, ...(twin.el.fillTo ? { fillTo: twin.el.fillTo } : {}), ...(whole ? { turn: turnOf(twin.el) } : {}) } };
     }
     // The same thing in the same place: it was there and it stays.
     const still = old.find((o) => !gone.has(o.el) && !o.name && sameLook(o.el, el) && turnOf(o.el) === turnOf(el) && Math.abs(o.end.box.x - el.x) < 0.5 && Math.abs(o.end.box.y - el.y) < 0.5 && Math.abs(o.end.box.width - el.width) < 0.5 && Math.abs(o.end.box.height - el.height) < 0.5 && (o.el.radius ?? 0) === (el.radius ?? 0) && o.end.rotate === 0 && o.end.opacity > 0.98);

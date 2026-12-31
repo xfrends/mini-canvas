@@ -321,6 +321,16 @@ const chartDataSchema = z
   .array(z.object({ label: z.string().max(30), value: z.number().finite().min(0) }))
   .max(12);
 
+/** Style fields that older elements do not have; without them everything looks as it always did. */
+const styleFields = {
+  fillTo: z.string().trim().max(64).optional().describe('rect, circle, triangle, polygon, text: a second color; the fill runs from `fill` to it (a gradient). "" = one color'),
+  fillAngle: z.number().finite().min(-360).max(360).optional().describe('Where the gradient runs to, degrees clockwise: 0 = to the right, 90 = down (default), 45 = to the lower right'),
+  borderWidth: z.number().min(0).max(200).optional().describe('rect, circle, triangle, polygon, image: a border this many px wide, centered on the edge. text: an outline around the letters. 0 = none'),
+  borderColor: z.string().trim().max(64).optional().describe('Color of the border or outline (default black)'),
+  letterSpacing: z.number().min(-0.1).max(1).optional().describe('text: extra space between letters, as a share of the font size (0.1 suits small uppercase labels, -0.02 large titles)'),
+  lineSpacing: z.number().min(0.7).max(3).optional().describe('text of several lines: distance between lines, 1 = the usual. The box height stays, so the letters get smaller by it: grow the height by the same factor to keep their size'),
+};
+
 /**
  * Element fields the agent/client may set (without id).
  * x,y = top-left corner of the bounding box for ALL types:
@@ -328,7 +338,7 @@ const chartDataSchema = z
  * - circle   : ellipse that fits inside the box (a circle when width == height)
  * - triangle : isosceles triangle, apex at the top center of the box
  * - polygon  : other filled shapes per `shape` (diamond, star, speech bubble, ...)
- * - text     : text inside the box; font size = height / number of lines x 0.8
+ * - text     : text inside the box; font size = height / number of lines x 0.8 (/ lineSpacing)
  * - line     : line inside the box per `direction`, `strokeWidth` thick
  * - arrow    : like line, with an arrowhead at its end
  * - image    : uploaded image (`src`) that fills the box (center-cropped if the ratio differs)
@@ -422,6 +432,7 @@ export const elementInputSchema = z.object({
   rotation: z.number().finite().min(-360).max(360).optional()
     .describe('Degrees clockwise the element is turned around the middle of its box (default 0). The box stays that of the element before it is turned: a text to be read bottom to top is a wide box with rotation -90. Not for video clips and connectors'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
+  ...styleFields,
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
   blur: z.number().min(0).max(200).default(0).describe('type "image": blur in px (0 = sharp); for a soft background made of the picture itself'),
   radius: z.number().min(0).default(0).describe('Corner radius in px (rect only)'),
@@ -476,6 +487,7 @@ export const elementPatchSchema = z.object({
   pinned: z.boolean().optional(),
   locked: z.boolean().optional(),
   rotation: z.number().finite().min(-360).max(360).optional(),
+  ...styleFields,
   effect: z.enum(['', ...EFFECTS]).optional(),
   opacity: z.number().min(0).max(1).optional(),
   blur: z.number().min(0).max(200).optional(),
@@ -1415,6 +1427,7 @@ function fitElement(
     height: round2(el.height * scale),
     radius: round2(el.radius * scale),
     strokeWidth: round2(Math.max(1, el.strokeWidth * scale)),
+    ...(el.borderWidth ? { borderWidth: round2(el.borderWidth * scale) } : {}),
     ...(el.effects ? { effects: scaleEffects(el.effects, scale) } : {}),
   };
 }

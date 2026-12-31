@@ -203,7 +203,7 @@ server.registerTool(
     description:
       'Add an element to a slide (default: the active slide). Types: rect, circle, triangle, polygon, text, line, arrow, ' +
       'table, chart, node, connector, image, video. x,y is the top-left corner of the bounding box. ' +
-      'text: font size = height / number of lines x 0.8; text that would not fit the box width is rejected with the ' +
+      'text: font size = height / number of lines x 0.8 (divided by lineSpacing); text that would not fit the box width is rejected with the ' +
       'numbers to fix it (a line needs roughly 0.55 x font size per character, more for bold or uppercase). ' +
       'line/arrow: use direction + strokeWidth. ' +
       'table: set cells (first row = header). chart: set chartType + data. ' +

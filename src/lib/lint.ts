@@ -10,6 +10,7 @@
  * Used by the MCP server: `add_element` / `update_element` refuse text that would be squeezed,
  * and `check_slide` reports everything for a finished slide.
  */
+import { fontSizeOf, heightFor } from '../scripts/text-size.ts';
 import { turnedBox, unturned } from '../scripts/turn.ts';
 import { hasCamera, isAnimated, isTimedStill, outSeconds, wordCount } from '../scripts/animation.ts';
 import { carriedOver } from '../scripts/morph.ts';
@@ -39,8 +40,6 @@ export interface TextFit {
 }
 
 const round = (n: number) => Math.round(n);
-const fontSizeOf = (el: Pick<CanvasElement, 'height' | 'text'>) =>
-  (el.height / Math.max(1, (el.text || '').split('\n').length)) * 0.8;
 
 export async function textFit(el: CanvasElement): Promise<TextFit> {
   const widths = await measureTextRows(el);
@@ -149,17 +148,17 @@ function inkBox(el: CanvasElement, fit: TextFit): Box {
 }
 
 /** What is painted behind the center of `el`: the topmost solid shape below it, an image, or the canvas color. */
-function backdrop(el: CanvasElement, slide: Slide, canvasColor: string): { color: string | null } {
+function backdrop(el: CanvasElement, slide: Slide, canvasColor: string): { colors: string[] } {
   const cx = el.x + el.width / 2;
   const cy = el.y + el.height / 2;
   const below = slide.elements.slice(0, slide.elements.indexOf(el)).reverse();
   for (const other of below) {
     if (!covers(other, cx, cy)) continue;
     if (other.effect) continue; // a finishing layer tints what is behind it, it does not replace it
-    if (other.type === 'image' || other.type === 'video') return { color: null }; // a photo: cannot be judged from here
-    if (SOLID.has(other.type) && (other.opacity ?? 1) >= 0.6) return { color: other.fill };
+    if (other.type === 'image' || other.type === 'video') return { colors: [] }; // a photo: cannot be judged from here
+    if (SOLID.has(other.type) && (other.opacity ?? 1) >= 0.6) return { colors: other.fillTo ? [other.fill, other.fillTo] : [other.fill] };
   }
-  return { color: canvasColor };
+  return { colors: [canvasColor] };
 }
 
 // ---------- Slide check ----------
@@ -203,7 +202,7 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
         'text-too-small',
         [el],
         `${label(el)} is ${round(fit.fontSize)}px; below ${minFont}px is hard to read at this canvas size. ` +
-          `Use height >= ${Math.ceil((minFont / 0.8) * el.text.split('\n').length)} or cut the text.`,
+          `Use height >= ${Math.ceil(heightFor(el, minFont))} or cut the text.`,
       );
     }
 
@@ -219,15 +218,20 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
     }
 
     const behind = backdrop(el, slide, canvasColor);
-    const ratio = behind.color ? contrast(el.fill, behind.color) : null;
-    if (ratio !== null && behind.color) {
+    // With gradients: the two colors that differ least.
+    const [worst] = (el.fillTo ? [el.fill, el.fillTo] : [el.fill])
+      .flatMap((ink) => behind.colors.map((color) => ({ ink, color, ratio: contrast(ink, color) })))
+      .filter((pair) => pair.ratio !== null)
+      .sort((a, b) => a.ratio! - b.ratio!);
+    if (worst) {
+      const ratio = worst.ratio!;
       const needed = fit.fontSize >= 24 ? 3 : 4.5;
       if (ratio < needed) {
         add(
           ratio < 3 ? 'error' : 'warning',
           'low-contrast',
           [el],
-          `${label(el)} in ${el.fill} on ${behind.color} has contrast ${ratio.toFixed(1)}:1 (needs ${needed}:1). ` +
+          `${label(el)} in ${worst.ink} on ${worst.color} has contrast ${ratio.toFixed(1)}:1 (needs ${needed}:1). ` +
             'Pick a design-system color that stands out from what is behind it.',
         );
       }
@@ -253,8 +257,8 @@ export async function lintSlide(canvas: CanvasState, index: number): Promise<Fin
     const palette = new Set(Object.values(canvas.designSystem.colors).map(normalize));
     const stray = new Map<string, CanvasElement[]>();
     for (const el of slide.elements) {
-      if (el.type === 'image' || el.type === 'video' || palette.has(normalize(el.fill))) continue;
-      stray.set(normalize(el.fill), [...(stray.get(normalize(el.fill)) ?? []), el]);
+      const colors = [el.type === 'image' || el.type === 'video' ? '' : el.fill, el.fillTo, el.borderWidth ? el.borderColor : ''];
+      for (const color of new Set(colors.flatMap((c) => (c ? [normalize(c)] : [])))) if (!palette.has(color)) stray.set(color, [...(stray.get(color) ?? []), el]);
     }
     for (const [color, elements] of stray) {
       add(

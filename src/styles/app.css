@@ -674,6 +674,20 @@ body.resizing {
   font: inherit;
 }
 
+/* A slider with its name and value above it. */
+.style-slider {
+  grid-template-columns: 1fr auto;
+}
+
+.style-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+#style-section [hidden] {
+  display: none;
+}
+
 /* The same in Properties, which is narrower. */
 #effects-section {
   grid-template-columns: minmax(0, 1fr);

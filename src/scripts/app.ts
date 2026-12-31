@@ -3,6 +3,7 @@ import { initCanvas } from './canvas-view.ts';
 import { initChat } from './chat-view.ts';
 import { initDesignSystem } from './design-system.ts';
 import { initEffects } from './effects.ts';
+import { initStyle } from './style.ts';
 import { initEditor } from './editor.ts';
 import { initExport } from './export.ts';
 import { initCameraGizmo } from './camera-gizmo.ts';
@@ -40,6 +41,7 @@ initTouch(); // before the editor: a second finger must not reach it
 initEditor();
 initToolbar();
 initEffects();
+initStyle();
 initPropsData();
 initLayers();
 initHistory();
