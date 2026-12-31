@@ -702,10 +702,9 @@ Things to know:
 - **Attachments**: images only (PNG, JPEG, GIF, WebP, max. 10 MB, 6 per message). For text files,
   insert their contents into `message`.
 - **PNGs are rendered on the server** (no browser) with the same renderer as the view, then
-  rasterized by resvg. Shapes and layout match the Download button in the UI; the font
-  may differ slightly because the server uses the system's default sans-serif font (fontconfig),
-  while the browser uses the desktop interface font. Serif and Mono use the font a browser on the
-  server would pick. Emoji are taken from Noto Color Emoji
+  rasterized by resvg. They match the Download button in the UI: both draw with the fonts that come with
+  Mini Canvas (`fonts/`: Noto Sans, Liberation Serif, Liberation Mono). Writing systems those do not
+  have (such as Arabic or Japanese) use the fonts of the computer that draws. Emoji are taken from Noto Color Emoji
   (`fonts-noto-color-emoji` on Debian and Ubuntu); without that font they come out as empty boxes.
 - Status codes: `400` invalid body, `401` wrong key, `404` design/slide not found,
   `409` the agent is working, `415` unsupported upload format, `422` the design system website
