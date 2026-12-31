@@ -30,9 +30,13 @@ test('dragging moves and resizes, undo and redo step through it', async ({ edito
   };
   const near = (wanted: number[]) => expect.poll(async () => Math.max(...(await box()).map((v, i) => Math.abs(v - wanted[i]!)))).toBeLessThanOrEqual(4);
 
+  // Changes less than 0.3 s apart are one undo step (HISTORY_BURST_MS in canvas.ts): go no faster than a person.
+  const pause = () => page.waitForTimeout(400);
+  await pause();
   await editor.drag([x + width / 2, y + height / 2], [x + width / 2 - 90, y + height / 2 + 60]);
   const moved = [x - 90, y + 60, width, height];
   await near(moved);
+  await pause();
   await editor.drag([moved[0]! + width, moved[1]! + height], [moved[0]! + width - 70, moved[1]! + height - 50]);
   const resized = [moved[0]!, moved[1]!, width - 70, height - 50];
   await near(resized);
