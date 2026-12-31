@@ -304,6 +304,13 @@ function applyJson(text: string): void {
   render(JSON.parse(text) as CanvasState);
 }
 
+/** Show the canvas another part of the API answered with. */
+export async function applyCanvas(res: Response): Promise<void> {
+  const text = await res.text();
+  readHistory(res);
+  applyJson(text);
+}
+
 /** Fetch the latest state from the server. */
 export async function refreshCanvas(): Promise<void> {
   try {

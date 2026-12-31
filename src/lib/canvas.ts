@@ -1154,6 +1154,30 @@ function insertSlide(canvas: CanvasState, index: number, copyFrom?: number, keep
   return created;
 }
 
+/** Nothing on it but its background. */
+const isBlank = (slide: Slide, { width, height }: Pick<CanvasState, 'width' | 'height'>) =>
+  slide.elements.every((el) => el.type === 'rect' && el.x <= 0 && el.y <= 0 && el.width >= width && el.height >= height && !el.effect);
+
+/**
+ * Put ready-made slides (lib/templates.ts) after the open slide, or in its place if it is still empty,
+ * and open the first of them.
+ */
+export function insertSlides(slides: Slide[]): Promise<void> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const open = canvas.activeSlide - 1;
+    const replaced = isBlank(canvas.slides[open]!, canvas) ? 1 : 0;
+    if (canvas.slides.length - replaced + slides.length > MAX_SLIDES) throw new CanvasError(`This would be more than the maximum of ${MAX_SLIDES} slides.`);
+    const at = open + 1 - replaced;
+    const added = slides.map((slide) => ({ ...structuredClone(slide), id: randomId('sl_') }));
+    canvas.slides.splice(at, replaced, ...added);
+    for (const el of added.flatMap((slide) => slide.elements)) el.id = newElementId(canvas);
+    canvas.slides[0]!.transition = 'none';
+    canvas.activeSlide = at + 1;
+    await writeCanvas(canvas);
+  });
+}
+
 /** A copy of a slide with all that is on it, its timing and its camera, right after it. */
 export function duplicateSlide(slide: number): Promise<{ slide: number; slideCount: number }> {
   return serial(async () => {

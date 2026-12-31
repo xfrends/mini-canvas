@@ -160,6 +160,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5z"></path></svg>
             <span>Chat</span>
           </button>
+          <button type="button" class="rail-btn" data-tab="templates" aria-controls="side">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="2"></rect><path d="M3.5 9.5h17M10 9.5V20"></path></svg>
+            <span>Templates</span>
+          </button>
           <button type="button" class="rail-btn" data-tab="elements" aria-controls="side">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"></rect><circle cx="17" cy="7" r="4"></circle><path d="M7 14l4 7H3l4-7z"></path><rect x="14" y="14" width="7" height="7" rx="3.5"></rect></svg>
             <span>Elements</span>
@@ -528,6 +532,13 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
             </div>
             <p class="muted upload-into">Goes into <strong id="upload-target">Assets</strong>. Click a folder to choose another; click a file to choose what to do with it.</p>
             <div id="upload-tree" class="upload-tree"></div>
+          </section>
+
+          <!-- Ready-made slides in the style of the design (templates.ts). -->
+          <section class="pane" data-pane="templates" aria-label="Templates" hidden>
+            <p class="muted pane-intro">Ready-made slides in the colors and font of this design. Click one to add it after the open slide, then change the words.</p>
+            <p id="template-note" class="muted" role="status" hidden></p>
+            <div id="template-list" class="template-list"></div>
           </section>
 
           <section class="pane" data-pane="text" aria-label="Text" hidden>

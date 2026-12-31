@@ -101,7 +101,7 @@ function luminance([r, g, b]: [number, number, number]): number {
 }
 
 /** WCAG contrast ratio (1..21) of two colors; null if either can't be parsed. */
-function contrast(a: string, b: string): number | null {
+export function contrast(a: string, b: string): number | null {
   const [x, y] = [rgb(a), rgb(b)];
   if (!x || !y) return null;
   const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p) as [number, number];

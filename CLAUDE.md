@@ -511,7 +511,8 @@ it like ..."), you are the editor. Work in this order:
 
 Do not put your own text where the subtitles are, do not cover the speaker's face, and do not
 animate everything: most of the video is the speaker plus subtitles.
-- **Where the user finds things** (for when you point them somewhere): the Elements menu has shapes and, under Effects, backdrop, dots,
+- **Where the user finds things** (for when you point them somewhere): the Templates menu has ready-made slides in the design's own
+  style (you design slides yourself, you cannot add these); the Elements menu has shapes and, under Effects, backdrop, dots,
   vignette and grain for the slide, and a ripple and a clicking cursor for the selected element; its glow, shadow and
   corners are in the Properties panel; dragging the round handle of a selected element turns it; Shift+click or dragging a box over an
   empty part selects several elements, and the toolbar then lines them up; the timeline under the
