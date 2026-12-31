@@ -22,6 +22,7 @@ async function share(page: Page): Promise<string> {
   await expect(page.locator('#topbar-title')).toHaveText('Rapat bulanan');
   await expect(page.locator('#slides [data-slide]')).toHaveCount(3);
   await expect(page.locator('#canvas')).toContainText('Satu');
+  await expect(page.locator('body'), 'the slide editor, though a slide has a transition').toHaveAttribute('data-mode', 'slides');
   return page.evaluate(async () => ((await (await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"enabled":true}' })).json()) as { url: string }).url);
 }
 

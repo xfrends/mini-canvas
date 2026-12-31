@@ -7,7 +7,7 @@
  * What the canvas has no element for is drawn as a picture (paint.ts). What cannot be shown at all
  * is left out, and `notes` says so in words for the user.
  */
-import { MAX_SCENE_SECONDS, DEFAULT_SCENE_SECONDS, MAX_SLIDES, MIN_SCENE_SECONDS, canvasSchema, elementInputSchema, type CanvasElement, type CanvasState, type ElementInput, type Slide, type Transition } from '../canvas.ts';
+import { DEFAULT_SCENE_SECONDS, MAX_SLIDES, canvasSchema, elementInputSchema, type CanvasElement, type CanvasState, type ElementInput, type Slide, type Transition } from '../canvas.ts';
 import { DEFAULT_COLORS, designSystemSchema } from '../design-system.ts';
 import { layoutChart } from './chart.ts';
 import { colorIn, fillFrom, fillIn, lineOf, readMap, readTheme, type Color, type Fill, type Line, type Palette, type Theme } from './color.ts';
@@ -135,14 +135,16 @@ export async function importPptx(bytes: Uint8Array, name: string): Promise<Impor
   };
 }
 
-/** How the slide comes in and how long it stays, where the canvas has something like it. */
+/**
+ * How the slide comes in, where the canvas has something like it. The seconds after which PowerPoint
+ * goes on by itself are not taken over: a length of its own makes a design a video in the editor.
+ */
 function playing(root: Node): { transition: Transition; duration: number } {
   const node = kid(root, 'transition');
   const kind = kids(node).map(nameOf).find((n) => n !== 'sndAc' && n !== 'extLst');
-  const seconds = (num(node, 'advTm') ?? 0) / 1000;
   return {
     transition: !kind ? 'none' : ['push', 'wipe', 'cover', 'pull', 'pan', 'gallery', 'conveyor', 'reveal', 'comb', 'strips'].includes(kind) ? 'slide' : kind === 'cut' ? 'none' : 'fade',
-    duration: seconds >= MIN_SCENE_SECONDS ? Math.min(MAX_SCENE_SECONDS, seconds) : DEFAULT_SCENE_SECONDS,
+    duration: DEFAULT_SCENE_SECONDS,
   };
 }
 

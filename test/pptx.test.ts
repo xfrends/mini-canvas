@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { elementInputSchema, emptyCanvas, type CanvasElement } from '../src/lib/canvas.ts';
 import { designSystemSchema } from '../src/lib/design-system.ts';
 import { renderPptx } from '../src/lib/export-pptx.ts';
+import { isVideoDesign } from '../src/lib/lint.ts';
 import { PptxError, importPptx } from '../src/lib/pptx/index.ts';
 import { renderSlidePng } from '../src/lib/render-png.ts';
 import { templatesFor } from '../src/lib/templates.ts';
@@ -152,7 +153,8 @@ test('backgrounds, transitions, hidden slides and other sizes', async () => {
   );
   const { canvas, notes } = await importPptx(file, 'Deck');
   assert.deepEqual([canvas.width, canvas.height, canvas.slides.length], [1200, 900, 2]);
-  assert.deepEqual([canvas.slides[0]!.elements[0]!.fill, canvas.slides[0]!.transition, canvas.slides[0]!.duration], ['#102030', 'slide', 7]);
+  assert.deepEqual([canvas.slides[0]!.elements[0]!.fill, canvas.slides[0]!.transition, canvas.slides[0]!.duration], ['#102030', 'slide', 4]);
+  assert.equal(isVideoDesign(canvas), false, 'a presentation, not a video');
   assert.equal(canvas.slides[1]!.elements.length, 1, 'without the shapes of the master');
   assert.deepEqual(notes, ['1 hidden slide was left out.']);
 });

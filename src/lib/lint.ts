@@ -329,11 +329,11 @@ const TOGETHER = 3;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** True if the design is (or is sized to be) a video: its timing is then worth checking. */
+/** True if the design is (or is sized to be) a video: its timing is then worth checking. A fade or slide between slides alone is a presentation. */
 export function isVideoDesign(canvas: CanvasState): boolean {
   if (canvas.preset === 'ig-reels' || canvas.preset === 'youtube') return true;
   if (canvas.music.length > 0 || canvas.voice.length > 0) return true;
-  return canvas.slides.some((s) => s.transition !== 'none' || hasCamera(s.camera) || s.elements.some((el) => (el.type === 'video' && el.video) || isAnimated(el)));
+  return canvas.slides.some((s) => s.transition === 'morph' || hasCamera(s.camera) || s.elements.some((el) => (el.type === 'video' && el.video) || isAnimated(el)));
 }
 
 /** The seconds of its slide during which a text can be read in full: after it has arrived, before it starts to leave. */

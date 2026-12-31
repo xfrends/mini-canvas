@@ -152,8 +152,9 @@ export async function postAction(body: Record<string, unknown>): Promise<CanvasS
 }
 
 /**
- * True if the design is being used as a video: a video size, a clip on a slide, any scene timing
- * changed from the default, or anything else only a video has (sound, subtitles, a camera, motion).
+ * True if the design is being used as a video: a video size, a clip on a slide, a scene
+ * length changed from the default, or anything else only a video has (sound, subtitles, a camera,
+ * motion, a morph). A fade or slide between slides does not count: a presentation has those too.
  * Only then does the editor show its video tools (timeline, motion, sound, subtitles) and the
  * seconds under the thumbnails.
  */
@@ -165,7 +166,7 @@ export function isVideoDesign(state: CanvasState): boolean {
     state.slides.some(
       (s) =>
         s.duration !== 4 ||
-        s.transition !== 'none' ||
+        s.transition === 'morph' ||
         (s.camera?.length ?? 0) > 0 ||
         s.elements.some((e) => e.type === 'video' || (e.animIn ?? 'none') !== 'none' || (e.animEnd ?? 0) > 0 || (e.keyframes?.length ?? 0) > 0),
     )
