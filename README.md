@@ -96,7 +96,7 @@ find `mcp.json`, `CLAUDE.md`, and `data/`.
 Other commands:
 
 - `npm test`: the tests in `test/`, about 10 seconds. Needs ffmpeg; never touches `data/`.
-- `npm run test:ui`: the editor in a real browser (Playwright), about 20 seconds. Uses the Chrome, Chromium or Brave that is
+- `npm run test:ui`: the editor in a real browser (Playwright), at desktop and phone size, about 20 seconds. Uses the Chrome, Chromium or Brave that is
   installed, or the one in `UI_BROWSER=<path>`; without any, run `npx playwright install chromium` first.
 - `npm run typecheck`: tsc.
 - `npm run mcp`: run the MCP server on its own for debugging.
