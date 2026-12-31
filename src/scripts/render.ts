@@ -136,6 +136,15 @@ export interface CanvasElement {
   effect?: string;
   /** What the effect was asked to look like (lib/canvas.ts, effectLookSchema). */
   look?: { strength?: number; color?: string; from?: string };
+  /** A second color the fill runs to, and where to (degrees clockwise, 90 = down). */
+  fillTo?: string;
+  fillAngle?: number;
+  /** A border on the edge of a shape or picture; an outline around the letters of a text. */
+  borderWidth?: number;
+  borderColor?: string;
+  /** Text: extra space between letters (share of the font size), and the distance between lines (1 = the usual). */
+  letterSpacing?: number;
+  lineSpacing?: number;
   /** Degrees clockwise it is turned around the middle of its box (turn.ts). */
   rotation?: number;
   /** Its own glow, shadow and corner marks, drawn with it (lib/canvas.ts, elementEffectsSchema). */
@@ -219,6 +228,7 @@ export interface CanvasState {
   } | null;
 }
 
+import { FONT_RATIO, fontSizeOf } from './text-size.ts';
 import { normalTurn, turnOf, turnTransform, turnedBox } from './turn.ts';
 import { cameraMatrix, type AnimIn, type AnimOut, type AnimationState, type CameraKey, type CameraState, type Keyframe, type Morph } from './animation.ts';
 import { renderDiagram } from './diagram.ts';
@@ -255,8 +265,12 @@ function label(content: string, x: number, y: number, maxWidth: number, attrs: A
 export function fitTexts(root: SVGSVGElement): void {
   for (const text of root.querySelectorAll<SVGTextElement>('text[data-max-width]')) {
     const max = Number(text.dataset.maxWidth);
-    const width = text.getComputedTextLength();
+    // Browsers also put letter spacing after the last letter, where it is not seen: leave it out.
+    const after = Number(text.parentElement?.getAttribute('letter-spacing') ?? 0);
+    const width = text.getComputedTextLength() - after;
+    const anchor = text.getAttribute('text-anchor');
     if (width > max) squeezeText(text, width, max);
+    else if (after && anchor !== 'start') text.setAttribute('dx', String(anchor === 'end' ? after : after / 2));
   }
 }
 
@@ -287,7 +301,8 @@ function renderText(el: CanvasElement): SVGElement {
     'font-family': FONT_STACKS[el.fontFamily] ?? FONT_STACKS.sans,
     'font-weight': el.bold === false ? 400 : 700,
     'font-style': el.italic ? 'italic' : 'normal',
-    'font-size': rowHeight * 0.8,
+    'font-size': fontSizeOf(el),
+    ...(el.letterSpacing ? { 'letter-spacing': el.letterSpacing * fontSizeOf(el) } : {}),
     ...(decoration ? { 'text-decoration': decoration } : {}),
   });
   // Alignment is relative to the box: the anchor point is at the box's left / center / right.
@@ -464,8 +479,10 @@ function renderPolygon(el: CanvasElement): SVGElement {
       });
     case 'heart':
       return svgEl('path', {
-        d: 'M0,.5 C-.62,.08 -.56,-.5 -.25,-.5 C-.1,-.5 0,-.36 0,-.24 C0,-.36 .1,-.5 .25,-.5 C.56,-.5 .62,.08 0,.5 Z',
-        transform: `translate(${x + w / 2} ${y + h / 2}) scale(${w} ${h})`,
+        d: 'M0,.5 C-.62,.08 -.56,-.5 -.25,-.5 C-.1,-.5 0,-.36 0,-.24 C0,-.36 .1,-.5 .25,-.5 C.56,-.5 .62,.08 0,.5 Z'.replace(
+          /(-?[\d.]+),(-?[\d.]+)/g,
+          (_, px, py) => `${x + w * (0.5 + Number(px))},${y + h * (0.5 + Number(py))}`,
+        ),
         fill: el.fill,
       });
     default:
@@ -776,6 +793,47 @@ function renderShape(el: CanvasElement, siblings: CanvasElement[]): SVGElement {
   }
 }
 
+// ---------- Gradient and border ----------
+
+const isShape = (el: Pick<CanvasElement, 'type' | 'shape'>) => ['rect', 'circle', 'triangle'].includes(el.type) || (el.type === 'polygon' && el.shape !== 'cursor');
+/** What can have a gradient, and a border. */
+export const hasGradient = (el: CanvasElement): boolean => !el.effect && (isShape(el) || el.type === 'text');
+export const hasBorder = (el: CanvasElement): boolean => !el.effect && (isShape(el) || el.type === 'text' || el.type === 'image');
+
+/** The line a gradient runs along: through the middle of the box, from edge to edge. */
+function gradientLine(box: Box, degrees = 90): Attrs {
+  const angle = (degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const half = (box.width * Math.abs(cos) + box.height * Math.abs(sin)) / 2;
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const n = (value: number) => value.toFixed(2);
+  return { x1: n(cx - cos * half), y1: n(cy - sin * half), x2: n(cx + cos * half), y2: n(cy + sin * half) };
+}
+
+/** A shape, picture or text with its gradient and border. */
+function dressed(el: CanvasElement, node: SVGElement): SVGElement {
+  if (el.borderWidth && hasBorder(el)) {
+    const line = { stroke: el.borderColor || '#000000', 'stroke-linejoin': 'round' };
+    if (el.type === 'image') {
+      const group = svgEl('g');
+      group.append(node, svgEl('rect', { x: el.x, y: el.y, width: el.width, height: el.height, fill: 'none', 'stroke-width': el.borderWidth, stroke: line.stroke }));
+      node = group;
+    } else {
+      // Under the letters, half of the line is hidden: twice as wide, so all of the width is seen.
+      const text = el.type === 'text';
+      for (const [name, value] of Object.entries({ ...line, 'stroke-width': el.borderWidth * (text ? 2 : 1), ...(text ? { 'paint-order': 'stroke' } : { 'stroke-linejoin': 'miter' }) })) node.setAttribute(name, String(value));
+    }
+  }
+  if (!hasGradient(el) || !(el.fillTo || el.morph?.fillTo)) return node;
+  const key = [el.id, el.x, el.y, el.width, el.height, el.fillAngle ?? 90, el.fill, el.fillTo].join('-').replace(/[^\w.-]/g, '');
+  const colors = svgEl('linearGradient', { id: `fill-${key}`, gradientUnits: 'userSpaceOnUse', ...gradientLine(el, el.fillAngle), 'data-fill': '' });
+  colors.append(svgEl('stop', { offset: 0, 'stop-color': el.fill }), svgEl('stop', { offset: 1, 'stop-color': el.fillTo || el.fill }));
+  node.setAttribute('fill', `url(#fill-${key})`);
+  const group = svgEl('g');
+  group.append(colors, node);
+  return group;
+}
+
 // ---------- Glow, shadow and corner marks of an element ----------
 
 type Box = Pick<CanvasElement, 'x' | 'y' | 'width' | 'height'>;
@@ -799,7 +857,7 @@ export function shadowBox(el: CanvasElement, box: Box = el): Box {
   const blur = el.effects?.shadow?.blur ?? 0;
   box = turnedBox({ ...box, type: el.type, rotation: el.rotation });
   // Strokes and letters reach a little out of their box.
-  const reach = blur * 3 + (el.strokeWidth ?? 0) + (el.type === 'text' ? el.height * 0.4 : 0);
+  const reach = blur * 3 + (el.strokeWidth ?? 0) + (el.borderWidth ?? 0) + (el.type === 'text' ? el.height * 0.4 : 0);
   return { x: box.x - reach, y: box.y - reach, width: box.width + reach * 2, height: box.height + reach * 2 + shadowDrop(blur) };
 }
 
@@ -880,7 +938,7 @@ function applyHalo(wrapper: Element, state: AnimationState): void {
  * them to find the positions of the two elements it links.
  */
 export function renderElement(el: CanvasElement, siblings: CanvasElement[] = []): SVGElement {
-  const shape = turned(el, renderShape(el, siblings));
+  const shape = turned(el, dressed(el, renderShape(el, siblings)));
   const node = el.effects ? withEffects(el, el.effects, shape) : shape;
   if ((el.opacity ?? 1) < 1) node.setAttribute('opacity', String(el.opacity));
   return node;
@@ -971,6 +1029,26 @@ function mixColor(a: string, b: string, p: number): string {
   return `#${from.map((v, i) => Math.round(v + (to[i]! - v) * p).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** Fade a word or letter, with its outline. */
+function fadeSpan(span: Element, el: CanvasElement, seen: number): void {
+  for (const name of el.borderWidth ? ['fill-opacity', 'stroke-opacity'] : ['fill-opacity']) {
+    if (seen < 1) span.setAttribute(name, seen.toFixed(3));
+    else span.removeAttribute(name);
+  }
+}
+
+/** The color, or colors, of a rect at a point of its way from the scene before, in the box it is in there. */
+function fillAlong(wrapper: Element, shape: Element, el: CanvasElement, box: Box, e: number): void {
+  const { fill = el.fill, fillTo } = el.morph!;
+  const from = mixColor(fill, el.fill, e);
+  const colors = wrapper.querySelector('[data-fill]');
+  if (!colors) return shape.setAttribute('fill', from);
+  for (const [name, value] of Object.entries(gradientLine(box, el.fillAngle))) colors.setAttribute(name, String(value));
+  const [first, last] = colors.querySelectorAll('stop');
+  first!.setAttribute('stop-color', from);
+  last!.setAttribute('stop-color', mixColor(fillTo || fill, el.fillTo || el.fill, e));
+}
+
 /** The letters of a text while a wave runs through it: each rises into place, faded in, its color settling after it. */
 function applyLetters(wrapper: Element, el: CanvasElement, state: AnimationState): void {
   const spans = [...wrapper.querySelectorAll('tspan[data-letter]')];
@@ -978,7 +1056,7 @@ function applyLetters(wrapper: Element, el: CanvasElement, state: AnimationState
   const clamp = (n: number) => Math.min(1, Math.max(0, n));
   const wave = Math.max(5, spans.length * 0.6);
   const [head, tail] = [state.letters * (spans.length + wave), state.lettersOut * (spans.length + wave)];
-  const size = el.height / Math.max(1, (el.text || '').split('\n').length);
+  const size = fontSizeOf(el) / FONT_RATIO;
   let [shift, line] = [0, null as Element | null];
   spans.forEach((span, i) => {
     const come = clamp((head - i) / (wave * 0.5));
@@ -989,9 +1067,7 @@ function applyLetters(wrapper: Element, el: CanvasElement, state: AnimationState
     if (Math.abs(dy - shift) > 0.005) span.setAttribute('dy', (dy - shift).toFixed(2));
     else span.removeAttribute('dy');
     shift = dy;
-    const seen = come * (1 - go);
-    if (seen < 1) span.setAttribute('fill-opacity', seen.toFixed(3));
-    else span.removeAttribute('fill-opacity');
+    fadeSpan(span, el, come * (1 - go));
     const settled = clamp((head - i) / wave);
     if (el.animColor && el.animIn === 'letters' && settled < 1) span.setAttribute('fill', mixColor(el.animColor, el.fill, settled ** 2));
     else span.removeAttribute('fill');
@@ -1000,7 +1076,7 @@ function applyLetters(wrapper: Element, el: CanvasElement, state: AnimationState
 
 /** Draw an element in the box it is passing through on its way from the scene before; returns the transform that puts it there. */
 function morphTransform(wrapper: Element, el: CanvasElement, state: AnimationState): string {
-  const { from, role, radius, fill, turn = turnOf(el) } = el.morph!;
+  const { from, role, radius, turn = turnOf(el) } = el.morph!;
   // The short way round.
   const angle = state.morph ? turn + normalTurn(turnOf(el) - turn) * state.morph.e : turnOf(el);
   const corners = el.effect === 'corners' ? wrapper.querySelector('[data-corners]') : null;
@@ -1012,7 +1088,8 @@ function morphTransform(wrapper: Element, el: CanvasElement, state: AnimationSta
   turnTo(wrapper, shape ? (state.morph?.box ?? el) : el, angle);
   if (!state.morph) {
     if (shape) fitEffects(wrapper, el, el);
-    if (shape) for (const [name, value] of Object.entries({ x: el.x, y: el.y, width: el.width, height: el.height, rx: el.radius ?? 0, fill: el.fill })) shape.setAttribute(name, String(value));
+    if (shape) for (const [name, value] of Object.entries({ x: el.x, y: el.y, width: el.width, height: el.height, rx: el.radius ?? 0 })) shape.setAttribute(name, String(value));
+    if (shape) fillAlong(wrapper, shape, el, el, 1);
     return '';
   }
   const { e, box } = state.morph;
@@ -1021,7 +1098,7 @@ function morphTransform(wrapper: Element, el: CanvasElement, state: AnimationSta
     fitEffects(wrapper, { ...el, rotation: angle }, box);
     const rx = (radius ?? 0) + ((el.radius ?? 0) - (radius ?? 0)) * e;
     for (const [name, value] of Object.entries({ x: box.x, y: box.y, width: box.width, height: box.height, rx })) shape.setAttribute(name, value.toFixed(2));
-    shape.setAttribute('fill', mixColor(fill ?? el.fill, el.fill, e));
+    fillAlong(wrapper, shape, el, box, e);
     return '';
   }
   // Text keeps its proportions and stays on the side it is aligned to; anything else fills the box.
@@ -1071,9 +1148,7 @@ export function applyAnimation(wrapper: Element, el: CanvasElement, state: Anima
     path?.setAttribute('fill-opacity', (1 - state.ripple).toFixed(3));
   }
   for (const span of wrapper.querySelectorAll('tspan[data-word]')) {
-    const shown = Math.min(1, Math.max(0, state.words - Number(span.getAttribute('data-word'))));
-    if (shown < 1) span.setAttribute('fill-opacity', String(Math.round(shown * 1000) / 1000));
-    else span.removeAttribute('fill-opacity');
+    fadeSpan(span, el, Math.min(1, Math.max(0, state.words - Number(span.getAttribute('data-word')))));
   }
 }
 

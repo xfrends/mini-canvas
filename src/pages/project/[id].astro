@@ -1086,6 +1086,29 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                   <button type="button" class="btn" id="prop-data-add">+ Data</button>
                 </div>
               </div>
+              <!-- Gradient, border and spacing of the selected element (style.ts). -->
+              <div id="style-section" class="props-body motion-section" hidden>
+                <strong class="motion-title">Style</strong>
+                <label class="video-sound" data-field><input id="style-gradient" type="checkbox" />Gradient</label>
+                <div class="prop-grid">
+                  <label class="prop" data-field><span>Runs to</span><input id="style-to" type="color" /></label>
+                  <label class="prop" data-field>
+                    <span>Direction</span>
+                    <select id="style-angle">
+                      <option value="90">Down</option>
+                      <option value="0">Right</option>
+                      <option value="45">Down right</option>
+                      <option value="135">Down left</option>
+                      <option value="-90">Up</option>
+                      <option value="180">Left</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="prop style-slider" data-field><span>Border</span><output></output><input id="style-border" type="range" min="0" max="40" step="1" /></label>
+                <label class="prop" data-field><span>Line color</span><input id="style-border-color" type="color" /></label>
+                <label class="prop style-slider" data-field><span>Letter spacing</span><output></output><input id="style-letters" type="range" min="-10" max="50" step="1" /></label>
+                <label class="prop style-slider" data-field><span>Line spacing</span><output></output><input id="style-lines" type="range" min="0.7" max="2.5" step="0.05" /></label>
+              </div>
               <!-- Glow, shadow and corners: part of the selected element (effects.ts). -->
               <div id="effects-section" class="props-body motion-section" hidden>
                 <strong class="motion-title">Effects</strong>

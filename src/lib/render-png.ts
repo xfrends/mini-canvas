@@ -292,7 +292,8 @@ function textBox(probe: Element, text: Element, root: Element, font: ResvgRender
     const wrapper = parent.cloneNode(false) as Element;
     wrapper.removeAttribute('transform');
     wrapper.removeAttribute('clip-path');
-    wrapper.removeAttribute('filter'); // a shadow: its filter is not in the chain
+    // A shadow or gradient is not in the chain, and an outline does not count.
+    for (const name of ['filter', 'fill', 'stroke']) wrapper.removeAttribute(name);
     if (undecorated) wrapper.removeAttribute('text-decoration'); // an underline reaches lower than the letters
     wrapper.append(probe);
     probe = wrapper;
@@ -434,7 +435,7 @@ export async function renderElementPng(
   const bbox = new Resvg(root.outerHTML, { font: font.render }).getBBox();
   if (!bbox || !(bbox.width > 0) || !(bbox.height > 0)) return null;
   // A little room for strokes and antialiasing, kept inside the canvas.
-  const pad = 2 + (el.strokeWidth ?? 0) / 2;
+  const pad = 2 + (el.strokeWidth ?? 0) / 2 + (el.borderWidth ?? 0);
   const x = Math.max(0, Math.floor(bbox.x - pad));
   const y = Math.max(0, Math.floor(bbox.y - pad));
   const width = Math.min(state.width, Math.ceil(bbox.x + bbox.width + pad)) - x;

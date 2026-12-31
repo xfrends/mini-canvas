@@ -9,10 +9,11 @@
  * transparent PNG rendered by the same renderer as the slide, at the same spot, so the slide looks
  * the same and the rest stays editable.
  */
+import { fontSizeOf } from '../scripts/text-size.ts';
 import { turnOf } from '../scripts/turn.ts';
 import JSZip from 'jszip';
 import PptxGenJS from 'pptxgenjs';
-import { lineEndpoints } from '../scripts/render.ts';
+import { hasGradient, lineEndpoints } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
 import { attachment } from './http.ts';
 import { imageSize } from './images.ts';
@@ -74,8 +75,10 @@ async function addText(target: PptxSlide, el: Element): Promise<void> {
     ...box(el),
     ...turn(el),
     fontFace: FONT_FACES[el.fontFamily] ?? FONT_FACES.sans,
-    fontSize: Math.max(1, Math.round(pt(rowHeight * 0.8 * shrink) * 10) / 10),
+    fontSize: Math.max(1, Math.round(pt(fontSizeOf(el) * shrink) * 10) / 10),
     lineSpacing: pt(rowHeight),
+    ...(el.letterSpacing ? { charSpacing: Math.round(pt(el.letterSpacing * fontSizeOf(el) * shrink) * 100) / 100 } : {}),
+    ...(el.borderWidth ? { outline: { color: color(el.borderColor || '#000000').color, size: pt(el.borderWidth) } } : {}),
     bold: el.bold !== false,
     italic: Boolean(el.italic),
     ...(el.underline ? { underline: { style: 'sng' as const } } : {}),
@@ -91,7 +94,7 @@ async function addText(target: PptxSlide, el: Element): Promise<void> {
 
 function addShape(target: PptxSlide, pptx: PptxGenJS, el: Element): void {
   const fill = color(el.fill, el.opacity ?? 1);
-  const common = { ...box(el), ...turn(el), fill, line: { type: 'none' as const } };
+  const common = { ...box(el), ...turn(el), fill, line: el.borderWidth ? { ...color(el.borderColor || '#000000', el.opacity ?? 1), width: pt(el.borderWidth) } : { type: 'none' as const } };
   switch (el.type) {
     case 'rect': {
       const radius = Math.min(el.radius ?? 0, el.width / 2, el.height / 2);
@@ -220,6 +223,8 @@ async function addElement(target: PptxSlide, pptx: PptxGenJS, state: CanvasState
     target.addImage({ data: `data:image/png;base64,${png.toString('base64')}`, ...box(place) });
     return addElement(target, pptx, state, slide, { ...el, effects: undefined });
   }
+  // pptxgenjs has no gradients, and no border around a cropped picture.
+  if ((el.fillTo && el.type !== 'text' && hasGradient(el)) || (el.borderWidth && el.type === 'image')) return addRendered(target, state, slide, el);
   switch (el.type) {
     case 'text':
       return addText(target, el);
@@ -258,7 +263,7 @@ export async function renderPptx(state: CanvasState, title: string): Promise<Buf
     const background = backgroundOf(state, slide);
     target.background = { color: background ? resolveColor(background.fill).hex : 'FFFFFF' };
     for (const el of slide.elements) {
-      if (el === background) continue;
+      if (el === background && !el.fillTo) continue;
       await addElement(target, pptx, state, slide, el);
     }
   }

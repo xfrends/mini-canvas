@@ -250,6 +250,9 @@ the **Share link**.
   **Select more** in the small bar, then tap the others. They are moved, nudged, copied, duplicated,
   locked and deleted together (one undo), and the toolbar lines them up: left, centers, right, top,
   middles, bottom, and equal space between three or more. What lies inside a selected card moves with it.
+- **Style** in Properties: a gradient to a second color and a border for shapes, an outline for text, a border
+  for pictures, and the space between the letters and lines of a text. In PowerPoint a shape with a gradient and a
+  picture with a border become pictures, and text with a gradient gets its first color.
 - **Turn**: drag the round handle next to the selected element. It sticks to eighths of a circle; Shift
   turns in steps of 15°, Ctrl freely. The exact angle is **Turn (°)** in Properties. Video clips and
   connectors stay upright.

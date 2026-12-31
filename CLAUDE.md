@@ -571,6 +571,14 @@ animate everything: most of the video is the speaker plus subtitles.
   `underline`, `strike`, `uppercase`, and `align` (`left`/`center`/`right`, relative to
   its box). The user can also change all of these themselves through the toolbar, so do not
   overwrite styles you were not asked to change.
+- **Gradient, border, spacing** (optional; an image design stays plain unless the user or `designSystem.notes` asks for them):
+  - `fillTo` + `fillAngle`: the fill of a shape or text runs from `fill` to this second color (90 = down, 0 = to the right).
+    Use two design-system colors; text on it must be readable on both. `fillTo: ""` = one color again.
+  - `borderWidth` + `borderColor`: a border on a shape or `image`, an outline around the letters of a `text`.
+  - `letterSpacing` (share of the font size): 0.1-0.2 for a small uppercase label, about -0.02 for a very large title. It makes
+    the text wider, so leave room.
+  - `lineSpacing` (1 = the usual): for text of several lines. The box keeps its height, so the letters get smaller by it;
+    multiply `height` by the same number to keep their size.
 - `rotation` (degrees clockwise, any type but `video` and `connector`) turns an element around the middle of its box. The
   box is that of the element before it is turned, so a text to be read bottom to top is a wide box with `rotation: -90`; only
   its middle has to be on the canvas then. Use it for a sticker, a stamp or a label on its side; one per slide is enough.

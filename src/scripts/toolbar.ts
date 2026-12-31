@@ -11,6 +11,8 @@
  * Each control is tagged data-for="<type list>"; those that don't match are hidden.
  * Saving still goes through editor.ts.
  */
+import { fontSizeOf, heightFor } from './text-size.ts';
+import { turnedBox } from './turn.ts';
 import { getState, type CanvasElement } from './canvas-view.ts';
 import type { Arrangement } from './arrange.ts';
 import { arrangeSelected, commitSelected, editSelected, getSelected, getSelectedIds, onEditorSync } from './editor.ts';
@@ -62,11 +64,6 @@ const ALIGN_LABEL: Record<CanvasElement['align'], string> = {
 };
 const MIN_FONT = 4;
 
-/** Ratio of font size to line height (same as the renderer & agent). */
-const FONT_RATIO = 0.8;
-
-const lineCount = (el: CanvasElement) => Math.max(1, (el.text || '').split('\n').length);
-const fontSizeOf = (el: CanvasElement) => (el.height / lineCount(el)) * FONT_RATIO;
 
 /** Convert any CSS color to #rrggbb for <input type="color">. */
 const probe = document.createElement('canvas').getContext('2d');
@@ -143,10 +140,9 @@ async function setFontSize(size: number): Promise<void> {
   const el = getSelected();
   const state = getState();
   if (!el || !state || el.type !== 'text' || !Number.isFinite(size)) return;
-  const lines = lineCount(el);
-  const maxSize = (state.height / lines) * FONT_RATIO;
+  const maxSize = fontSizeOf({ ...el, height: state.height });
   const next = Math.min(Math.max(size, MIN_FONT), maxSize);
-  const height = Math.round(((next * lines) / FONT_RATIO) * 100) / 100;
+  const height = Math.round(heightFor(el, next) * 100) / 100;
   const y = Math.max(0, Math.min(el.y, state.height - height));
   await commitSelected({ height, y });
   // Show the value that was actually used (possibly clamped), even if the field still has focus.
@@ -168,13 +164,15 @@ function place(where: string): void {
   const el = getSelected();
   const state = getState();
   if (!el || !state) return;
+  // As it is seen: a turned element is lined up by the box around it.
+  const seen = turnedBox(el);
   const patch: Partial<CanvasElement> = {};
-  if (where === 'left') patch.x = 0;
+  if (where === 'left') patch.x = el.x - seen.x;
   if (where === 'center') patch.x = Math.round((state.width - el.width) / 2);
-  if (where === 'right') patch.x = state.width - el.width;
-  if (where === 'top') patch.y = 0;
+  if (where === 'right') patch.x = el.x - seen.x + state.width - seen.width;
+  if (where === 'top') patch.y = el.y - seen.y;
   if (where === 'middle') patch.y = Math.round((state.height - el.height) / 2);
-  if (where === 'bottom') patch.y = state.height - el.height;
+  if (where === 'bottom') patch.y = el.y - seen.y + state.height - seen.height;
   void commitSelected(patch);
 }
 
