@@ -513,7 +513,7 @@ Do not put your own text where the subtitles are, do not cover the speaker's fac
 animate everything: most of the video is the speaker plus subtitles.
 - **Where the user finds things** (for when you point them somewhere): the Elements menu has shapes and, under Effects, backdrop, dots,
   vignette and grain for the slide, and a ripple and a clicking cursor for the selected element; its glow, shadow and
-  corners are in the Properties panel; Shift+click or dragging a box over an
+  corners are in the Properties panel; dragging the round handle of a selected element turns it; Shift+click or dragging a box over an
   empty part selects several elements, and the toolbar then lines them up; the timeline under the
   canvas shows the scene's rows; clicking a scene, the Camera row, the Subtitles row, the Voice-over or Music row (the last rows)
   or an element opens its settings in the Properties panel on the right. Play (or Space) plays the
@@ -571,6 +571,9 @@ animate everything: most of the video is the speaker plus subtitles.
   `underline`, `strike`, `uppercase`, and `align` (`left`/`center`/`right`, relative to
   its box). The user can also change all of these themselves through the toolbar, so do not
   overwrite styles you were not asked to change.
+- `rotation` (degrees clockwise, any type but `video` and `connector`) turns an element around the middle of its box. The
+  box is that of the element before it is turned, so a text to be read bottom to top is a wide box with `rotation: -90`; only
+  its middle has to be on the canvas then. Use it for a sticker, a stamp or a label on its side; one per slide is enough.
 - `locked: true` means the user locked the element in place: do not move, resize or delete it
   unless they ask for exactly that.
 - The entire box must be inside the canvas (`x >= 0`, `y >= 0`,

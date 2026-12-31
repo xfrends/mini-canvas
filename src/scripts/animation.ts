@@ -65,6 +65,8 @@ export interface Morph {
   /** `whole`, for a rect: its corner radius and color there. */
   radius?: number;
   fill?: string;
+  /** `whole`: how far it was turned there (degrees). */
+  turn?: number;
 }
 
 export interface Animated {

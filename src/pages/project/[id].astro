@@ -1014,10 +1014,11 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <p id="props-empty" class="muted props-empty">Select an element on the canvas or in the Layers list.</p>
               <div id="props-body" class="props-body" hidden>
                 <div id="prop-box" class="prop-grid">
-                  <label class="prop"><span>X</span><input id="prop-x" type="number" step="any" min="0" /></label>
-                  <label class="prop"><span>Y</span><input id="prop-y" type="number" step="any" min="0" /></label>
+                  <label class="prop"><span>X</span><input id="prop-x" type="number" step="any" /></label>
+                  <label class="prop"><span>Y</span><input id="prop-y" type="number" step="any" /></label>
                   <label class="prop"><span>Width</span><input id="prop-w" type="number" step="any" min="1" /></label>
                   <label class="prop"><span>Height</span><input id="prop-h" type="number" step="any" min="1" /></label>
+                  <label id="prop-turn-field" class="prop" title="Degrees clockwise, around the middle. On the canvas: drag the round handle"><span>Turn (°)</span><input id="prop-turn" type="number" step="any" min="-360" max="360" /></label>
                 </div>
                 <div id="prop-color-field" class="prop">
                   <label for="edit-fill-hex">Color</label>
