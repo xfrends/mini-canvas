@@ -1,7 +1,7 @@
 /** The editor in the browser: the things people do most, from a new project to a downloaded video. */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { expect, test } from './app.ts';
+import { askForDesign, Editor, expect, test } from './app.ts';
 
 test('a new design gets text and shapes', async ({ editor }) => {
   const { page } = editor;
@@ -20,6 +20,21 @@ test('a new design gets text and shapes', async ({ editor }) => {
   await expect(page.locator('#canvas')).toContainText('Halo dunia');
 });
 
+test('a tab opened while the design is still being made stays open', async ({ page }) => {
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => (finish = resolve));
+  await page.route('**/api/designs', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.continue();
+  });
+  await askForDesign(page, 'thumbnail');
+  await new Editor(page).tab('elements');
+  finish();
+  await expect(page.locator('#ds-button-name'), 'the new design is there').toHaveText('Test style');
+  await page.waitForTimeout(300);
+  await expect(page.locator('.pane[data-pane="elements"]')).toBeVisible();
+});
+
 test('dragging moves and resizes, undo and redo step through it', async ({ editor }) => {
   const { page } = editor;
   await editor.tab('elements');
@@ -30,9 +45,13 @@ test('dragging moves and resizes, undo and redo step through it', async ({ edito
   };
   const near = (wanted: number[]) => expect.poll(async () => Math.max(...(await box()).map((v, i) => Math.abs(v - wanted[i]!)))).toBeLessThanOrEqual(4);
 
+  // Changes less than 0.3 s apart are one undo step (HISTORY_BURST_MS in canvas.ts): go no faster than a person.
+  const pause = () => page.waitForTimeout(400);
+  await pause();
   await editor.drag([x + width / 2, y + height / 2], [x + width / 2 - 90, y + height / 2 + 60]);
   const moved = [x - 90, y + 60, width, height];
   await near(moved);
+  await pause();
   await editor.drag([moved[0]! + width, moved[1]! + height], [moved[0]! + width - 70, moved[1]! + height - 50]);
   const resized = [moved[0]!, moved[1]!, width - 70, height - 50];
   await near(resized);

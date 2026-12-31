@@ -27,9 +27,8 @@ jobs:
 
       # The server draws text with the system's fonts and makes videos with ffmpeg.
       - name: Install ffmpeg and fonts
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq ffmpeg fontconfig fonts-noto-core fonts-noto-color-emoji fonts-liberation
+        run: .github/install-packages.sh
+        timeout-minutes: 5
 
       - run: npm ci
 
@@ -53,9 +52,8 @@ jobs:
           cache: npm
 
       - name: Install ffmpeg and fonts
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq ffmpeg fontconfig fonts-noto-core fonts-noto-color-emoji fonts-liberation
+        run: .github/install-packages.sh
+        timeout-minutes: 5
 
       - run: npm ci
 
