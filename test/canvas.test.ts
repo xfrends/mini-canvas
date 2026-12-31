@@ -1,7 +1,7 @@
 /** Changing the canvas: the rules the editor and the agent share, effects, clicks, morph and undo. */
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { CanvasError, addElement, addElements, addSlide, deleteElement, deleteElements, elementInputSchema, readCanvas, splitScene, stepHistory, updateElement, updateElements } from '../src/lib/canvas.ts';
+import { CanvasError, addElement, addElements, addSlide, deleteElement, deleteElements, duplicateSlide, elementInputSchema, moveSlide, readCanvas, setActiveSlide, splitScene, stepHistory, updateElement, updateElements } from '../src/lib/canvas.ts';
 import { addClick, addCursor, addEffect } from '../src/lib/effects.ts';
 import { lintSlide } from '../src/lib/lint.ts';
 import { POST } from '../src/pages/api/canvas.ts';
@@ -62,6 +62,37 @@ test('copies keep their lines and shadows to themselves', async () => {
   assert.deepEqual(added.map((el) => el.effect || el.type), ['shadow', 'rect', 'rect', 'connector']);
   assert.equal(added[0]!.from, added[1]!.id);
   assert.deepEqual([added[3]!.from, added[3]!.to], [added[1]!.id, added[2]!.id]);
+});
+
+test('a duplicated slide comes right after its source, with its own ids and its timing', async () => {
+  const state = start();
+  state.slides[0]!.duration = 6;
+  state.slides[0]!.camera = [{ t: 0, zoom: 1, x: 0.5, y: 0.5, ease: 'in-out' }, { t: 3, zoom: 1.5, x: 0.5, y: 0.5, ease: 'in-out' }];
+  await openCanvas(state); // two slides
+  await addElement(element({ type: 'connector', x: 0, y: 0, width: 1, height: 1, from: 'card', to: 'button' }), 1);
+  assert.deepEqual(await duplicateSlide(1), { slide: 2, slideCount: 3 });
+  const { slides, activeSlide } = await readCanvas();
+  const [first, copy] = slides;
+  assert.equal(activeSlide, 2);
+  assert.deepEqual([copy!.duration, copy!.camera], [6, first!.camera]);
+  assert.equal(copy!.elements.length, first!.elements.length);
+  const ids = slides.flatMap((slide) => slide.elements.map((el) => el.id));
+  assert.equal(new Set(ids).size, ids.length, 'every id is used once');
+  const line = copy!.elements.find((el) => el.type === 'connector')!;
+  assert.ok([line.from, line.to].every((id) => copy!.elements.some((el) => el.id === id)), 'the line joins the copies');
+});
+
+test('a moved slide takes its new place and the open slide stays open', async () => {
+  await addSlide(); // a third
+  const order = async () => (await readCanvas()).slides.map((slide) => slide.id);
+  const [a, b, c] = await order();
+  await setActiveSlide(2);
+  assert.deepEqual(await moveSlide(1, 3), { slideCount: 3, activeSlide: 1 });
+  assert.deepEqual(await order(), [b, c, a]);
+  await moveSlide(3, 1);
+  assert.deepEqual(await order(), [a, b, c]);
+  assert.equal((await readCanvas()).activeSlide, 2);
+  await assert.rejects(moveSlide(1, 4), CanvasError);
 });
 
 test('effects are stacked under the content and belong to their element', async () => {

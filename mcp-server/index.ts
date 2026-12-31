@@ -24,6 +24,7 @@ import {
   clearCanvas,
   deleteElement,
   deleteSlide,
+  moveSlide,
   elementInputSchema,
   elementPatchSchema,
   presetSchema,
@@ -314,6 +315,18 @@ server.registerTool(
     inputSchema: { slide: slideNumberSchema.describe('Number of the slide to delete (starting at 1)') },
   },
   handle(async ({ slide }: { slide: number }) => deleteSlide(slide)),
+);
+
+server.registerTool(
+  'move_slide',
+  {
+    description: 'Change the order of the slides: slide `slide` becomes slide `to`, and the slides in between shift by one.',
+    inputSchema: {
+      slide: slideNumberSchema.describe('Number of the slide to move (starting at 1)'),
+      to: slideNumberSchema.describe('The number it gets'),
+    },
+  },
+  handle(async ({ slide, to }: { slide: number; to: number }) => moveSlide(slide, to)),
 );
 
 server.registerTool(

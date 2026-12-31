@@ -24,7 +24,7 @@ import { openElementMenu, openMenuAt } from './context-menu.ts';
 import { musicSpan } from './audio-mix.ts';
 import { timeWindow, type AnimIn } from './animation.ts';
 import { scenePhrases, type Word } from './captions.ts';
-import { getRenderedCanvas, holdUpdates, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
+import { COPY_ICON, getRenderedCanvas, holdUpdates, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
 import { getSelectedId, getSelectedIds, onSelectionChange, selectElement } from './editor.ts';
 import { layerName } from './layers.ts';
 import { closePreview, deleteSoundClip, fetchSpeech, inspectSound, isPlaying, openPreview, scrubTo, selectedSoundClip, splitSoundClip, updateSoundClip, type Track } from './video.ts';
@@ -279,6 +279,7 @@ function sceneBlock(state: CanvasState, slide: Slide, index: number, total: numb
   const number = index + 1;
   const block = div('tl-scene' + (number === state.activeSlide ? ' active' : ''));
   block.setAttribute('role', 'listitem');
+  block.dataset.slide = String(number); // dragging and the menu: slides.ts
   block.style.flexGrow = String(slide.duration);
   block.title = `Scene ${number}: ${label(slide.duration)}`;
   const name = div('tl-scene-name', String(number));
@@ -310,7 +311,20 @@ function sceneBlock(state: CanvasState, slide: Slide, index: number, total: numb
   });
   edge.addEventListener('click', (event) => event.stopPropagation());
 
-  // The scene being edited can be deleted here (there is no slide strip in the video editor).
+  // The scene being edited can be copied and deleted here (there is no slide strip in the video editor).
+  if (number === state.activeSlide) {
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'tl-scene-copy';
+    copy.innerHTML = COPY_ICON;
+    copy.title = `Duplicate scene ${number}`;
+    copy.setAttribute('aria-label', copy.title);
+    copy.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void postAction({ action: 'duplicate_slide', slide: number });
+    });
+    block.append(copy);
+  }
   if (number === state.activeSlide && state.slides.length > 1) {
     const del = document.createElement('button');
     del.type = 'button';

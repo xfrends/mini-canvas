@@ -2961,6 +2961,11 @@ body.resizing-rows {
   color: var(--accent);
 }
 
+.tl-scene-copy + .tl-scene-delete {
+  margin-left: 0;
+}
+
+.tl-scene-copy,
 .tl-scene-delete {
   flex: none;
   align-self: center;
@@ -2977,6 +2982,7 @@ body.resizing-rows {
   cursor: pointer;
 }
 
+.tl-scene-copy:hover,
 .tl-scene-delete:hover {
   background: var(--line);
   color: var(--text);
@@ -3043,8 +3049,8 @@ body.resizing-rows {
 }
 
 .tl-scene.active {
-  /* Room for its number and its delete button, also with many scenes. */
-  min-width: 92px;
+  /* Room for its number and its two buttons, also with many scenes. */
+  min-width: 118px;
   scroll-margin: 40px;
   border-color: var(--accent);
   color: var(--text);
@@ -3393,6 +3399,7 @@ body.resizing-rows {
 
 .slide-thumb:focus-visible,
 .slide-add:focus-visible,
+.slide-copy:focus-visible,
 .slide-delete:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -3428,10 +3435,51 @@ body.resizing-rows {
   opacity: 0;
 }
 
-.slide-item:hover .slide-delete,
-.slide-item.active .slide-delete,
-.slide-delete:focus-visible {
+.slide-copy {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.slide-item:hover :is(.slide-delete, .slide-copy),
+.slide-item.active :is(.slide-delete, .slide-copy),
+.slide-delete:focus-visible,
+.slide-copy:focus-visible {
   opacity: 1;
+}
+
+/* A slide or scene being dragged to another place, and the line where it will go. */
+.reordering {
+  cursor: grabbing;
+}
+
+.reordering [data-slide] {
+  pointer-events: none;
+}
+
+.reordering .moving {
+  z-index: 2;
+  opacity: 0.6;
+}
+
+.drop-line {
+  position: absolute;
+  z-index: 3;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
 }
 
 .slide-add {
