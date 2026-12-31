@@ -18,7 +18,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { AGENTS, AGENT_IDS, MODEL_RE, isAgentAvailable, type AgentDef, type RunContext } from './agents.ts';
-import { isMainUser } from './context.ts';
+import { currentUserId, isMainUser } from './context.ts';
 import {
   BUSY,
   chatFinished,
@@ -237,6 +237,7 @@ async function prepare(design: Design, input: ChatInput): Promise<PreparedChat> 
     resumeId,
     designId: design.id,
     guest: !isMainUser(),
+    userId: currentUserId(),
     root: PROJECT_ROOT,
   };
   try {

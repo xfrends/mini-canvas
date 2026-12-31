@@ -9,6 +9,7 @@ data/videos/
 data/audio/
 data/canvases/
 data/history/
+data/templates/
 data/voice-scripts/
 data/*.txt
 # MCP configuration for the Antigravity CLI (generated automatically when that agent is used)

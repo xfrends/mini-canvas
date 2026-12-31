@@ -6,8 +6,8 @@
  * no fallback on purpose: code that runs for nobody in particular fails instead of quietly acting
  * as the main user.
  *
- * The MCP server (mcp-server/index.ts) works for one design at a time and has no users: it says
- * which design with useDesign().
+ * The MCP server (mcp-server/index.ts) works for one design and one user at a time: it says which
+ * with useDesign().
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -37,17 +37,19 @@ const runtime = globalThis as typeof globalThis & { __miniCanvasScope?: AsyncLoc
 const scopes = (runtime.__miniCanvasScope ??= new AsyncLocalStorage<Scope>());
 
 let fixedDesign: (() => string | undefined) | null = null;
+let fixedUser = MAIN_USER;
 
-/** This whole process works on the design `get` names (asked again every time). */
-export function useDesign(get: () => string | undefined): void {
+/** This whole process works on the design `get` names (asked again every time), for user `userId`. */
+export function useDesign(get: () => string | undefined, userId = MAIN_USER): void {
   fixedDesign = get;
+  fixedUser = userId;
 }
 
 /** Run `task` for a user, on a design (their open one). */
 export const runAs = <T>(userId: string, designId: string | undefined, task: () => T): T => scopes.run({ userId, designId }, task);
 
 export function currentUserId(): string {
-  const user = scopes.getStore()?.userId ?? (fixedDesign ? MAIN_USER : undefined);
+  const user = scopes.getStore()?.userId ?? (fixedDesign ? fixedUser : undefined);
   if (!user) throw new Error('No user: this code must run inside runAs().');
   return user;
 }

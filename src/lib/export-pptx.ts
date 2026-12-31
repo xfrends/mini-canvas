@@ -223,8 +223,8 @@ async function addElement(target: PptxSlide, pptx: PptxGenJS, state: CanvasState
     target.addImage({ data: `data:image/png;base64,${png.toString('base64')}`, ...box(place) });
     return addElement(target, pptx, state, slide, { ...el, effects: undefined });
   }
-  // pptxgenjs has no gradients, and no border around a cropped picture.
-  if ((el.fillTo && el.type !== 'text' && hasGradient(el)) || (el.borderWidth && el.type === 'image')) return addRendered(target, state, slide, el);
+  // pptxgenjs has no gradients, and no border or round corners for a cropped picture.
+  if ((el.fillTo && el.type !== 'text' && hasGradient(el)) || (el.type === 'image' && (el.borderWidth || el.radius))) return addRendered(target, state, slide, el);
   switch (el.type) {
     case 'text':
       return addText(target, el);

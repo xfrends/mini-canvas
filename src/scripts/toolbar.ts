@@ -2,6 +2,7 @@
  * Contextual floating toolbar: its contents change to match the selected layer.
  * - text          : font, size, color, bold/italic/underline/strikethrough, uppercase, alignment
  * - rectangle     : color, rounded corners
+ * - picture       : rounded corners
  * - line / arrow  : color, thickness, direction
  * - connector     : color, thickness, arrowhead
  * - other shapes, table, chart : color
@@ -15,12 +16,13 @@ import { fontSizeOf, heightFor } from './text-size.ts';
 import { turnedBox } from './turn.ts';
 import { getState, type CanvasElement } from './canvas-view.ts';
 import type { Arrangement } from './arrange.ts';
-import { arrangeSelected, commitSelected, editSelected, getSelected, getSelectedIds, onEditorSync } from './editor.ts';
+import { arrangeSelected, commitSelected, editSelected, getSelected, getSelectedIds, isGroup, onEditorSync, toggleGroup } from './editor.ts';
 
 const toolbar = document.querySelector<HTMLElement>('.toolbar')!;
 const context = document.querySelector<HTMLElement>('#tb-context')!;
 const many = document.querySelector<HTMLElement>('#tb-many')!;
 const count = document.querySelector<HTMLElement>('#tb-count')!;
+const groupBtn = document.querySelector<HTMLButtonElement>('#tb-group')!;
 const arrangeButtons = [...many.querySelectorAll<HTMLButtonElement>('[data-arrange]')];
 const fontSelect = document.querySelector<HTMLSelectElement>('#tb-font')!;
 const sizeInput = document.querySelector<HTMLInputElement>('#tb-size')!;
@@ -83,7 +85,11 @@ function sync(el: CanvasElement | null): void {
   context.hidden = !el;
   const selected = getSelectedIds().length;
   many.hidden = selected < 2;
-  count.textContent = `${selected} selected`;
+  const grouped = isGroup();
+  count.textContent = grouped ? `Group of ${selected}` : `${selected} selected`;
+  groupBtn.setAttribute('aria-pressed', String(grouped));
+  groupBtn.title = grouped ? 'Ungroup (Ctrl+Shift+G)' : 'Group: move, resize and turn them as one (Ctrl+G)';
+  groupBtn.setAttribute('aria-label', grouped ? 'Ungroup' : 'Group');
   for (const button of arrangeButtons) button.disabled = selected < 3 && button.dataset.arrange!.startsWith('spread');
   if (!el) {
     delete toolbar.dataset.type;
@@ -107,7 +113,7 @@ function sync(el: CanvasElement | null): void {
     alignBtn.title = `Text alignment: ${ALIGN_LABEL[el.align]}`;
   }
 
-  if (el.type === 'rect') {
+  if (el.type === 'rect' || el.type === 'image') {
     // The largest radius that still makes sense = half the shortest side.
     radiusInput.max = String(Math.max(1, Math.floor(Math.min(el.width, el.height) / 2)));
     if (idle(radiusInput)) radiusInput.value = String(Math.round(el.radius));
@@ -257,6 +263,7 @@ export function initToolbar(): void {
     editSelected({ opacity: 1 - Number(opacityInput.value) / 100 });
   });
 
+  groupBtn.addEventListener('click', () => void toggleGroup());
   for (const button of arrangeButtons) {
     button.addEventListener('click', () => void arrangeSelected(button.dataset.arrange as Arrangement));
   }

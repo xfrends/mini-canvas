@@ -531,13 +531,22 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <button type="button" role="tab" data-scope="shared" aria-selected="false" tabindex="-1" title="Files every design of this project sees, e.g. a logo"><span>Shared</span> <small></small></button>
             </div>
             <p class="muted upload-into">Goes into <strong id="upload-target">Assets</strong>. Click a folder to choose another; click a file to choose what to do with it.</p>
+            <div id="upload-replace" class="upload-replace" role="status" hidden>
+              <span>Click a picture, or upload one, to put it in the selected element.</span>
+              <button id="upload-replace-cancel" type="button" class="btn">Cancel</button>
+            </div>
             <div id="upload-tree" class="upload-tree"></div>
           </section>
 
           <!-- Ready-made slides in the style of the design (templates.ts). -->
           <section class="pane" data-pane="templates" aria-label="Templates" hidden>
-            <p class="muted pane-intro">Ready-made slides in the colors and font of this design. Click one to add it after the open slide, then change the words.</p>
+            <p class="muted pane-intro">Ready-made slides in the colors and font of this design. Click one to add it after the open slide, then double-click the words to change them.</p>
+            <button id="template-save" type="button" class="btn" aria-haspopup="menu">Save as a template…</button>
             <p id="template-note" class="muted" role="status" hidden></p>
+            <div id="template-own" class="template-list" hidden>
+              <label class="video-sound"><input id="template-look" type="checkbox" checked />Show yours in the colors and font of this design</label>
+              <div id="template-own-list" class="template-list"></div>
+            </div>
             <div id="template-list" class="template-list"></div>
           </section>
 
@@ -674,6 +683,9 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                 <!-- Controls for several selected elements (toolbar.ts). -->
                 <div id="tb-many" class="tool-group context" hidden>
                   <span id="tb-count" class="tb-count" aria-live="polite"></span>
+                  <button id="tb-group" type="button" class="tool" aria-label="Group">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3"></path><rect x="7" y="7.5" width="6" height="5" rx="1"></rect><rect x="11" y="12" width="6" height="5" rx="1"></rect></svg>
+                  </button>
                   <button type="button" class="tool" data-arrange="left" title="Align left" aria-label="Align left">
                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16M8 6h11v4H8zM8 14h7v4H8z"></path></svg>
                   </button>
@@ -792,12 +804,12 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"></path></svg>
                   </button>
 
-                  <!-- Rectangles only: corner radius -->
+                  <!-- Rectangles and pictures: corner radius -->
                   <button
                     id="tb-radius-btn"
                     type="button"
                     class="tool"
-                    data-for="rect"
+                    data-for="rect image"
                     popovertarget="pop-radius"
                     title="Rounded corners"
                     aria-label="Rounded corners">
@@ -1031,6 +1043,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
                   <label class="prop"><span>Height</span><input id="prop-h" type="number" step="any" min="1" /></label>
                   <label id="prop-turn-field" class="prop" title="Degrees clockwise, around the middle. On the canvas: drag the round handle"><span>Turn (°)</span><input id="prop-turn" type="number" step="any" min="-360" max="360" /></label>
                 </div>
+                <button id="prop-picture" type="button" class="btn" hidden>Replace picture…</button>
                 <div id="prop-color-field" class="prop">
                   <label for="edit-fill-hex">Color</label>
                   <div class="prop-color">

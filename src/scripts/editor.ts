@@ -2,7 +2,8 @@
  * Manual editor on top of the canvas:
  * - click an element to select it, drag to move it, pull a handle to resize it
  * - Shift+click, or drag a box over an empty part, to select several; they move, copy, lock and
- *   are deleted together, and can be lined up (toolbar.ts)
+ *   are deleted together, are resized by a corner and turned as one, and can be lined up (toolbar.ts)
+ * - a group (Ctrl+G) is picked as one; double-click picks a single element in it
  * - a dragged element sticks to the canvas, the margin and other elements (arrange.ts); Ctrl = not
  * - add Text/Rectangle/Circle; duplicate & delete from the quick action bar near the element
  * - element styles are handled by the contextual toolbar (toolbar.ts)
@@ -28,6 +29,7 @@ import {
   type CanvasState,
 } from './canvas-view.ts';
 import { around, arranged, guidesFor, snap, unitsOf, type Arrangement, type Box, type Guide } from './arrange.ts';
+import { scaleBy, scaledTogether, turnedTogether } from './together.ts';
 import { ICONS } from './diagram.ts';
 import { canTurn, normalTurn, turnOf, turnPoint, turnTransform, turnedBox, unturned } from './turn.ts';
 import { connectorLine, isNetworkKind } from './nodes.ts';
@@ -61,6 +63,7 @@ const boxInputs = {
 };
 const colorField = document.querySelector<HTMLElement>('#prop-color-field')!;
 const boxField = document.querySelector<HTMLElement>('#prop-box')!;
+const pictureBtn = document.querySelector<HTMLButtonElement>('#prop-picture')!;
 const connectBtn = document.querySelector<HTMLButtonElement>('#edit-connect')!;
 const TYPE_LABEL: Record<CanvasElement['type'], string> = {
   rect: 'Rectangle',
@@ -96,6 +99,8 @@ const HANDLES = [
   { hx: -1, hy: 0, cursor: 'ew-resize' },
 ] as const;
 type Handle = (typeof HANDLES)[number];
+/** Several elements keep their proportions, so they are resized by the corners only. */
+const CORNERS = HANDLES.filter(({ hx, hy }) => hx !== 0 && hy !== 0);
 
 /** The one selected element; null when nothing or more than one is selected. */
 let selectedId: string | null = null;
@@ -109,6 +114,9 @@ interface Drag {
   handle: Handle | null;
   /** Being turned: the angle from its middle to where the pointer took hold, less its own. */
   turnFrom?: number;
+  /** Several are resized or turned as one: the box around them when it started, and the angle now. */
+  frame?: Box;
+  turnedBy?: number;
   startX: number;
   startY: number;
   /** The elements being moved, as they were; the one being resized. */
@@ -148,6 +156,21 @@ function selectedElement(): CanvasElement | null {
 function selectedElements(): CanvasElement[] {
   const ids = getSelectedIds();
   return activeElements().filter((e) => ids.includes(e.id));
+}
+
+/** The ids of all elements in the same group as `el`; its own when it is in none. */
+const groupOf = (el: CanvasElement): string[] => (el.group ? activeElements().filter((e) => e.group === el.group).map((e) => e.id) : [el.id]);
+
+/** What a click on `el` picks: its group, or only `el` when an element of that group was picked by itself. */
+function pickOf(el: CanvasElement): string[] {
+  const now = selectedElement();
+  return now?.group && now.group === el.group ? [el.id] : groupOf(el);
+}
+
+/** The selection is one whole group. */
+export function isGroup(): boolean {
+  const picked = selectedElements();
+  return picked.length > 1 && Boolean(picked[0]!.group) && groupOf(picked[0]!).length === picked.length && picked.every((el) => el.group === picked[0]!.group);
 }
 
 const canMove = (el: CanvasElement): boolean => el.type !== 'connector' && !el.locked;
@@ -246,13 +269,13 @@ function handlePx(box: Box): number {
   return COARSE && Math.min(box.width, box.height) / unitsPerPixel() >= HANDLE_PX_TOUCH * 4 ? HANDLE_PX_TOUCH : HANDLE_PX;
 }
 
-function handleAt(box: CanvasElement, x: number, y: number): Handle | null {
+function handleAt(box: CanvasElement, x: number, y: number, handles: readonly Handle[] = HANDLES): Handle | null {
   ({ x, y } = unturned(box, x, y));
   // The hit area is wider than the handle, but on a small element it leaves the middle free to drag it.
   const short = Math.min(box.width, box.height) / unitsPerPixel();
   const slack = COARSE ? clamp(short / 6, 3, 14) : 3;
   const reach = (handlePx(box) / 2 + slack) * unitsPerPixel();
-  for (const handle of HANDLES) {
+  for (const handle of handles) {
     const hx = box.x + (box.width * (handle.hx + 1)) / 2;
     const hy = box.y + (box.height * (handle.hy + 1)) / 2;
     if (Math.abs(x - hx) <= reach && Math.abs(y - hy) <= reach) return handle;
@@ -289,6 +312,13 @@ function onTurnHandle(el: CanvasElement, x: number, y: number): boolean {
 }
 
 const angleTo = (el: Box, x: number, y: number) => (Math.atan2(y - (el.y + el.height / 2), x - (el.x + el.width / 2)) * 180) / Math.PI;
+
+/** The box around several selected elements as one element, to pull and turn them by; null if one of them must stay as it is. */
+function frameOf(elements: CanvasElement[]): CanvasElement | null {
+  const own = elements.filter((el) => el.type !== 'connector');
+  if (own.length < 2 || own.some((el) => !canMove(el) || el.effect)) return null;
+  return { ...own[0]!, id: '', type: own.every(canTurn) ? 'rect' : 'video', rotation: 0, ...around(own.map(visualBox)) };
+}
 
 /** Convert any CSS color (name, rgb(), #abc) to #rrggbb for <input type="color">. */
 const colorProbe = document.createElement('canvas').getContext('2d');
@@ -368,15 +398,19 @@ function drawOverlay(): void {
   group.append(...selected.flatMap((el) => outline(el, unit)));
 
   if (selected.length > 0) placeQuickActions(around(selected.map(visualBox)));
+  let frame: CanvasElement | null = null;
   if (selected.length > 1) {
-    const box = around(selected.map(visualBox));
-    group.append(overlayNode('rect', { ...box, fill: 'none', stroke: ACCENT, 'stroke-width': unit }));
+    frame = frameOf(selected);
+    // While they are being turned, the box turns with them.
+    if (frame && drag?.frame && drag.turnedBy !== undefined) frame = { ...frame, ...drag.frame, rotation: drag.turnedBy };
+    const { x, y, width, height } = frame ?? around(selected.map(visualBox));
+    group.append(overlayNode('rect', { x, y, width, height, transform: frame ? turnTransform(frame, turnOf(frame)) : '', fill: 'none', stroke: ACCENT, 'stroke-width': unit, 'data-frame': '' }));
   }
-  const [only] = selected;
-  if (selected.length === 1 && only && canMove(only)) {
+  const only = frame ?? selected[0];
+  if ((frame || selected.length === 1) && only && canMove(only)) {
     // A locked element has no handles: it cannot be resized.
     const size = handlePx(only) * unit;
-    for (const handle of HANDLES) {
+    for (const handle of frame ? CORNERS : HANDLES) {
       group.append(
         overlayNode('rect', {
           x: only.x + (only.width * (handle.hx + 1)) / 2 - size / 2,
@@ -432,7 +466,11 @@ function syncPanel(): void {
   const several = many.length > 0;
   props.hidden = !el && !several; // quick action bar (duplicate, delete)
   hint.hidden = (!!el || several) && !connectFrom;
-  propsEmpty.textContent = several ? `${many.length} elements selected. Line them up with the buttons above the canvas.` : EMPTY_PROPS;
+  propsEmpty.textContent = isGroup()
+    ? `A group of ${many.length}. It moves, resizes and turns as one. Double-click an element in it to change only that one.`
+    : several
+      ? `${many.length} elements selected. Line them up, or make them a group, with the buttons above the canvas.`
+      : EMPTY_PROPS;
   moreBtn.setAttribute('aria-pressed', String(adding));
   propsBody.hidden = !el;
   propsEmpty.hidden = !!el;
@@ -461,6 +499,8 @@ function syncPanel(): void {
   for (const input of Object.values(boxInputs)) input.disabled = locked;
   turnInput.disabled = locked;
   turnField.hidden = !canTurn(el);
+  pictureBtn.hidden = !takesPicture(el);
+  pictureBtn.textContent = el.type === 'image' ? 'Replace picture…' : 'Put a picture in it…';
   colorField.hidden = el.type === 'image' || el.type === 'video'; // pictures have no fill color
   renderPalette();
   // Don't overwrite a field the user is typing in.
@@ -620,9 +660,14 @@ export function selectElement(id: string | null): void {
 }
 
 /** Add an element to the selection, or take it out if it is in it. */
-export function toggleSelected(id: string): void {
+export function toggleSelected(...these: string[]): void {
   const ids = getSelectedIds();
-  selectAll(ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
+  selectAll(these.every((id) => ids.includes(id)) ? ids.filter((id) => !these.includes(id)) : [...new Set([...ids, ...these])]);
+}
+
+/** Select what a click on `el` picks, unless it is selected already. */
+export function pickElement(el: CanvasElement): void {
+  if (!getSelectedIds().includes(el.id)) selectAll(pickOf(el));
 }
 
 const select = (id: string | null): void => selectAll(id ? [id] : []);
@@ -808,11 +853,22 @@ function onPointerDown(event: PointerEvent): void {
   const state = getState();
   if (!state) return;
   const current = selectedElement();
-  const resizable = current && canMove(current) ? current : null;
-  const turning = resizable !== null && onTurnHandle(resizable, x, y);
-  const handle = resizable && !turning ? handleAt(resizable, x, y) : null;
-  const target = handle || turning ? resizable : elementAt(x, y);
   const more = event.shiftKey || adding;
+  const frame = many.length > 0 && !more ? frameOf(selectedElements()) : null;
+  const resizable = frame ?? (current && canMove(current) ? current : null);
+  const turning = resizable !== null && onTurnHandle(resizable, x, y);
+  const handle = resizable && !turning ? handleAt(resizable, x, y, frame ? CORNERS : HANDLES) : null;
+  if (frame && (handle || turning)) {
+    void flushPending();
+    const { x: fx, y: fy, width, height } = frame;
+    const origs = selectedElements().filter((el) => el.type !== 'connector');
+    drag = { handle, frame: { x: fx, y: fy, width, height }, ...(turning ? { turnFrom: angleTo(frame, x, y) } : {}), startX: x, startY: y, origs, moved: false, onClick: null, since: performance.now() };
+    svg.setPointerCapture(event.pointerId);
+    holdUpdates(true);
+    event.preventDefault();
+    return;
+  }
+  const target = handle || turning ? resizable : elementAt(x, y);
 
   // An empty part, or a background: a box to select with, unless it stays a click.
   if (!handle && !turning && (!target || covers(target, state))) return startMarquee(event, more ? getSelectedIds() : [], more ? null : (target?.id ?? null));
@@ -822,10 +878,10 @@ function onPointerDown(event: PointerEvent): void {
   // dragging, so that all of them can be dragged by any of them.
   let onClick: (() => void) | null = null;
   if (!getSelectedIds().includes(target.id)) {
-    if (more) toggleSelected(target.id);
-    else select(target.id);
-  } else if (more && !handle && !turning) onClick = () => toggleSelected(target.id);
-  else if (many.length > 0) onClick = () => select(target.id);
+    if (more) toggleSelected(...groupOf(target));
+    else selectAll(pickOf(target));
+  } else if (more && !handle && !turning) onClick = () => toggleSelected(...groupOf(target));
+  else if (many.length > 0) onClick = () => selectAll(groupOf(target));
 
   void flushPending();
   // A connector can't be dragged: its position is set by the elements it connects.
@@ -863,7 +919,7 @@ function dragMarquee(x: number, y: number, state: CanvasState): void {
     const seen = visualBox(el);
     return seen.x < box.x + box.width && seen.x + seen.width > box.x && seen.y < box.y + box.height && seen.y + seen.height > box.y;
   });
-  selectAll([...new Set([...marquee.base, ...touched.map((el) => el.id)])]);
+  selectAll([...new Set([...marquee.base, ...touched.flatMap(groupOf)])]);
 }
 
 function endMarquee(): void {
@@ -885,12 +941,13 @@ function onPointerMove(event: PointerEvent): void {
       svg.style.cursor = 'crosshair';
       return;
     }
-    const current = selectedElement();
+    const frame = many.length > 0 ? frameOf(selectedElements()) : null;
+    const current = frame ?? selectedElement();
     if (current && canMove(current) && onTurnHandle(current, x, y)) {
       svg.style.cursor = 'grab';
       return;
     }
-    const pulled = current && canMove(current) ? handleAt(current, x, y) : null;
+    const pulled = current && canMove(current) ? handleAt(current, x, y, frame ? CORNERS : HANDLES) : null;
     // The arrows of the cursor turn with the element, in eighths.
     const handle = pulled && current ? HANDLES[(HANDLES.indexOf(pulled) + Math.round(turnOf(current) / 45) + 8) % 8]! : null;
     const under = elementAt(x, y);
@@ -912,11 +969,25 @@ function onPointerMove(event: PointerEvent): void {
   const [first] = origs;
   if (drag.turnFrom !== undefined) {
     svg.style.cursor = 'grabbing';
-    let angle = angleTo(first!, x, y) - drag.turnFrom;
+    let angle = angleTo(drag.frame ?? first!, x, y) - drag.turnFrom;
     const eighth = Math.round(angle / 45) * 45;
     if (event.shiftKey) angle = Math.round(angle / TURN_STEP) * TURN_STEP;
     else if (reach > 0 && Math.abs(angle - eighth) <= TURN_SNAP) angle = eighth;
+    if (drag.frame) {
+      drag.turnedBy = normalTurn(Math.round(angle));
+      const turned = turnedTogether(origs, drag.frame, drag.turnedBy);
+      // Near an edge they are pushed back onto the canvas together.
+      const by = allowedShift(turned, { dx: 0, dy: 0 }, state);
+      drafts = turned.map((el) => ({ ...el, x: el.x + by.dx, y: el.y + by.dy }));
+      return showDragDraft();
+    }
     draft = atTurn(first!, Math.round(angle), state);
+    return showDragDraft();
+  }
+  if (handle && drag.frame) {
+    const { x: fx, y: fy, width, height } = drag.frame;
+    const [ax, ay] = [handle.hx > 0 ? fx : fx + width, handle.hy > 0 ? fy : fy + height];
+    drafts = scaledTogether(origs, scaleBy(drag.frame, handle, dx, dy, state), ax, ay, state);
     return showDragDraft();
   }
   if (handle && turnOf(first!) !== 0) {
@@ -981,6 +1052,12 @@ export function editText(): void {
   textInput.select();
 }
 
+/** The fields of an element that are not what they were. */
+function changesOf(before: CanvasElement, after: CanvasElement): Partial<CanvasElement> {
+  const keys = (Object.keys(after) as (keyof CanvasElement)[]).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]));
+  return Object.fromEntries(keys.map((key) => [key, after[key]]));
+}
+
 async function onPointerUp(event: PointerEvent): Promise<void> {
   if (marquee) return endMarquee();
   if (!drag) return;
@@ -992,7 +1069,7 @@ async function onPointerUp(event: PointerEvent): Promise<void> {
   if (finished.moved && draft) {
     await commit(draft.id, placeOf(draft));
   } else if (finished.moved && drafts.length > 0) {
-    await commitMany(drafts.map(({ id, x, y }) => ({ id, patch: { x, y } })));
+    await commitMany(finished.frame ? drafts.map((el, i) => ({ id: el.id, patch: changesOf(finished.origs[i]!, el) })) : drafts.map(({ id, x, y }) => ({ id, patch: { x, y } })));
   } else if (!finished.moved && performance.now() - finished.since < LONG_PRESS_MS) finished.onClick?.();
   draft = null;
   drafts = [];
@@ -1246,14 +1323,16 @@ export async function arrangeSelected(how: Arrangement): Promise<void> {
   const picked = selectedElements().filter((el) => el.type !== 'connector');
   const free = picked.filter(canMove);
   const spread = how.startsWith('spread');
-  const seen = free.map(visualBox);
+  // The elements of a group stay together, unless that group is all that is selected.
+  const blobs = isGroup() ? free.map((el) => [el]) : [...new Set(free.map((el) => free.find((e) => e.group && e.group === el.group) ?? el))].map((head) => (head.group ? free.filter((el) => el.group === head.group) : [head]));
+  const seen = blobs.map((blob) => around(blob.map(visualBox)));
   const units = unitsOf(seen);
   const outer = units.map(([first]) => seen[first!]!);
   const at = arranged(outer, how, spread ? undefined : around(picked.map(visualBox)));
   await commitMany(
     units.flatMap((unit, u) => {
       const [dx, dy] = [at[u]!.x - outer[u]!.x, at[u]!.y - outer[u]!.y];
-      return dx === 0 && dy === 0 ? [] : unit.map((i) => ({ id: free[i]!.id, patch: { x: free[i]!.x + dx, y: free[i]!.y + dy } }));
+      return dx === 0 && dy === 0 ? [] : unit.flatMap((i) => blobs[i]!.map((el) => ({ id: el.id, patch: { x: el.x + dx, y: el.y + dy } })));
     }),
   );
 }
@@ -1281,6 +1360,30 @@ export async function toggleLock(): Promise<void> {
   await commitMany(picked.map(({ id }) => ({ id, patch: { locked } })));
   drawOverlay();
   syncPanel();
+}
+
+/** Make the selected elements a group, or take the selected group apart. */
+export async function toggleGroup(): Promise<void> {
+  await flushPending();
+  const picked = selectedElements().filter((el) => el.type !== 'connector');
+  if (picked.length < 2) return;
+  const group = isGroup() ? '' : `gr_${Math.random().toString(36).slice(2, 10)}`;
+  await commitMany(picked.map(({ id }) => ({ id, patch: { group } })));
+  drawOverlay();
+  syncPanel();
+}
+
+/** Show the picture `src` in element `id`, where it is: its place, size, motion and effects stay. */
+export async function replacePicture(id: string, src: string): Promise<void> {
+  await flushPending();
+  await commit(id, { type: 'image', src });
+  syncPanel();
+}
+
+/** Whether a picture can take the place of what is in this element: a picture, or a panel. */
+export function takesPicture(el: CanvasElement | null): el is CanvasElement {
+  const state = getState();
+  return Boolean(el && state && !el.effect && !el.locked && (el.type === 'image' || (el.type === 'rect' && !covers(el, state))));
 }
 
 /** The topmost element under the pointer, or null. */
@@ -1446,6 +1549,9 @@ function onKeyDown(event: KeyboardEvent): void {
     } else if (key === 'd' && anySelected) {
       event.preventDefault(); // prevent the browser's default "bookmark page"
       void duplicateSelected();
+    } else if (key === 'g' && anySelected) {
+      event.preventDefault(); // "find next"
+      if (isGroup() === event.shiftKey) void toggleGroup();
     }
     return;
   }
@@ -1475,8 +1581,12 @@ export function initEditor(): void {
   svg.addEventListener('pointermove', onPointerMove);
   svg.addEventListener('pointerup', (e) => void onPointerUp(e));
   svg.addEventListener('pointercancel', (e) => void onPointerUp(e));
-  // Double-clicking text opens its text field right away.
-  svg.addEventListener('dblclick', editText);
+  // Double-clicking picks one element out of a group; double-clicking text opens its text field right away.
+  svg.addEventListener('dblclick', (event) => {
+    const el = elementAtEvent(event);
+    if (el && many.length > 0 && groupOf(el).length > 1) select(el.id);
+    editText();
+  });
   // Clicking the empty area outside the canvas clears the selection.
   stage.addEventListener('pointerdown', (e) => {
     if (e.target !== stage || e.button !== 0) return;
@@ -1503,6 +1613,7 @@ export function initEditor(): void {
   textInput.addEventListener('input', () => editField({ text: textInput.value }));
   fillInput.addEventListener('change', () => void flushPending());
   textInput.addEventListener('blur', () => void flushPending());
+  pictureBtn.addEventListener('click', () => document.dispatchEvent(new CustomEvent('mini-canvas:replace-picture')));
   duplicateBtn.addEventListener('click', () => void duplicateSelected());
   connectBtn.addEventListener('click', () => setConnectMode(connectFrom ? null : selectedId));
   // The network icon tiles use the same paths as the renderer.

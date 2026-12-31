@@ -103,7 +103,7 @@ const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('delete_element'), id: elementId }),
   // Several elements in one step (one undo).
   z.object({ action: z.literal('add_elements'), elements: z.array(elementInputSchema.extend({ id: elementId })).min(1).max(500) }),
-  z.object({ action: z.literal('update_elements'), changes: z.array(z.object({ id: elementId, patch: elementPatchSchema })).min(1).max(500) }),
+  z.object({ action: z.literal('update_elements'), changes: z.array(z.object({ id: elementId, patch: elementPatchSchema.extend({ effects: elementInputSchema.shape.effects }) })).min(1).max(500) }),
   z.object({ action: z.literal('delete_elements'), ids: z.array(elementId).min(1).max(500) }),
   z.object({
     action: z.literal('reorder_element'),

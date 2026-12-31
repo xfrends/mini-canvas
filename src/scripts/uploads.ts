@@ -15,7 +15,8 @@
 import { onCanvasChange } from './canvas-view.ts';
 import { postAction } from './canvas-view.ts';
 import { openMenuAt, type MenuItem } from './context-menu.ts';
-import { addImageBackground, addImageElement } from './editor.ts';
+import { addImageBackground, addImageElement, getSelected, getSelectedId, onSelectionChange, replacePicture, takesPicture } from './editor.ts';
+import { isMobile, showTab } from './sidebar.ts';
 import { addClip, uploadClip, useMusic, useVoice, type ClipInfo } from './video.ts';
 
 interface Root {
@@ -206,6 +207,40 @@ async function addToCanvas(item: Item): Promise<void> {
   await addImageElement(item.src, width, height);
 }
 
+// ---------- Replacing a picture on the canvas ----------
+
+/** The element whose picture the next click on a picture replaces. */
+let replacing: string | null = null;
+const replaceNote = document.querySelector<HTMLElement>('#upload-replace')!;
+
+function setReplacing(id: string | null): void {
+  replacing = id;
+  replaceNote.hidden = !id;
+  tree.classList.toggle('replacing', Boolean(id));
+}
+
+async function replaceWith(src: string): Promise<void> {
+  const id = replacing;
+  setReplacing(null);
+  if (id) await replacePicture(id, src);
+  if (isMobile()) showTab(null); // the menu lies over the canvas there
+}
+
+function initReplacing(): void {
+  document.addEventListener('mini-canvas:replace-picture', () => {
+    const el = getSelected();
+    if (!takesPicture(el)) return;
+    showTab('uploads');
+    void load();
+    setReplacing(el.id);
+    replaceNote.scrollIntoView({ block: 'nearest' });
+  });
+  onSelectionChange(() => {
+    if (replacing && getSelectedId() !== replacing) setReplacing(null);
+  });
+  document.querySelector('#upload-replace-cancel')!.addEventListener('click', () => setReplacing(null));
+}
+
 const failed = (err: unknown) => window.alert(String((err as Error)?.message ?? err));
 
 /** What can be done with a picture or a clip: shown when its thumbnail is clicked. */
@@ -214,6 +249,7 @@ function fileMenu(item: Item, at: HTMLElement): void {
   const slide = video ? 'scene' : 'slide';
   const run = (task: () => Promise<unknown>) => () => void task().catch(failed);
   /** A new slide (scene) at the end, which becomes the open one, then `task` on it. */
+  const picked = getSelected();
   const onNewSlide = (task: () => Promise<unknown>) => run(async () => {
     if (await postAction({ action: 'add_slide' })) await task();
   });
@@ -227,6 +263,7 @@ function fileMenu(item: Item, at: HTMLElement): void {
         { label: `Add to this ${slide}`, run: run(() => addToCanvas(item)) },
         { label: 'Use as the background', run: run(() => addImageBackground(item.src)) },
         { label: `Add on a new ${slide}`, run: onNewSlide(() => addToCanvas(item)) },
+        ...(takesPicture(picked) ? [{ label: picked.type === 'image' ? 'Replace the selected picture' : 'Put it in the selected rectangle', run: run(() => replacePicture(picked.id, item.src)) }] : []),
       ];
   const look: MenuItem[] = [{ label: item.video ? 'Play in a new tab' : 'Open in a new tab', run: () => void window.open(item.video?.video ?? item.src, '_blank', 'noopener') }];
   const move: MenuItem[] = [
@@ -259,6 +296,7 @@ function thumbnail(item: Item): HTMLElement {
   }
   thumb.addEventListener('click', (event) => {
     event.stopPropagation(); // the click that opens the menu must not close it again
+    if (replacing && item.kind === 'image') return void replaceWith(item.src).catch(failed);
     fileMenu(item, thumb);
   });
   dragSource(thumb, item);
@@ -630,7 +668,8 @@ function initSoundPick(): void {
   }
 }
 
-async function uploadFile(file: File): Promise<void> {
+/** Upload a file into the chosen folder; returns the src of a picture. */
+async function uploadFile(file: File): Promise<string | undefined> {
   const isVideoFile = file.type.startsWith('video/') || /\.(mkv|mov|mp4|webm|avi|m4v)$/i.test(file.name);
   const isAudioFile = !isVideoFile && (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i.test(file.name));
   const query = `?folder=${encodeURIComponent(target)}${sharedTab ? '&shared=1' : ''}`;
@@ -658,6 +697,7 @@ async function uploadFile(file: File): Promise<void> {
   });
   const body = (await res.json().catch(() => ({}))) as { src?: string; error?: string };
   if (!res.ok || !body.src) throw new Error(body.error ?? `Failed to upload ${file.name}.`);
+  return body.src;
 }
 
 export function initUploads(): void {
@@ -676,6 +716,7 @@ export function initUploads(): void {
     if ([...state.music, ...state.voice].some((clip) => !known.has(clip.src))) void load();
   });
   initSoundPick();
+  initReplacing();
   void load();
   // The agent and the chat add files too: refresh whenever the menu is opened.
   document.querySelector('.rail-btn[data-tab="uploads"]')?.addEventListener('click', () => void load());
@@ -723,7 +764,8 @@ export function initUploads(): void {
     for (const [index, file] of files.entries()) {
       buttonLabel.textContent = files.length > 1 ? `Uploading ${index + 1} of ${files.length}…` : 'Uploading…';
       try {
-        await uploadFile(file);
+        const src = await uploadFile(file);
+        if (src && replacing) await replaceWith(src);
       } catch (err) {
         failed.push(err instanceof Error ? err.message : String(err));
       }

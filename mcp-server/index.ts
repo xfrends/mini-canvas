@@ -24,6 +24,7 @@ import {
   clearCanvas,
   deleteElement,
   deleteSlide,
+  insertSlides,
   moveSlide,
   elementInputSchema,
   elementPatchSchema,
@@ -70,6 +71,8 @@ import { shownSlide } from '../src/scripts/morph.ts';
 import { BACKDROP_FROM, EFFECT_ROLES, MAX_CLICKS, addCursor, addEffect, removeEffect, type BackdropFrom, type EffectRole } from '../src/lib/effects.ts';
 import { isVideoDesign, lintSlide, squeezeProblem, unfinishedSlide } from '../src/lib/lint.ts';
 import { renderSlideAtPng, renderSlidePng } from '../src/lib/render-png.ts';
+import { ownTemplatesFor } from '../src/lib/own-templates.ts';
+import { templatesFor } from '../src/lib/templates.ts';
 
 // Data folder: the `--data-dir <path>` argument (used by the web server when running an agent
 // that does not pass environment variables through), then env, then this file's location (not cwd).
@@ -95,7 +98,7 @@ useDesign(() => {
   if (designArg) return designArg;
   if (designFile) return readFileSync(designFile, 'utf8').trim();
   return (JSON.parse(readFileSync(dataPath('designs.json'), 'utf8')) as { active?: Record<string, string> }).active?.[MAIN_USER];
-});
+}, argument('--user')); // whose templates list_templates shows
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 type ToolResult = { content: Content[]; isError?: boolean };
@@ -304,6 +307,65 @@ server.registerTool(
       );
     }
     return addSlide(copy_from, copy_from === undefined ? undefined : keep);
+  }),
+);
+
+/** The words, cells and figures of an element: what has to be changed on a template's slide. */
+const contentOf = (el: CanvasElement) => ({
+  id: el.id,
+  type: el.type,
+  ...(el.text ? { text: el.text } : {}),
+  ...(el.type === 'table' ? { cells: el.cells } : {}),
+  ...(el.type === 'chart' ? { data: el.data } : {}),
+  ...(el.type === 'image' ? { src: el.src } : {}),
+  ...(el.type === 'text' ? { width: el.width, height: el.height } : {}),
+});
+
+server.registerTool(
+  'list_templates',
+  {
+    description:
+      'List the templates: ready-made slides that are laid out for this canvas in its design system. `own: true` = the user made it ' +
+      'from one of their designs. Each comes with its slides and what is written on them. Put one on the canvas with use_template.',
+    inputSchema: {},
+  },
+  handle(async () => {
+    const canvas = await readCanvas();
+    const brief = (own: boolean) => ({ id, name, about, slides }: ReturnType<typeof templatesFor>[number]) => ({
+      template: id,
+      name,
+      own,
+      about,
+      slides: slides.map((slide, i) => ({ slide: i + 1, says: slide.elements.flatMap((el) => (el.text ? [el.text.replace(/\n/g, ' ')] : el.type === 'table' || el.type === 'chart' ? [`(${el.type})`] : [])).join(' | ') })),
+    });
+    return { templates: [...(await ownTemplatesFor(canvas)).map(brief(true)), ...templatesFor(canvas).map(brief(false))] };
+  }),
+);
+
+server.registerTool(
+  'use_template',
+  {
+    description:
+      'Add the slides of a template (see list_templates) after the active slide; an empty active slide is replaced. Without `slide` all of ' +
+      'them, with `slide` only that one. Returns every new slide with the ids and contents of its elements. The words and figures are ' +
+      'examples: replace ALL of them with update_element (break lines with "\\n" to fit the box), delete slides that are not needed, then run check_slide on each.',
+    inputSchema: {
+      template: z.string().min(1).max(40).describe('The `template` id from list_templates'),
+      slide: slideNumberSchema.optional().describe('Only this slide of the template (starting at 1)'),
+    },
+  },
+  handle(async ({ template, slide }: { template: string; slide?: number }) => {
+    const canvas = await readCanvas();
+    const found = [...(await ownTemplatesFor(canvas)), ...templatesFor(canvas)].find((t) => t.id === template);
+    if (!found) throw new CanvasError(`There is no template "${template}". Call list_templates for the ids.`);
+    const slides = slide === undefined ? found.slides : found.slides.slice(slide - 1, slide);
+    if (slides.length === 0) throw new CanvasError(`Template "${template}" has ${found.slides.length} slides.`);
+    const { first, count } = await insertSlides(slides);
+    const now = await readCanvas();
+    return {
+      slideCount: now.slides.length,
+      added: now.slides.slice(first - 1, first - 1 + count).map((added, i) => ({ slide: first + i, elements: added.elements.map(contentOf).filter((el) => Object.keys(el).length > 2) })),
+    };
   }),
 );
 
