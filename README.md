@@ -93,8 +93,15 @@ To put it on a server with HTTPS, see [DEPLOY.md](DEPLOY.md) (in Indonesian).
 Run the commands from the project root — the server uses the current working directory to
 find `mcp.json`, `CLAUDE.md`, and `data/`.
 
-Other commands: `npm test` (tests in `test/`, about 10 seconds; needs ffmpeg, never touches `data/`; GitHub runs them for every
-pull request), `npm run typecheck` (tsc), `npm run mcp` (run the MCP server on its own for debugging).
+Other commands:
+
+- `npm test`: the tests in `test/`, about 10 seconds. Needs ffmpeg; never touches `data/`.
+- `npm run test:ui`: the editor in a real browser (Playwright), about 20 seconds. Uses the Chrome, Chromium or Brave that is
+  installed, or the one in `UI_BROWSER=<path>`; without any, run `npx playwright install chromium` first.
+- `npm run typecheck`: tsc.
+- `npm run mcp`: run the MCP server on its own for debugging.
+
+GitHub runs both kinds of tests for every pull request.
 
 ## How to use it
 
