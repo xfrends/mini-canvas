@@ -23,9 +23,18 @@ const freePort = (): Promise<number> =>
     });
   });
 
+type Point = [x: number, y: number];
+
 /** The editor with an open design. */
 export class Editor {
+  /** Use a finger instead of the mouse (needs a page with a touch screen). */
+  touch = false;
+
   constructor(readonly page: Page) {}
+
+  press(target: Locator): Promise<void> {
+    return this.touch ? target.tap() : target.click();
+  }
 
   /** The design as the server has it. */
   async state(): Promise<CanvasState> {
@@ -42,35 +51,54 @@ export class Editor {
   /** Open a tab of the menu on the left. */
   async tab(name: string): Promise<void> {
     const button = this.page.locator(`.rail-btn[data-tab="${name}"]`);
-    if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+    if ((await button.getAttribute('aria-pressed')) !== 'true') await this.press(button);
   }
 
   /** Press a tile that adds an element, and wait until the element is there. */
   async add(tile: Locator): Promise<CanvasElement> {
     const before = (await this.elements()).map((el) => el.id);
-    await tile.click();
+    await this.press(tile);
     await expect.poll(async () => (await this.elements()).length).toBe(before.length + 1);
     const added = (await this.elements()).find((el) => !before.includes(el.id))!;
     await expect(this.page.locator(`.layer[data-id="${added.id}"]`)).toHaveAttribute('aria-current', 'true');
     return added;
   }
 
-  /** Drag with the mouse between two points of the canvas (in canvas pixels). */
-  async drag(from: [number, number], to: [number, number]): Promise<void> {
+  /** Where a point of the canvas (in canvas pixels) is on the screen. */
+  async onScreen([x, y]: Point): Promise<Point> {
     const { width } = await this.state();
     const box = (await this.page.locator('#canvas').boundingBox())!;
-    const point = ([x, y]: [number, number]) => [box.x + (x * box.width) / width, box.y + (y * box.width) / width] as const;
-    await this.page.mouse.move(...point(from));
+    return [box.x + (x * box.width) / width, box.y + (y * box.width) / width];
+  }
+
+  /** Drag between two points of the canvas (in canvas pixels). */
+  async drag(from: Point, to: Point): Promise<void> {
+    const [start, end] = [await this.onScreen(from), await this.onScreen(to)];
+    if (this.touch) return this.fingers([[start, end]]);
+    await this.page.mouse.move(...start);
     await this.page.mouse.down();
-    await this.page.mouse.move(...point(to), { steps: 8 });
+    await this.page.mouse.move(...end, { steps: 8 });
     await this.page.mouse.up();
+  }
+
+  /** Put down one or more fingers, slide each from its first point to its second (on the screen), hold, and lift them. */
+  async fingers(paths: [from: Point, to: Point][], holdMs = 0): Promise<void> {
+    const cdp = await this.page.context().newCDPSession(this.page);
+    const at = (share: number) => paths.map(([from, to], id) => ({ id, x: from[0] + (to[0] - from[0]) * share, y: from[1] + (to[1] - from[1]) * share }));
+    const moves = paths.some(([from, to]) => from[0] !== to[0] || from[1] !== to[1]);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    if (moves) for (let step = 1; step <= 8; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step / 8) });
+    if (holdMs > 0) await this.page.waitForTimeout(holdMs);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
   }
 
   /** Put the playhead at a share (0..1) of the scene. */
   async seek(share: number): Promise<void> {
     const ruler = this.page.locator('.tl-ruler');
     const { width, height } = (await ruler.boundingBox())!;
-    await ruler.click({ position: { x: width * share, y: height / 2 } });
+    const position = { x: width * share, y: height / 2 };
+    await (this.touch ? ruler.tap({ position }) : ruler.click({ position }));
   }
 }
 
