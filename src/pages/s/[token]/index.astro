@@ -1,8 +1,13 @@
 ---
 /**
- * Share link page: the slides of one design, view-only and with no sign-in.
- * Always shows the current canvas content. Its styles are inline so this page needs no
- * other assets (a reverse proxy only has to forward /s/*).
+ * The share link: a design as a slideshow that fills the window, the way Google Slides presents.
+ * View-only and with no sign-in; it always shows the current canvas content. Styles and script are
+ * inline so this page needs no other assets (a reverse proxy only has to forward /s/*).
+ *
+ *   #3   opens slide 3; the address follows the slide that is shown
+ *   Next: → ↓ Space Enter PageDown, a click, a swipe    Back: ← ↑ Backspace PageUp
+ *   Home, End, a number and Enter: go to a slide    F: full screen    B or . : black    W or , : white
+ *   L: pointer
  */
 import { originOf } from '../../../lib/api-v1.ts';
 import { UNTITLED, readSharedDesign } from '../../../lib/designs.ts';
@@ -21,12 +26,8 @@ const { design, canvas } = shared;
 const title = design.title === UNTITLED ? 'Mini Canvas' : design.title;
 const count = canvas.slides.length;
 const base = `/s/${token}`;
-// Landscape canvases (Slide) stack top to bottom at up to 960px wide. Portrait ones (IG Feed,
-// IG Reels) sit side by side on desktop, in columns narrow enough that a whole slide fits on
-// screen; on phones every layout stacks.
-const portrait = canvas.height > canvas.width;
-const maxWidth = portrait ? 520 : 960;
-const column = Math.round(Math.min(320, (600 * canvas.width) / canvas.height));
+/** A morph needs the elements themselves, so here it is a fade. */
+const enter = canvas.slides.map((slide) => (slide.transition === 'morph' ? 'fade' : slide.transition)).join(' ');
 Astro.response.headers.set('cache-control', 'no-store');
 ---
 
@@ -34,9 +35,10 @@ Astro.response.headers.set('cache-control', 'no-store');
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#000000" />
     <title>{title}</title>
     <meta property="og:title" content={title} />
     <meta property="og:type" content="website" />
@@ -45,147 +47,377 @@ Astro.response.headers.set('cache-control', 'no-store');
     <meta property="og:image:height" content={String(canvas.height)} />
     <meta name="twitter:card" content="summary_large_image" />
   </head>
-  <body>
-    <main class:list={{ row: portrait && count > 1 }} style={`--max: ${maxWidth}px; --col: ${column}px`}>
-      <header>
-        <h1>{title}</h1>
-        <p>{count > 1 ? `${count} slides · ` : ''}{canvas.width} × {canvas.height}</p>
-      </header>
-      <div class="slides">
-      {
-        canvas.slides.map((_, i) => (
-          <figure>
-            <img
-              src={`${base}/${i + 1}.png`}
-              width={canvas.width}
-              height={canvas.height}
-              alt={count > 1 ? `Slide ${i + 1} of ${count}` : title}
-              loading={i === 0 ? 'eager' : 'lazy'}
-            />
-            <figcaption>
-              <span>{count > 1 ? `${i + 1} / ${count}` : ''}</span>
-              <a href={`${base}/${i + 1}.png?download=1`}>Download PNG</a>
-            </figcaption>
-          </figure>
-        ))
-      }
-      </div>
-      <footer>Made with Mini Canvas</footer>
+  <body data-base={base} data-count={count} data-enter={enter}>
+    <h1 class="hidden">{title}</h1>
+    <main id="stage" aria-roledescription="slideshow">
+      <img class="slide" src={`${base}/1.png?size=large`} width={canvas.width} height={canvas.height} alt={`Slide 1 of ${count}`} draggable="false" />
     </main>
+    <div id="cover" hidden></div>
+    <div id="dot" hidden></div>
+    <p id="said" class="hidden" role="status" aria-live="polite"></p>
+
+    <nav id="bar" aria-label="Slideshow">
+      <button type="button" id="prev" title="Previous (←)" aria-label="Previous slide" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+      </button>
+      <select id="pick" aria-label="Go to slide" title="Go to slide">
+        {canvas.slides.map((_, i) => <option value={i + 1}>{i + 1} / {count}</option>)}
+      </select>
+      <button type="button" id="next" title="Next (→)" aria-label="Next slide" disabled={count === 1}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </button>
+      <button type="button" id="full" title="Full screen (F)" aria-label="Full screen" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"></path></svg>
+      </button>
+      <button type="button" id="laser" title="Pointer (L)" aria-label="Pointer" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3"></path></svg>
+      </button>
+      <label title="Go to the next slide by itself">
+        <span class="hidden">Auto-play</span>
+        <select id="auto">
+          <option value="0">Auto-play: off</option>
+          {[2, 3, 5, 10, 15, 30, 60].map((s) => <option value={s}>Every {s} s</option>)}
+        </select>
+      </label>
+      <a href={`${base}/all`} title="All slides, to look through or download">All slides</a>
+    </nav>
+    <noscript><p class="plain"><a href={`${base}/all`}>Show all slides</a></p></noscript>
+
+    <script is:inline>
+      (() => {
+        const { base, count: total, enter } = document.body.dataset;
+        const count = Number(total);
+        const enters = enter.split(' ');
+        const $ = (id) => document.getElementById(id);
+        const [stage, bar, pick, cover, dot, auto] = ['stage', 'bar', 'pick', 'cover', 'dot', 'auto'].map($);
+        const calm = matchMedia('(prefers-reduced-motion: reduce)');
+        const address = (n) => `${base}/${n}.png?size=large`;
+        /** Pictures that are there already, by slide: the next one shows at once. */
+        const ready = new Map([[1, stage.querySelector('img')]]);
+        let now = 1;
+
+        function picture(n) {
+          let img = ready.get(n);
+          if (!img) {
+            img = new Image();
+            img.className = 'slide';
+            img.alt = `Slide ${n} of ${count}`;
+            img.draggable = false;
+            img.src = address(n);
+            // One that did not arrive is asked for again the next time.
+            img.addEventListener('error', () => ready.delete(n));
+            ready.set(n, img);
+          }
+          return img;
+        }
+
+        async function show(n, back = false) {
+          n = Math.min(count, Math.max(1, n));
+          uncover();
+          if (n === now) return plan();
+          now = n;
+          pick.value = String(n);
+          $('prev').disabled = n === 1;
+          $('next').disabled = n === count;
+          history.replaceState(null, '', `#${n}`);
+          const img = picture(n);
+          document.body.classList.add('waiting');
+          try {
+            await img.decode();
+          } catch {
+            /* shown as far as it is there */
+          }
+          if (now !== n) return; // moved on meanwhile
+          document.body.classList.remove('waiting');
+          const before = [...stage.querySelectorAll('.slide')];
+          stage.append(img);
+          const how = back || calm.matches ? 'none' : enters[n - 1];
+          const gone = () => before.forEach((old) => old !== img && old.remove());
+          if (how === 'none' || !img.animate) gone();
+          else img.animate(how === 'slide' ? [{ transform: 'translateX(100%)' }, { transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'ease-in-out' }).finished.then(gone, gone);
+          $('said').textContent = `Slide ${n} of ${count}`;
+          // The neighbors are fetched ahead; pictures far away are let go.
+          for (const next of [n + 1, n - 1, n + 2]) if (next >= 1 && next <= count) picture(next);
+          for (const key of ready.keys()) if (Math.abs(key - n) > 6) ready.delete(key);
+          plan();
+        }
+        const forward = () => show(now + 1);
+        const backward = () => show(now - 1, true);
+
+        // ---------- Auto-play ----------
+        let timer;
+        function plan() {
+          clearTimeout(timer);
+          const seconds = Number(auto.value);
+          if (seconds) timer = setTimeout(() => (document.hidden ? plan() : show(now === count ? 1 : now + 1)), seconds * 1000);
+        }
+        auto.addEventListener('change', plan);
+
+        // ---------- Black or white screen, pointer, full screen ----------
+        function uncover() {
+          cover.hidden = true;
+        }
+        function blank(color) {
+          const same = !cover.hidden && cover.dataset.color === color;
+          cover.dataset.color = color;
+          cover.style.background = color;
+          cover.hidden = same;
+        }
+        function laser() {
+          const on = document.body.classList.toggle('laser');
+          $('laser').setAttribute('aria-pressed', String(on));
+          dot.hidden = !on;
+        }
+        const root = document.documentElement;
+        const isFull = () => document.fullscreenElement ?? document.webkitFullscreenElement;
+        function full() {
+          if (isFull()) (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
+          else (root.requestFullscreen ?? root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {});
+        }
+        if (!root.requestFullscreen && !root.webkitRequestFullscreen) $('full').hidden = true; // iPhone
+        document.addEventListener('fullscreenchange', () => $('full').setAttribute('aria-pressed', String(!!isFull())));
+
+        // ---------- The bar is there while the mouse moves ----------
+        let hide;
+        function wake() {
+          document.body.classList.remove('idle');
+          clearTimeout(hide);
+          hide = setTimeout(() => bar.matches(':hover, :focus-within') || document.body.classList.add('idle'), 2500);
+        }
+        addEventListener('pointermove', (event) => {
+          dot.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+          wake();
+        });
+        bar.addEventListener('focusin', wake);
+        wake();
+
+        // ---------- Buttons, clicks and swipes ----------
+        $('prev').addEventListener('click', backward);
+        $('next').addEventListener('click', forward);
+        $('full').addEventListener('click', full);
+        $('laser').addEventListener('click', laser);
+        pick.addEventListener('change', () => {
+          show(Number(pick.value));
+          pick.blur(); // the arrow keys belong to the slides again
+        });
+        auto.addEventListener('change', () => auto.blur());
+        let down = null;
+        const start = (event) => (down = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY } : null);
+        const end = (event) => {
+          if (!down || !event.isPrimary) return;
+          const [dx, dy] = [event.clientX - down.x, event.clientY - down.y];
+          down = null;
+          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return dx < 0 ? forward() : backward();
+          if (Math.hypot(dx, dy) > 10) return;
+          if (!cover.hidden) return uncover();
+          // On a phone the left third goes back, as there are no keys.
+          if (event.pointerType === 'touch' && event.clientX < innerWidth / 3) backward();
+          else forward();
+        };
+        for (const area of [stage, cover]) {
+          area.addEventListener('pointerdown', start);
+          area.addEventListener('pointerup', end);
+          area.addEventListener('pointercancel', () => (down = null));
+        }
+
+        // ---------- Keys ----------
+        let typed = '';
+        addEventListener('keydown', (event) => {
+          if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('select')) return;
+          const { key } = event;
+          const onButton = event.target.closest?.('button, a') && (key === 'Enter' || key === ' ');
+          if (onButton) return;
+          if (/^\d$/.test(key)) return void (typed = (typed + key).slice(-3));
+          const number = Number(typed);
+          typed = '';
+          const does = {
+            ArrowRight: forward, ArrowDown: forward, PageDown: forward, ' ': forward, n: forward,
+            Enter: () => (number ? show(number) : forward()),
+            ArrowLeft: backward, ArrowUp: backward, PageUp: backward, Backspace: backward, p: backward,
+            Home: () => show(1), End: () => show(count),
+            f: full, l: laser, b: () => blank('#000'), '.': () => blank('#000'), w: () => blank('#fff'), ',': () => blank('#fff'),
+            Escape: () => (cover.hidden ? document.body.classList.contains('laser') && laser() : uncover()),
+          }[key.length === 1 ? key.toLowerCase() : key];
+          if (!does) return;
+          event.preventDefault();
+          does();
+        });
+
+        const wanted = () => Number(location.hash.slice(1)) || 1;
+        addEventListener('hashchange', () => show(wanted()));
+        if (wanted() !== 1) show(wanted());
+        else if (count > 1) picture(2);
+        pick.value = String(now);
+      })();
+    </script>
   </body>
 </html>
 
 <style is:inline>
   :root {
-    --bg: #f4f4f1;
-    --line: #e2e1dc;
-    --text: #1f1f1c;
-    --muted: #77756d;
-    --accent: #2f5fd0;
-    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-    font-size: 14px;
-    color: var(--text);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17181a;
-      --line: #33353a;
-      --text: #ececea;
-      --muted: #9a9aa0;
-      --accent: #6b93f5;
-    }
+    font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    color-scheme: dark;
   }
 
   * {
     box-sizing: border-box;
   }
 
+  [hidden] {
+    display: none !important;
+  }
+
+  html,
   body {
+    height: 100%;
     margin: 0;
-    background: var(--bg);
+    overflow: hidden;
+    background: #000;
+    color: #fff;
   }
 
-  main {
+  #stage,
+  #cover {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* As large as fits, black around it. */
+  .slide {
+    position: absolute;
+    inset: 0;
     width: 100%;
-    max-width: calc(var(--max) + 32px);
-    margin: 0 auto;
-    padding: 28px 16px 40px;
+    height: 100%;
+    object-fit: contain;
+    -webkit-touch-callout: none;
   }
 
-  h1 {
-    margin: 0 0 4px;
-    font-size: 20px;
-    letter-spacing: -0.01em;
-    overflow-wrap: anywhere;
+  .waiting #stage {
+    cursor: progress;
   }
 
-  header p {
-    margin: 0 0 20px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .slides {
-    display: grid;
-    gap: 24px;
-    margin-bottom: 24px;
-  }
-
-  figure {
+  .hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     margin: 0;
-    min-width: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
-  /* Desktop, portrait carousel: slides side by side, wrapping onto more rows as needed. */
-  @media (min-width: 761px) {
-    main.row {
-      max-width: 1560px;
-    }
-
-    main.row .slides {
-      grid-template-columns: repeat(auto-fill, minmax(220px, var(--col)));
-    }
-  }
-
-  img {
-    display: block;
-    width: 100%;
-    height: auto;
-    border-radius: 8px;
-    background: var(--line);
-    box-shadow:
-      0 0 0 1px var(--line),
-      0 12px 30px -16px rgb(0 0 0 / 0.35);
-  }
-
-  figcaption {
+  #bar {
+    position: fixed;
+    left: calc(16px + env(safe-area-inset-left));
+    bottom: calc(16px + env(safe-area-inset-bottom));
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 6px 2px 0;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
+    max-width: calc(100vw - 32px);
+    padding: 4px;
+    border-radius: 10px;
+    background: rgb(32 33 36 / 0.88);
+    box-shadow: 0 2px 12px rgb(0 0 0 / 0.45);
+    transition: opacity 0.25s;
   }
 
-  a {
-    color: var(--accent);
-    font-weight: 600;
+  .idle #bar:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .idle {
+    cursor: none;
+  }
+
+  #bar button,
+  #bar select,
+  #bar a {
+    height: 36px;
+    min-width: 36px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  #bar a {
+    display: grid;
+    place-items: center;
     text-decoration: none;
   }
 
-  figcaption a {
-    padding: 4px 0;
+  #bar option {
+    background: #202124;
+    color: #fff;
   }
 
-  a:hover {
-    text-decoration: underline;
+  #bar :is(button, select, a):hover,
+  #bar [aria-pressed='true'] {
+    background: rgb(255 255 255 / 0.16);
   }
 
-  footer {
-    padding-top: 8px;
-    color: var(--muted);
-    text-align: center;
-    font-size: 13px;
+  #bar button:disabled {
+    background: transparent;
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  #bar :focus-visible {
+    outline: 2px solid #8ab4f8;
+    outline-offset: -2px;
+  }
+
+  #bar svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .laser #stage {
+    cursor: none;
+  }
+
+  #dot {
+    position: fixed;
+    top: -7px;
+    left: -7px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #ff2d2d;
+    box-shadow: 0 0 12px 4px rgb(255 45 45 / 0.7);
+    pointer-events: none;
+  }
+
+  .plain {
+    position: fixed;
+    right: 16px;
+    bottom: 0;
+  }
+
+  .plain a {
+    color: #8ab4f8;
+  }
+
+  /* On a phone: the parts that matter there. */
+  @media (max-width: 560px) {
+    #laser,
+    #bar label {
+      display: none;
+    }
   }
 </style>

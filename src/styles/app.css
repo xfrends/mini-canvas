@@ -428,6 +428,10 @@ a.brand {
   gap: 6px;
 }
 
+.share-row a.btn {
+  text-decoration: none;
+}
+
 .share-row input {
   flex: 1;
   min-width: 0;
@@ -4609,6 +4613,17 @@ body.home {
 }
 
 .home-actions a.btn {
+  text-decoration: none;
+}
+
+/* What an import could not keep. */
+.import-notes {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+#import-open {
   text-decoration: none;
 }
 

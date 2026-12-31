@@ -191,6 +191,67 @@ membersDialog.addEventListener('close', () => {
   if (membersChanged) location.reload(); // the number on the button
 });
 
+// ---------- Import a PowerPoint file ----------
+
+const MAX_PPTX_MB = 95;
+const pptxInput = document.querySelector<HTMLInputElement>('#pptx-file')!;
+const importDialog = document.querySelector<HTMLDialogElement>('#import-dialog')!;
+const importTitle = document.querySelector<HTMLElement>('#import-title')!;
+const importText = document.querySelector<HTMLElement>('#import-text')!;
+const importNotes = document.querySelector<HTMLElement>('#import-notes')!;
+const importClose = document.querySelector<HTMLButtonElement>('#import-close')!;
+const importOpen = document.querySelector<HTMLAnchorElement>('#import-open')!;
+let importInto = '';
+let importing = false;
+
+/** The dialog while a file is read, and what came of it. Without `done` it cannot be closed yet. */
+function showImport(title: string, text: string, done?: { open?: string; notes?: string[] }): void {
+  importing = !done;
+  importTitle.textContent = title;
+  importText.textContent = text;
+  importNotes.replaceChildren(
+    ...(done?.notes ?? []).map((note) => {
+      const item = document.createElement('li');
+      item.textContent = note;
+      return item;
+    }),
+  );
+  importNotes.hidden = !done?.notes?.length;
+  importClose.hidden = !done || !!done.open;
+  importOpen.hidden = !done?.open;
+  if (done?.open) importOpen.href = done.open;
+  if (!importDialog.open) importDialog.showModal();
+}
+importDialog.addEventListener('cancel', (event) => importing && event.preventDefault());
+importDialog.addEventListener('close', () => {
+  if (!importOpen.hidden) location.reload(); // the new design is in the list
+});
+importClose.addEventListener('click', () => importDialog.close());
+
+async function importPptx(file: File): Promise<void> {
+  if (file.size > MAX_PPTX_MB * 1024 * 1024) {
+    return showImport('This file is too large', `A presentation can be up to ${MAX_PPTX_MB} MB. In PowerPoint, "Compress Pictures" makes it smaller.`, {});
+  }
+  showImport(`Importing ${file.name}`, 'Reading the slides. A large presentation can take a minute.');
+  try {
+    const query = new URLSearchParams({ project: importInto, name: file.name });
+    const res = await fetch(`/api/import?${query}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
+    if (res.status === 401) return location.assign('/login');
+    const made = (await res.json().catch(() => ({}))) as { id?: string; slides?: number; notes?: string[]; error?: string };
+    if (!res.ok || !made.id) return showImport('The file was not imported', made.error ?? `The server answered ${res.status}.`, {});
+    const address = `/project/${importInto}?design=${made.id}`;
+    if (!made.notes?.length) return location.assign(address);
+    showImport(`${made.slides} ${made.slides === 1 ? 'slide' : 'slides'} imported`, 'Some things look different from the original:', { open: address, notes: made.notes });
+  } catch {
+    showImport('The file was not imported', 'Could not reach the server.', {});
+  }
+}
+pptxInput.addEventListener('change', () => {
+  const file = pptxInput.files?.[0];
+  pptxInput.value = ''; // the same file can be chosen again
+  if (file) void importPptx(file);
+});
+
 document.addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLElement>('[data-do]');
   if (!button) return;
@@ -199,6 +260,9 @@ document.addEventListener('click', (event) => {
   switch (button.dataset.do) {
     case 'new-project':
       return newProject();
+    case 'import-pptx':
+      importInto = id;
+      return pptxInput.click();
     case 'members':
       return void openMembers(id, name);
     case 'rename-project':
