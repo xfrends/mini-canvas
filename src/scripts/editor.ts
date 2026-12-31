@@ -1367,6 +1367,7 @@ export async function toggleGroup(): Promise<void> {
   await flushPending();
   const picked = selectedElements().filter((el) => el.type !== 'connector');
   if (picked.length < 2) return;
+  adding = false; // the choosing is done
   const group = isGroup() ? '' : `gr_${Math.random().toString(36).slice(2, 10)}`;
   await commitMany(picked.map(({ id }) => ({ id, patch: { group } })));
   drawOverlay();
