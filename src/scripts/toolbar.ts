@@ -6,15 +6,20 @@
  * - connector     : color, thickness, arrowhead
  * - other shapes, table, chart : color
  * - all           : transparency, position (align to the canvas)
+ * - several       : line them up with each other, equal spacing
  *
  * Each control is tagged data-for="<type list>"; those that don't match are hidden.
  * Saving still goes through editor.ts.
  */
 import { getState, type CanvasElement } from './canvas-view.ts';
-import { commitSelected, editSelected, getSelected, onEditorSync } from './editor.ts';
+import type { Arrangement } from './arrange.ts';
+import { arrangeSelected, commitSelected, editSelected, getSelected, getSelectedIds, onEditorSync } from './editor.ts';
 
 const toolbar = document.querySelector<HTMLElement>('.toolbar')!;
 const context = document.querySelector<HTMLElement>('#tb-context')!;
+const many = document.querySelector<HTMLElement>('#tb-many')!;
+const count = document.querySelector<HTMLElement>('#tb-count')!;
+const arrangeButtons = [...many.querySelectorAll<HTMLButtonElement>('[data-arrange]')];
 const fontSelect = document.querySelector<HTMLSelectElement>('#tb-font')!;
 const sizeInput = document.querySelector<HTMLInputElement>('#tb-size')!;
 const sizeDec = document.querySelector<HTMLButtonElement>('#tb-size-dec')!;
@@ -79,6 +84,10 @@ function toHex(color: string): string {
 
 function sync(el: CanvasElement | null): void {
   context.hidden = !el;
+  const selected = getSelectedIds().length;
+  many.hidden = selected < 2;
+  count.textContent = `${selected} selected`;
+  for (const button of arrangeButtons) button.disabled = selected < 3 && button.dataset.arrange!.startsWith('spread');
   if (!el) {
     delete toolbar.dataset.type;
     return;
@@ -250,6 +259,9 @@ export function initToolbar(): void {
     editSelected({ opacity: 1 - Number(opacityInput.value) / 100 });
   });
 
+  for (const button of arrangeButtons) {
+    button.addEventListener('click', () => void arrangeSelected(button.dataset.arrange as Arrangement));
+  }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-place]')) {
     button.addEventListener('click', () => place(button.dataset.place!));
   }

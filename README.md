@@ -242,6 +242,14 @@ the **Share link**.
   **Delete**. Keyboard: `Delete` deletes, `Ctrl+D` duplicates, arrows nudge 1 px (`Shift` = 10 px),
   `Esc` deselects. Elements cannot leave the canvas bounds. Manual edits and the agent write
   to the same file, so you can take turns.
+- **Several elements at once**: `Shift`+click them, drag a box over an empty part of the canvas (or the
+  background), or `Ctrl+A`; in the Layers panel `Shift`/`Ctrl`+click. With a finger: select one and press
+  **Select more** in the small bar, then tap the others. They are moved, nudged, copied, duplicated,
+  locked and deleted together (one undo), and the toolbar lines them up: left, centers, right, top,
+  middles, bottom, and equal space between three or more. What lies inside a selected card moves with it.
+- **Guides**: an element that is dragged or resized sticks to the edges and middle of the canvas, its 5%
+  margin, and the edges and middles of other elements; a pink line shows with what. Hold `Ctrl` to
+  place it freely.
 - **Right-click** an element (on the canvas, in the Layers panel or on its timeline row) for its
   menu: Copy, Paste, Duplicate, Delete, bring to front / forward / backward / to back, Lock, and
   in a video also Pin and Motion settings; on a timeline row, "Add keyframe here" adds one at the

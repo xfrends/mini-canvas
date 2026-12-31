@@ -806,48 +806,100 @@ export function addElement(
   });
 }
 
+/** Change one element of `canvas`; `together` = the ids of all elements changed in the same action. */
+function patchElement(canvas: CanvasState, id: string, patch: Partial<ElementInput>, together: ReadonlySet<string>): { element: CanvasElement; slide: number } {
+  const found = findElement(canvas, id);
+
+  // Drop undefined keys so they don't overwrite old values.
+  const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+  const before = found.slide.elements[found.index]!;
+  const updated: CanvasElement = { ...before, ...clean };
+  updated.keyframes = byTime(updated.keyframes ?? []);
+  assertInBounds(updated, canvas);
+  assertConnectorEnds(updated, found.slide);
+  found.slide.elements[found.index] = updated;
+  // Its glow and shadow (lib/effects.ts) travel with it and keep its timing; after a resize they
+  // are drawn again by add_effect.
+  if (!before.effect) {
+    const [dx, dy] = [updated.x - before.x, updated.y - before.y];
+    found.slide.elements.forEach((el, i) => {
+      if (!el.effect || el.from !== id || together.has(el.id)) return;
+      const moved = { ...el, x: el.x + dx, y: el.y + dy };
+      // A ripple runs at a moment of its own.
+      found.slide.elements[i] = { ...(outOfBoundsReason(moved, canvas) ? el : moved), ...(el.effect === 'ripple' ? {} : effectTiming(updated, el.effect)) };
+    });
+  }
+  return { element: updated, slide: found.number };
+}
+
 export function updateElement(
   id: string,
   patch: Partial<ElementInput>,
 ): Promise<{ element: CanvasElement; slide: number }> {
   return serial(async () => {
     const canvas = await readCanvas();
-    const found = findElement(canvas, id);
+    const result = patchElement(canvas, id, patch, new Set([id]));
+    await writeCanvas(canvas);
+    return result;
+  });
+}
 
-    // Drop undefined keys so they don't overwrite old values.
-    const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-    const before = found.slide.elements[found.index]!;
-    const updated: CanvasElement = { ...before, ...clean };
-    updated.keyframes = byTime(updated.keyframes ?? []);
-    assertInBounds(updated, canvas);
-    assertConnectorEnds(updated, found.slide);
-    found.slide.elements[found.index] = updated;
-    // Its glow and shadow (lib/effects.ts) travel with it and keep its timing; after a resize they
-    // are drawn again by add_effect.
-    if (!before.effect) {
-      const [dx, dy] = [updated.x - before.x, updated.y - before.y];
-      found.slide.elements.forEach((el, i) => {
-        if (!el.effect || el.from !== id) return;
-        const moved = { ...el, x: el.x + dx, y: el.y + dy };
-        // A ripple runs at a moment of its own.
-        found.slide.elements[i] = { ...(outOfBoundsReason(moved, canvas) ? el : moved), ...(el.effect === 'ripple' ? {} : effectTiming(updated, el.effect)) };
-      });
+/** Change several elements in one step: all of them, or (when one change is refused) none. */
+export function updateElements(changes: { id: string; patch: Partial<ElementInput> }[]): Promise<void> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const together = new Set(changes.map((change) => change.id));
+    for (const { id, patch } of changes) patchElement(canvas, id, patch, together);
+    await writeCanvas(canvas);
+  });
+}
+
+/**
+ * Add copies of elements to the active slide in one step, in the order given. Their `id`s are only
+ * used to tell which copy a connector, glow or shadow among them belongs to; every copy gets a new one.
+ */
+export function addElements(copies: (ElementInput & { id: string })[]): Promise<void> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const { slide } = resolveSlide(canvas);
+    const ids = new Map<string, string>();
+    const added = copies.map((copy) => {
+      const element: CanvasElement = { ...copy, id: newElementId(canvas), keyframes: byTime(copy.keyframes ?? []) };
+      assertInBounds(element, canvas);
+      ids.set(copy.id, element.id);
+      slide.elements.push(element);
+      return element;
+    });
+    for (const element of added) {
+      element.from = ids.get(element.from) ?? element.from;
+      element.to = ids.get(element.to) ?? element.to;
+      assertConnectorEnds(element, slide);
     }
     await writeCanvas(canvas);
-    return { element: updated, slide: found.number };
   });
 }
 
 export function deleteElement(id: string): Promise<{ slide: number }> {
+  return deleteElements([id]);
+}
+
+/** Delete elements in one step. */
+export function deleteElements(ids: string[]): Promise<{ slide: number }> {
   return serial(async () => {
     const canvas = await readCanvas();
-    const found = findElement(canvas, id);
-    // Connector lines attached to this element are deleted too so they don't dangle; so are its glow and shadow.
-    found.slide.elements = found.slide.elements.filter(
-      (e) => e.id !== id && !(e.type === 'connector' && (e.from === id || e.to === id)) && !(e.effect && e.from === id),
-    );
+    let slide = canvas.activeSlide;
+    for (const id of ids) {
+      // Deleted along with one before it (a connector, a shadow).
+      if (id !== ids[0] && !canvas.slides.some((s) => s.elements.some((e) => e.id === id))) continue;
+      const found = findElement(canvas, id);
+      // Connector lines attached to this element are deleted too so they don't dangle; so are its glow and shadow.
+      found.slide.elements = found.slide.elements.filter(
+        (e) => e.id !== id && !(e.type === 'connector' && (e.from === id || e.to === id)) && !(e.effect && e.from === id),
+      );
+      slide = found.number;
+    }
     await writeCanvas(canvas);
-    return { slide: found.number };
+    return { slide };
   });
 }
 

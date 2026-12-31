@@ -1,12 +1,16 @@
 /**
  * Manual editor on top of the canvas:
  * - click an element to select it, drag to move it, pull a handle to resize it
+ * - Shift+click, or drag a box over an empty part, to select several; they move, copy, lock and
+ *   are deleted together, and can be lined up (toolbar.ts)
+ * - a dragged element sticks to the canvas, the margin and other elements (arrange.ts); Ctrl = not
  * - add Text/Rectangle/Circle; duplicate & delete from the quick action bar near the element
  * - element styles are handled by the contextual toolbar (toolbar.ts)
  * - "Connect": select an element, click the button, then click the target element -> connector
  * - Properties panel (right): position, size, color, and text of the selected element
  *   (layer order lives in the Layers panel, see layers.ts)
- * - keyboard: Delete = delete, Ctrl+D = duplicate, arrows = nudge 1px (Shift = 10px), Esc = deselect
+ * - keyboard: Delete = delete, Ctrl+D = duplicate, Ctrl+A = select all, arrows = nudge 1px
+ *   (Shift = 10px), Esc = deselect
  *
  * While dragging, changes are only previewed locally; once released they are
  * sent to the server (POST /api/canvas), which validates them with the same rules
@@ -23,6 +27,7 @@ import {
   type CanvasElement,
   type CanvasState,
 } from './canvas-view.ts';
+import { around, arranged, guidesFor, snap, unitsOf, type Arrangement, type Box, type Guide } from './arrange.ts';
 import { ICONS } from './diagram.ts';
 import { connectorLine, isNetworkKind } from './nodes.ts';
 
@@ -73,6 +78,8 @@ const TYPE_LABEL: Record<CanvasElement['type'], string> = {
 const duplicateBtn = document.querySelector<HTMLButtonElement>('#edit-duplicate')!;
 const deleteBtn = document.querySelector<HTMLButtonElement>('#edit-delete')!;
 const lockBtn = document.querySelector<HTMLButtonElement>('#edit-lock')!;
+const moreBtn = document.querySelector<HTMLButtonElement>('#edit-more')!;
+const EMPTY_PROPS = propsEmpty.textContent ?? '';
 
 /** Resize handles: hx/hy = the side being moved (-1 left/top, 1 right/bottom, 0 fixed). */
 const HANDLES = [
@@ -87,13 +94,37 @@ const HANDLES = [
 ] as const;
 type Handle = (typeof HANDLES)[number];
 
-type Box = Pick<CanvasElement, 'x' | 'y' | 'width' | 'height'>;
-
+/** The one selected element; null when nothing or more than one is selected. */
 let selectedId: string | null = null;
+/** The selected elements when there are two or more, otherwise empty. */
+let many: string[] = [];
+/** "Select more" is on (for fingers, which have no Shift): a tap adds an element or takes it out. */
+let adding = false;
 /** Temporary values of the selected element not yet sent to the server (drag / typing). */
 let draft: CanvasElement | null = null;
-let drag: { handle: Handle | null; startX: number; startY: number; orig: CanvasElement; moved: boolean } | null =
-  null;
+interface Drag {
+  handle: Handle | null;
+  startX: number;
+  startY: number;
+  /** The elements being moved, as they were; the one being resized. */
+  origs: CanvasElement[];
+  moved: boolean;
+  /** What the press selects if it turns out to be a click on something already selected. */
+  onClick: (() => void) | null;
+  /** When it started: a long press opens the menu (touch.ts) and changes nothing. */
+  since: number;
+}
+let drag: Drag | null = null;
+/** The elements of a drag at their temporary places, when several are moved. */
+let drafts: CanvasElement[] = [];
+/** Lines the dragged element has stuck to. */
+let guides: Guide[] = [];
+/** A box being dragged over an empty part of the canvas; `base` = what stays selected with it. */
+let marquee: { startX: number; startY: number; x: number; y: number; moved: boolean; base: string[]; under: string | null; since: number } | null = null;
+
+/** How close (px on screen) an edge has to come to a line to stick to it. */
+const SNAP_PX = COARSE ? 8 : 6;
+const LONG_PRESS_MS = 450;
 
 // ---------- Util ----------
 
@@ -107,6 +138,22 @@ function activeElements(state: CanvasState | null = getState()): CanvasElement[]
 function selectedElement(): CanvasElement | null {
   return activeElements().find((e) => e.id === selectedId) ?? null;
 }
+
+/** All selected elements, bottom to top. */
+function selectedElements(): CanvasElement[] {
+  const ids = getSelectedIds();
+  return activeElements().filter((e) => ids.includes(e.id));
+}
+
+const canMove = (el: CanvasElement): boolean => el.type !== 'connector' && !el.locked;
+
+/** It fills the canvas: a background. Dragging on it draws a selection box, as on an empty part. */
+function covers(el: CanvasElement, state: CanvasState): boolean {
+  return el.x <= 0 && el.y <= 0 && el.x + el.width >= state.width && el.y + el.height >= state.height;
+}
+
+/** What a selection box and Ctrl+A pick: not backgrounds, finishing layers, locked elements or connectors. */
+const pickable = (state: CanvasState): CanvasElement[] => activeElements(state).filter((el) => canMove(el) && !el.effect && !covers(el, state));
 
 /** Pointer position in canvas coordinates (native px, not screen px). */
 function toCanvasPoint(event: PointerEvent | MouseEvent): { x: number; y: number } {
@@ -162,8 +209,17 @@ function elementAt(x: number, y: number): CanvasElement | null {
 
 /** The active slide's elements with the draft (if any) replacing its server version. */
 function elementsWithDraft(): CanvasElement[] {
-  const current = draft;
-  return current ? activeElements().map((e) => (e.id === current.id ? current : e)) : activeElements();
+  const changed = new Map((draft ? [draft] : drafts).map((el) => [el.id, el]));
+  if (changed.size === 0) return activeElements();
+  const list = activeElements();
+  return list.map((el) => {
+    const now = changed.get(el.id);
+    if (now) return now;
+    // Its shadow and corner marks travel with an element, as they will when it is saved.
+    const owner = el.effect ? changed.get(el.from) : undefined;
+    const before = owner && list.find((e) => e.id === owner.id);
+    return owner && before ? { ...el, x: el.x + owner.x - before.x, y: el.y + owner.y - before.y } : el;
+  });
 }
 
 /** The box that represents the element on screen; for a connector = its line's bounding box. */
@@ -228,92 +284,87 @@ function placeQuickActions(box: Box): void {
   props.style.top = `${y}px`;
 }
 
+const ACCENT = '#2f6bff';
+const GUIDE = '#ff3d8b';
+
+function overlayNode(name: 'rect' | 'line' | 'circle', attrs: Record<string, string | number>): SVGElement {
+  const node = document.createElementNS(SVG_NS, name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  return node;
+}
+
+/** What marks one selected element: a dashed box, or its line and both ends for a connector. */
+function outline(el: CanvasElement, unit: number): SVGElement[] {
+  if (el.type !== 'connector') {
+    const { x, y, width, height } = el;
+    return [
+      overlayNode('rect', {
+        x, y, width, height,
+        fill: 'none',
+        stroke: el.locked ? '#8a8f98' : ACCENT,
+        'stroke-width': 1.5 * unit,
+        'stroke-dasharray': `${5 * unit} ${3 * unit}`,
+      }),
+    ];
+  }
+  const line = connectorLine(el, elementsWithDraft());
+  if (!line) return [];
+  return [
+    overlayNode('line', { ...line, stroke: ACCENT, 'stroke-opacity': 0.45, 'stroke-width': el.strokeWidth + 6 * unit, 'stroke-linecap': 'round' }),
+    ...[[line.x1, line.y1] as const, [line.x2, line.y2] as const].map(([cx, cy]) =>
+      overlayNode('circle', { cx, cy, r: 5 * unit, fill: '#ffffff', stroke: ACCENT, 'stroke-width': 1.5 * unit }),
+    ),
+  ];
+}
+
 function drawOverlay(): void {
   svg.querySelector('[data-overlay]')?.remove();
-  const selected = draft ?? selectedElement();
-  if (!selected) return;
-  placeQuickActions(visualBox(selected));
+  const ids = getSelectedIds();
+  const selected = elementsWithDraft().filter((el) => ids.includes(el.id));
+  if (selected.length === 0 && !marquee?.moved) return;
 
   const unit = unitsPerPixel();
   const group = document.createElementNS(SVG_NS, 'g');
   group.setAttribute('data-overlay', '');
   group.setAttribute('pointer-events', 'none'); // hit-testing is done by hand
-  const set = (node: SVGElement, attrs: Record<string, string | number>) => {
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
-    return node;
-  };
+  group.append(...selected.flatMap((el) => outline(el, unit)));
 
-  if (selected.type === 'connector') {
-    // Connector: highlight its line and mark both ends (no resize handles).
-    const line = connectorLine(selected, elementsWithDraft());
-    if (line) {
+  if (selected.length > 0) placeQuickActions(around(selected.map(visualBox)));
+  if (selected.length > 1) {
+    const box = around(selected.map(visualBox));
+    group.append(overlayNode('rect', { ...box, fill: 'none', stroke: ACCENT, 'stroke-width': unit }));
+  }
+  const [only] = selected;
+  if (selected.length === 1 && only && canMove(only)) {
+    // A locked element has no handles: it cannot be resized.
+    const size = handlePx(only) * unit;
+    for (const handle of HANDLES) {
       group.append(
-        set(document.createElementNS(SVG_NS, 'line'), {
-          ...line,
-          stroke: '#2f6bff',
-          'stroke-opacity': 0.45,
-          'stroke-width': selected.strokeWidth + 6 * unit,
-          'stroke-linecap': 'round',
+        overlayNode('rect', {
+          x: only.x + (only.width * (handle.hx + 1)) / 2 - size / 2,
+          y: only.y + (only.height * (handle.hy + 1)) / 2 - size / 2,
+          width: size,
+          height: size,
+          fill: '#ffffff',
+          stroke: ACCENT,
+          'stroke-width': 1.5 * unit,
         }),
       );
-      for (const [cx, cy] of [
-        [line.x1, line.y1],
-        [line.x2, line.y2],
-      ]) {
-        group.append(
-          set(document.createElementNS(SVG_NS, 'circle'), {
-            cx: cx!,
-            cy: cy!,
-            r: 5 * unit,
-            fill: '#ffffff',
-            stroke: '#2f6bff',
-            'stroke-width': 1.5 * unit,
-          }),
-        );
-      }
     }
-    svg.append(group);
-    return;
   }
-
-  const box = selected;
-  group.append(
-    set(document.createElementNS(SVG_NS, 'rect'), {
-      x: box.x,
-      y: box.y,
-      width: box.width,
-      height: box.height,
-      fill: 'none',
-      stroke: box.locked ? '#8a8f98' : '#2f6bff',
-      'stroke-width': 1.5 * unit,
-      'stroke-dasharray': `${5 * unit} ${3 * unit}`,
-    }),
-  );
-  const size = handlePx(box) * unit;
-  // A locked element has no handles: it cannot be resized.
-  for (const handle of box.locked ? [] : HANDLES) {
-    group.append(
-      set(document.createElementNS(SVG_NS, 'rect'), {
-        x: box.x + (box.width * (handle.hx + 1)) / 2 - size / 2,
-        y: box.y + (box.height * (handle.hy + 1)) / 2 - size / 2,
-        width: size,
-        height: size,
-        fill: '#ffffff',
-        stroke: '#2f6bff',
-        'stroke-width': 1.5 * unit,
-      }),
-    );
+  for (const { axis, at, from, to, margin } of guides) {
+    const ends = axis === 'x' ? { x1: at, x2: at, y1: from, y2: to } : { x1: from, x2: to, y1: at, y2: at };
+    group.append(overlayNode('line', { ...ends, 'data-guide': axis, stroke: GUIDE, 'stroke-width': unit, ...(margin ? { 'stroke-dasharray': `${4 * unit} ${4 * unit}` } : {}) }));
+  }
+  if (marquee?.moved) {
+    group.append(overlayNode('rect', { ...marqueeBox(marquee), 'data-marquee': '', fill: ACCENT, 'fill-opacity': 0.1, stroke: ACCENT, 'stroke-width': unit }));
   }
   svg.append(group);
 }
 
 /** Show the draft (if any) in the main SVG, then draw the overlay. */
 function showDraft(): void {
-  if (draft) {
-    const current = draft;
-    void current;
-    previewElements(elementsWithDraft());
-  }
+  if (draft || drafts.length > 0) previewElements(elementsWithDraft());
   drawOverlay();
 }
 
@@ -327,12 +378,23 @@ function showDragDraft(): void {
 
 function syncPanel(): void {
   const el = draft ?? selectedElement();
-  props.hidden = !el; // quick action bar (duplicate, delete)
-  hint.hidden = !!el && !connectFrom;
+  const several = many.length > 0;
+  props.hidden = !el && !several; // quick action bar (duplicate, delete)
+  hint.hidden = (!!el || several) && !connectFrom;
+  propsEmpty.textContent = several ? `${many.length} elements selected. Line them up with the buttons above the canvas.` : EMPTY_PROPS;
+  moreBtn.setAttribute('aria-pressed', String(adding));
   propsBody.hidden = !el;
   propsEmpty.hidden = !!el;
   propType.textContent = el ? TYPE_LABEL[el.type] : '';
   for (const listener of syncListeners) listener(el);
+  if (several) {
+    const picked = selectedElements();
+    connectBtn.hidden = true;
+    duplicateBtn.hidden = false;
+    lockBtn.hidden = false;
+    syncLock(picked.filter((e) => e.type !== 'connector').every((e) => e.locked));
+    deleteBtn.disabled = picked.every((e) => e.locked);
+  }
   if (!el) return;
 
   // Text: a text element's content, a flowchart/network item's label, or a connector's label.
@@ -343,9 +405,7 @@ function syncPanel(): void {
   duplicateBtn.hidden = isConnector;
   lockBtn.hidden = isConnector;
   const locked = Boolean(el.locked);
-  lockBtn.setAttribute('aria-pressed', String(locked));
-  lockBtn.title = locked ? 'Unlock' : 'Lock in place';
-  lockBtn.setAttribute('aria-label', lockBtn.title);
+  syncLock(locked);
   deleteBtn.disabled = locked;
   for (const input of Object.values(boxInputs)) input.disabled = locked;
   colorField.hidden = el.type === 'image' || el.type === 'video'; // pictures have no fill color
@@ -361,6 +421,12 @@ function syncPanel(): void {
   for (const key of ['x', 'y', 'width', 'height'] as const) {
     if (idle(boxInputs[key])) boxInputs[key].value = String(Math.round(el[key] * 100) / 100);
   }
+}
+
+function syncLock(locked: boolean): void {
+  lockBtn.setAttribute('aria-pressed', String(locked));
+  lockBtn.title = locked ? 'Unlock' : 'Lock in place';
+  lockBtn.setAttribute('aria-label', lockBtn.title);
 }
 
 // ---------- API for the contextual toolbar (toolbar.ts) ----------
@@ -454,11 +520,17 @@ function applyFillText(): void {
 
 const selectionListeners = new Set<() => void>();
 
+/** The selected element; null when nothing, or more than one, is selected. */
 export function getSelectedId(): string | null {
   return selectedId;
 }
 
-/** Called when the selected element changes. */
+/** Every selected element. */
+export function getSelectedIds(): string[] {
+  return selectedId ? [selectedId] : many;
+}
+
+/** Called when the selection changes. */
 export function onSelectionChange(listener: () => void): void {
   selectionListeners.add(listener);
 }
@@ -467,11 +539,24 @@ export function selectElement(id: string | null): void {
   select(id);
 }
 
-function select(id: string | null): void {
-  if (id !== selectedId) void flushPending();
-  const changed = id !== selectedId;
-  selectedId = id;
+/** Add an element to the selection, or take it out if it is in it. */
+export function toggleSelected(id: string): void {
+  const ids = getSelectedIds();
+  selectAll(ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
+}
+
+const select = (id: string | null): void => selectAll(id ? [id] : []);
+
+/** Select exactly these elements. */
+export function selectAll(ids: string[]): void {
+  const before = getSelectedIds();
+  const changed = ids.length !== before.length || ids.some((id) => !before.includes(id));
+  if (changed) void flushPending();
+  selectedId = ids.length === 1 ? ids[0]! : null;
+  many = ids.length > 1 ? [...ids] : [];
+  if (ids.length === 0) adding = false;
   draft = null;
+  drafts = [];
   drawOverlay();
   syncPanel();
   if (changed) for (const listener of selectionListeners) listener();
@@ -482,6 +567,13 @@ function select(id: string | null): void {
 async function commit(id: string, patch: Partial<CanvasElement>): Promise<void> {
   const state = await postAction({ action: 'update_element', id, patch });
   if (!state) rerender(); // rejected by the server -> back to the last valid state
+}
+
+/** Save new places (or other values) of several elements in one step. */
+async function commitMany(changes: { id: string; patch: Partial<CanvasElement> }[]): Promise<void> {
+  if (changes.length === 0) return;
+  const state = await postAction({ action: 'update_elements', changes });
+  if (!state) rerender();
 }
 
 /**
@@ -519,7 +611,7 @@ function editField(patch: Partial<CanvasElement>): void {
 
 // ---------- Drag: move & resize ----------
 
-function resized(orig: CanvasElement, handle: Handle, dx: number, dy: number, state: CanvasState): Box {
+function resized(orig: Box, handle: Handle, dx: number, dy: number, state: CanvasState): Box {
   let left = orig.x;
   let top = orig.y;
   let right = orig.x + orig.width;
@@ -532,7 +624,7 @@ function resized(orig: CanvasElement, handle: Handle, dx: number, dy: number, st
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-function moved(orig: CanvasElement, dx: number, dy: number, state: CanvasState): Box {
+function moved(orig: Box, dx: number, dy: number, state: CanvasState): Box {
   // An element that (after a conversion without fitting) is larger than the canvas is shrunk first.
   const width = Math.min(orig.width, state.width);
   const height = Math.min(orig.height, state.height);
@@ -593,8 +685,15 @@ async function connectTo(target: CanvasElement): Promise<void> {
   });
 }
 
+/** Pressing the canvas leaves the field that was being typed in (the chat, a number), so keys go to the canvas. */
+function leaveField(): void {
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && field.matches('input, textarea, select')) field.blur();
+}
+
 function onPointerDown(event: PointerEvent): void {
   if (event.button !== 0) return;
+  leaveField();
   const { x, y } = toCanvasPoint(event);
 
   if (connectFrom) {
@@ -609,28 +708,76 @@ function onPointerDown(event: PointerEvent): void {
     return;
   }
 
+  const state = getState();
+  if (!state) return;
   const current = selectedElement();
-  const resizable = current && current.type !== 'connector' && !current.locked ? current : null;
+  const resizable = current && canMove(current) ? current : null;
   const handle = resizable ? handleAt(resizable, x, y) : null;
   const target = handle ? resizable : elementAt(x, y);
+  const more = event.shiftKey || adding;
 
-  if (!target) return select(null);
-  if (target.id !== selectedId) select(target.id);
-  // A connector can't be dragged: its position is set by the elements it connects.
-  // A locked element is selected (to unlock or style it) but stays where it is.
-  if (target.type === 'connector' || target.locked) return;
+  // An empty part, or a background: a box to select with, unless it stays a click.
+  if (!handle && (!target || covers(target, state))) return startMarquee(event, more ? getSelectedIds() : [], more ? null : (target?.id ?? null));
+  if (!target) return;
+
+  // A click on one of the selected elements changes the selection only once it is let go without
+  // dragging, so that all of them can be dragged by any of them.
+  let onClick: (() => void) | null = null;
+  if (!getSelectedIds().includes(target.id)) {
+    if (more) toggleSelected(target.id);
+    else select(target.id);
+  } else if (more && !handle) onClick = () => toggleSelected(target.id);
+  else if (many.length > 0) onClick = () => select(target.id);
 
   void flushPending();
-  drag = { handle, startX: x, startY: y, orig: target, moved: false };
+  // A connector can't be dragged: its position is set by the elements it connects.
+  // A locked element is selected (to unlock or style it) but stays where it is.
+  const origs = handle ? [target] : canMove(target) ? selectedElements().filter(canMove) : [];
+  drag = { handle, startX: x, startY: y, origs, moved: false, onClick, since: performance.now() };
   svg.setPointerCapture(event.pointerId);
   holdUpdates(true);
   event.preventDefault();
+}
+
+// ---------- Selection box ----------
+
+function startMarquee(event: PointerEvent, base: string[], under: string | null): void {
+  const { x, y } = toCanvasPoint(event);
+  marquee = { startX: x, startY: y, x, y, moved: false, base, under, since: performance.now() };
+  svg.setPointerCapture(event.pointerId);
+  event.preventDefault();
+}
+
+const marqueeBox = (m: { startX: number; startY: number; x: number; y: number }): Box => ({
+  x: Math.min(m.startX, m.x),
+  y: Math.min(m.startY, m.y),
+  width: Math.abs(m.x - m.startX),
+  height: Math.abs(m.y - m.startY),
+});
+
+/** Everything the box touches is selected while it is being drawn. */
+function dragMarquee(x: number, y: number, state: CanvasState): void {
+  if (!marquee) return;
+  if (!marquee.moved && Math.hypot(x - marquee.startX, y - marquee.startY) < 3 * unitsPerPixel()) return;
+  Object.assign(marquee, { x, y, moved: true });
+  const box = marqueeBox(marquee);
+  const touched = pickable(state).filter((el) => el.x < box.x + box.width && el.x + el.width > box.x && el.y < box.y + box.height && el.y + el.height > box.y);
+  selectAll([...new Set([...marquee.base, ...touched.map((el) => el.id)])]);
+}
+
+function endMarquee(): void {
+  const done = marquee;
+  marquee = null;
+  // A plain click: select the background under it, or nothing. With Shift the selection stays.
+  if (done && !done.moved && !(done.base.length > 0 && done.under === null)) select(done.under);
+  drawOverlay();
 }
 
 function onPointerMove(event: PointerEvent): void {
   const { x, y } = toCanvasPoint(event);
   const state = getState();
 
+  if (marquee && state) return dragMarquee(x, y, state);
   if (!drag || !state) {
     // Not dragging: match the cursor to whatever is under it.
     if (connectFrom) {
@@ -638,9 +785,9 @@ function onPointerMove(event: PointerEvent): void {
       return;
     }
     const current = selectedElement();
-    const handle = current && current.type !== 'connector' && !current.locked ? handleAt(current, x, y) : null;
+    const handle = current && canMove(current) ? handleAt(current, x, y) : null;
     const under = elementAt(x, y);
-    svg.style.cursor = handle ? handle.cursor : !under ? 'default' : under.type === 'connector' || under.locked ? 'pointer' : 'move';
+    svg.style.cursor = handle ? handle.cursor : !under || (state && covers(under, state)) ? 'default' : under.type === 'connector' || under.locked ? 'pointer' : 'move';
     return;
   }
 
@@ -649,17 +796,34 @@ function onPointerMove(event: PointerEvent): void {
   // Ignore small jitters so a plain click isn't treated as a drag.
   if (!drag.moved && Math.hypot(dx, dy) < 3 * unitsPerPixel()) return;
   drag.moved = true;
+  if (drag.origs.length === 0) return;
 
-  const box = drag.handle ? resized(drag.orig, drag.handle, dx, dy, state) : moved(drag.orig, dx, dy, state);
-  draft = { ...drag.orig, ...roundBox(box) };
+  const { handle, origs } = drag;
+  // Ctrl (or Cmd) held: the element goes exactly where the pointer does.
+  const reach = event.ctrlKey || event.metaKey ? 0 : SNAP_PX * unitsPerPixel();
+  const ids = new Set(origs.map((el) => el.id));
+  const others = activeElements().filter((el) => !ids.has(el.id) && !el.effect && el.type !== 'connector' && !covers(el, state));
+  const start = around(origs);
+  const free = handle ? resized(start, handle, dx, dy, state) : moved(start, dx, dy, state);
+  const pull = reach > 0 ? snap(free, others, state, reach, handle ?? undefined) : { dx: 0, dy: 0 };
+  const box = roundBox(handle ? resized(free, handle, pull.dx, pull.dy, state) : moved(free, pull.dx, pull.dy, state));
+  guides = reach > 0 ? guidesFor(box, others, state, handle ?? undefined) : [];
+  if (origs.length === 1) draft = { ...origs[0]!, ...box };
+  else drafts = origs.map((el) => ({ ...el, x: el.x + box.x - start.x, y: el.y + box.y - start.y }));
   showDragDraft();
 }
 
 /** Drop a drag in progress without changing the element (a second finger came down). */
 export function cancelDrag(): void {
+  if (marquee) {
+    marquee = null;
+    drawOverlay();
+  }
   if (!drag) return;
   drag = null;
   draft = null;
+  drafts = [];
+  guides = [];
   holdUpdates(false);
   rerender();
 }
@@ -673,16 +837,21 @@ export function editText(): void {
 }
 
 async function onPointerUp(event: PointerEvent): Promise<void> {
+  if (marquee) return endMarquee();
   if (!drag) return;
   const finished = drag;
   drag = null;
   if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
 
+  guides = [];
   if (finished.moved && draft) {
     const { x, y, width, height } = draft;
-    await commit(finished.orig.id, { x, y, width, height });
-  }
+    await commit(draft.id, { x, y, width, height });
+  } else if (finished.moved && drafts.length > 0) {
+    await commitMany(drafts.map(({ id, x, y }) => ({ id, patch: { x, y } })));
+  } else if (!finished.moved && performance.now() - finished.since < LONG_PRESS_MS) finished.onClick?.();
   draft = null;
+  drafts = [];
   holdUpdates(false);
   drawOverlay();
   syncPanel();
@@ -917,11 +1086,31 @@ async function addElement(type: CanvasElement['type'], preset = ''): Promise<voi
 }
 
 export async function deleteSelected(): Promise<void> {
-  if (!selectedId || selectedElement()?.locked) return;
-  const id = selectedId;
+  const ids = selectedElements().filter((el) => !el.locked).map((el) => el.id);
+  if (ids.length === 0) return;
   await flushPending();
   select(null);
-  await postAction({ action: 'delete_element', id });
+  await postAction({ action: 'delete_elements', ids });
+}
+
+/**
+ * Line up the selected elements with each other, or give them equal gaps; what is inside a selected
+ * card moves with it. Locked ones stay, and are lined up with.
+ */
+export async function arrangeSelected(how: Arrangement): Promise<void> {
+  await flushPending();
+  const picked = selectedElements().filter((el) => el.type !== 'connector');
+  const free = picked.filter(canMove);
+  const spread = how.startsWith('spread');
+  const units = unitsOf(free);
+  const outer = units.map(([first]) => free[first!]!);
+  const at = arranged(outer, how, spread ? undefined : around(picked));
+  await commitMany(
+    units.flatMap((unit, u) => {
+      const [dx, dy] = [at[u]!.x - outer[u]!.x, at[u]!.y - outer[u]!.y];
+      return dx === 0 && dy === 0 ? [] : unit.map((i) => ({ id: free[i]!.id, patch: { x: free[i]!.x + dx, y: free[i]!.y + dy } }));
+    }),
+  );
 }
 
 /** Move up/down one layer (used by the Layers panel). */
@@ -938,12 +1127,13 @@ export async function restackSelected(to: 'front' | 'back'): Promise<void> {
   await postAction({ action: 'move_element', id: selectedId, index: to === 'front' ? activeElements().length - 1 : 0 });
 }
 
-/** Lock the selected element in place, or unlock it. */
+/** Lock the selected elements in place, or unlock them when they all are. */
 export async function toggleLock(): Promise<void> {
   await flushPending();
-  const el = selectedElement();
-  if (!el || el.type === 'connector') return;
-  await commit(el.id, { locked: !el.locked });
+  const picked = selectedElements().filter((el) => el.type !== 'connector');
+  if (picked.length === 0) return;
+  const locked = !picked.every((el) => el.locked);
+  await commitMany(picked.map(({ id }) => ({ id, patch: { locked } })));
   drawOverlay();
   syncPanel();
 }
@@ -956,21 +1146,21 @@ export function elementAtEvent(event: MouseEvent): CanvasElement | null {
 
 // ---------- Copy and paste ----------
 //
-// The copied element is kept in localStorage, so it can be pasted on another slide, in another
+// The copied elements are kept in localStorage, so they can be pasted on another slide, in another
 // design, or in another tab.
 
 const CLIPBOARD_KEY = 'mini-canvas:clipboard';
 
 interface Clip {
-  element: CanvasElement;
-  /** The slide it was copied from: pasting there again offsets the copy. */
-  slideId: string;
+  elements: CanvasElement[];
 }
 
 function readClip(): Clip | null {
   try {
-    const clip = JSON.parse(localStorage.getItem(CLIPBOARD_KEY) ?? 'null') as Clip | null;
-    return clip?.element?.type ? clip : null;
+    const clip = JSON.parse(localStorage.getItem(CLIPBOARD_KEY) ?? 'null') as (Partial<Clip> & { element?: CanvasElement }) | null;
+    // A tab opened before several could be copied stored a single `element`.
+    const elements = clip?.elements ?? (clip?.element ? [clip.element] : []);
+    return elements.length > 0 && elements.every((el) => el?.type) ? { elements } : null;
   } catch {
     return null;
   }
@@ -980,65 +1170,96 @@ export function hasClipboard(): boolean {
   return readClip() !== null;
 }
 
-/** Copy the selected element. Returns false if there is nothing to copy. */
-export function copySelected(): boolean {
-  const el = selectedElement();
+/** The selected elements with what belongs to them: lines between two of them, their glow and shadow. */
+function selectionToCopy(): CanvasElement[] {
+  const ids = getSelectedIds();
+  return activeElements().filter(
+    (el) =>
+      ids.includes(el.id) ||
+      (el.type === 'connector' && ids.includes(el.from) && ids.includes(el.to)) ||
+      ((el.effect === 'glow' || el.effect === 'shadow') && ids.includes(el.from)),
+  );
+}
+
+/** What decides where copies go: not their lines and shadows, unless there is nothing else. */
+const placed = (elements: CanvasElement[]): CanvasElement[] => {
+  const own = elements.filter((el) => el.type !== 'connector' && !(el.effect && el.from));
+  return own.length > 0 ? own : elements;
+};
+
+/** Add copies to the active slide, shifted, and select them. */
+async function insertCopies(elements: CanvasElement[], dx: number, dy: number): Promise<void> {
   const state = getState();
-  if (!el || !state) return false;
+  if (!state) return;
+  const own = placed(elements);
+  const copies = elements
+    .map((el) => (el.type === 'connector' ? el : { ...el, locked: false, ...(own.includes(el) ? roundBox({ ...el, x: el.x + dx, y: el.y + dy }) : { x: el.x + dx, y: el.y + dy }) }))
+    // A shadow that would stick out of the canvas is left out.
+    .filter((el) => own.length === elements.length || !el.effect || !el.from || (el.x >= 0 && el.y >= 0 && el.x + el.width <= state.width && el.y + el.height <= state.height));
+  const before = new Set(activeElements(state).map((e) => e.id));
+  const next = await postAction({ action: 'add_elements', elements: copies });
+  if (next) selectAll(placed(activeElements(next).filter((e) => !before.has(e.id))).map((e) => e.id));
+}
+
+/** Copy the selected elements. Returns false if there is nothing to copy. */
+export function copySelected(): boolean {
+  const elements = selectionToCopy();
+  if (elements.length === 0) return false;
   try {
-    const clip: Clip = { element: el, slideId: state.slides[state.activeSlide - 1]?.id ?? '' };
-    localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clip));
+    localStorage.setItem(CLIPBOARD_KEY, JSON.stringify({ elements } satisfies Clip));
     return true;
   } catch {
     return false; // storage full / unavailable
   }
 }
 
-/** Paste the copied element on the active slide, then select it. */
+/** Paste the copied elements on the active slide, then select them. */
 export async function pasteClipboard(): Promise<void> {
   const clip = readClip();
   const state = getState();
   if (!clip || !state) return;
   await flushPending();
-  const list = activeElements(state);
-  const { id: _id, ...copy } = clip.element;
-  if (copy.type === 'connector' && !(list.some((e) => e.id === copy.from) && list.some((e) => e.id === copy.to))) {
+  const list = activeElements();
+  const known = new Set([...list, ...clip.elements].map((e) => e.id));
+  if (clip.elements.some((el) => el.type === 'connector' && !(known.has(el.from) && known.has(el.to)))) {
     window.alert('A connector can only be pasted on the slide that has the two elements it connects.');
     return;
   }
-  // On a slide that already has something at that exact spot, step aside so the copy is seen.
-  let box = moved(clip.element, 0, 0, state);
-  for (let i = 0; i < 12 && list.some((e) => e.x === Math.round(box.x) && e.y === Math.round(box.y)); i++) {
-    const next = moved({ ...clip.element, ...box }, 24, 24, state);
+  // On a slide that already has something at that exact spot, step aside so the copies are seen.
+  const own = placed(clip.elements);
+  const start = around(own);
+  const first = own[0]!;
+  let box = moved(start, 0, 0, state);
+  const taken = () => list.some((e) => e.x === Math.round(first.x + box.x - start.x) && e.y === Math.round(first.y + box.y - start.y));
+  for (let i = 0; i < 12 && taken(); i++) {
+    const next = moved(box, 24, 24, state);
     if (next.x === box.x && next.y === box.y) break; // against the canvas edge
     box = next;
   }
-  const before = new Set(list.map((e) => e.id));
-  const next = await postAction({ action: 'add_element', element: { ...copy, ...roundBox(box), locked: false } });
-  const created = activeElements(next).find((e) => !before.has(e.id));
-  if (created) select(created.id);
+  // Copied from a larger canvas: a single element is made to fit, as when it is dragged.
+  const fits = own.length > 1 ? clip.elements : clip.elements.map((el) => (el === first ? { ...el, width: box.width, height: box.height } : el));
+  await insertCopies(fits, box.x - start.x, box.y - start.y);
 }
 
-/** Copy the selected element, slightly offset, then select the copy. */
+/** Copy the selected elements, slightly offset, then select the copies. */
 export async function duplicateSelected(): Promise<void> {
   await flushPending();
-  const el = selectedElement();
+  const elements = selectionToCopy();
   const state = getState();
-  if (!el || !state) return;
-  const { id: _id, ...copy } = el;
-  const box = roundBox(moved(el, 24, 24, state));
-  const before = new Set(activeElements(state).map((e) => e.id));
-  const next = await postAction({ action: 'add_element', element: { ...copy, ...box, locked: false } });
-  const created = activeElements(next).find((e) => !before.has(e.id));
-  if (created) select(created.id);
+  if (elements.length === 0 || !state) return;
+  const start = around(placed(elements));
+  const box = moved(start, 24, 24, state);
+  await insertCopies(elements, box.x - start.x, box.y - start.y);
 }
 
 async function nudge(dx: number, dy: number): Promise<void> {
-  const el = selectedElement();
   const state = getState();
-  if (!el || !state || el.type === 'connector' || el.locked) return;
-  const box = roundBox(moved(el, dx, dy, state));
-  await commit(el.id, box);
+  const free = selectedElements().filter(canMove);
+  if (free.length === 0 || !state) return;
+  const start = around(free);
+  const box = roundBox(moved(start, dx, dy, state));
+  if (free.length === 1) return commit(free[0]!.id, box);
+  await commitMany(free.map((el) => ({ id: el.id, patch: { x: el.x + box.x - start.x, y: el.y + box.y - start.y } })));
 }
 
 function onKeyDown(event: KeyboardEvent): void {
@@ -1049,23 +1270,28 @@ function onKeyDown(event: KeyboardEvent): void {
   if (document.querySelector(':popover-open')) return;
   if (connectFrom && event.key === 'Escape') return setConnectMode(null);
   if (event.altKey) return;
+  const anySelected = getSelectedIds().length > 0;
   if (event.metaKey || event.ctrlKey) {
     const key = event.key.toLowerCase();
     if (key === 'v' && !event.shiftKey) {
       if (!hasClipboard()) return;
       event.preventDefault();
       void pasteClipboard();
-    } else if (key === 'c' && selectedId) {
+    } else if (key === 'a' && !event.shiftKey) {
+      const state = getState();
+      event.preventDefault();
+      if (state) selectAll(pickable(state).map((el) => el.id));
+    } else if (key === 'c' && anySelected) {
       if (window.getSelection()?.toString()) return; // text on the page is being copied
       event.preventDefault();
       copySelected();
-    } else if (key === 'd' && selectedId) {
+    } else if (key === 'd' && anySelected) {
       event.preventDefault(); // prevent the browser's default "bookmark page"
       void duplicateSelected();
     }
     return;
   }
-  if (!selectedId) return;
+  if (!anySelected) return;
 
   const step = event.shiftKey ? 10 : 1;
   const arrows: Record<string, [number, number]> = {
@@ -1095,7 +1321,9 @@ export function initEditor(): void {
   svg.addEventListener('dblclick', editText);
   // Clicking the empty area outside the canvas clears the selection.
   stage.addEventListener('pointerdown', (e) => {
-    if (e.target === stage) select(null);
+    if (e.target !== stage || e.button !== 0) return;
+    leaveField();
+    startMarquee(e, e.shiftKey || adding ? getSelectedIds() : [], null);
   });
   document.addEventListener('keydown', onKeyDown);
 
@@ -1124,14 +1352,18 @@ export function initEditor(): void {
   }
   deleteBtn.addEventListener('click', () => void deleteSelected());
   lockBtn.addEventListener('click', () => void toggleLock());
+  moreBtn.addEventListener('click', () => {
+    adding = !adding;
+    syncPanel();
+  });
 
   // Every re-render (polling, agent action, slide switch) removes the overlay -> draw it again.
   onCanvasChange(() => {
     // The selected element can disappear (deleted by the agent / slide switched).
-    if (selectedId && !selectedElement()) {
-      selectedId = null;
-      draft = null;
-      for (const listener of selectionListeners) listener();
+    const left = selectedElements().map((el) => el.id);
+    if (left.length < getSelectedIds().length) {
+      if (selectedId) draft = null;
+      selectAll(left);
     }
     showDraft();
     syncPanel();
