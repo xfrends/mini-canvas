@@ -1,0 +1,41 @@
+# Build, typecheck and tests for every pull request and every push to main.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # The server draws text with the system's fonts and makes videos with ffmpeg.
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq ffmpeg fontconfig fonts-noto-core fonts-noto-color-emoji fonts-liberation
+
+      - run: npm ci
+
+      # Before the typecheck: the build writes the types Astro generates.
+      - run: npm run build
+
+      - run: npm run typecheck
+
+      - run: npm test

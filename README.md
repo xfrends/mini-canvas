@@ -93,7 +93,8 @@ To put it on a server with HTTPS, see [DEPLOY.md](DEPLOY.md) (in Indonesian).
 Run the commands from the project root — the server uses the current working directory to
 find `mcp.json`, `CLAUDE.md`, and `data/`.
 
-Other commands: `npm run typecheck` (tsc), `npm run mcp` (run the MCP server on its own for debugging).
+Other commands: `npm test` (tests in `test/`, about 10 seconds; needs ffmpeg, never touches `data/`; GitHub runs them for every
+pull request), `npm run typecheck` (tsc), `npm run mcp` (run the MCP server on its own for debugging).
 
 ## How to use it
 
