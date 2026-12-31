@@ -147,7 +147,31 @@ const sceneTimeSchema = z.number().finite().min(0).max(MAX_SCENE_SECONDS);
  */
 export const EFFECTS = ['backdrop', 'dots', 'glow', 'shadow', 'ripple', 'corners', 'vignette', 'grain'] as const;
 export const effectSchema = z.enum(EFFECTS);
+/** The design-system color an effect has, and where the light of a backdrop comes from. */
+export const EFFECT_ROLES = ['primary', 'secondary', 'accent', 'text', 'background'] as const;
+export const BACKDROP_FROM = ['top-left', 'top-right', 'top', 'bottom', 'center'] as const;
+/** What an effect of the whole slide was asked to look like, kept with its layer to show and adjust it. */
+export const effectLookSchema = z.object({
+  strength: z.number().min(0).max(1).optional(),
+  color: z.enum(EFFECT_ROLES).optional(),
+  from: z.enum(BACKDROP_FROM).optional(),
+});
 export type Effect = z.infer<typeof effectSchema>;
+/** Effects that are part of an element, not a layer of their own. */
+export const ELEMENT_EFFECTS = ['glow', 'shadow', 'corners'] as const;
+export type ElementEffect = (typeof ELEMENT_EFFECTS)[number];
+const effectSize = z.number().finite().min(0).max(4000);
+/**
+ * The glow, shadow and corner marks of an element. The renderer draws them with the element
+ * (scripts/render.ts), so they move, resize, animate and are copied and deleted with it. `strength`
+ * and `color` are what was asked for; the rest is what lib/effects.ts made of it, in canvas px.
+ */
+export const elementEffectsSchema = z.object({
+  glow: z.object({ strength: z.number().min(0).max(1), color: z.enum(EFFECT_ROLES), fill: z.string().min(1).max(64), opacity: z.number().min(0).max(1), reach: effectSize }).optional(),
+  shadow: z.object({ strength: z.number().min(0).max(1), opacity: z.number().min(0).max(1), blur: effectSize }).optional(),
+  corners: z.object({ strength: z.number().min(0).max(1), color: z.enum(EFFECT_ROLES), fill: z.string().min(1).max(64), stroke: effectSize, gap: effectSize }).optional(),
+});
+export type ElementEffects = z.infer<typeof elementEffectsSchema>;
 /** Effects that sit under the content, in their stacking order above the background. */
 export const BASE_EFFECTS: readonly string[] = ['backdrop', 'dots', 'glow', 'shadow', 'ripple'];
 /** Effects that belong to the look of the whole design: they fill the canvas and are carried from slide to slide. */
@@ -391,6 +415,8 @@ export const elementInputSchema = z.object({
     .enum(['', ...EFFECTS])
     .default('')
     .describe('Set by add_effect on the finishing layers it makes; leave it out for your own elements'),
+  look: effectLookSchema.optional().describe('Set by add_effect; leave it out'),
+  effects: elementEffectsSchema.optional().describe('Glow, shadow and corner marks of this element. Set by add_effect; leave it out'),
   pinned: z.boolean().default(false).describe('Video: true = the slide\'s camera does not move it (a title or label that stays put, drawn above everything the camera moves)'),
   // --- Style (all optional; defaults preserve the look of older elements) ---
   opacity: z.number().min(0).max(1).default(1).describe('Opacity 0..1 (1 = solid)'),
@@ -818,8 +844,7 @@ function patchElement(canvas: CanvasState, id: string, patch: Partial<ElementInp
   assertInBounds(updated, canvas);
   assertConnectorEnds(updated, found.slide);
   found.slide.elements[found.index] = updated;
-  // Its glow and shadow (lib/effects.ts) travel with it and keep its timing; after a resize they
-  // are drawn again by add_effect.
+  // A ripple, and the glow and shadow layers of older designs, travel with it and keep its timing.
   if (!before.effect) {
     const [dx, dy] = [updated.x - before.x, updated.y - before.y];
     found.slide.elements.forEach((el, i) => {
@@ -922,7 +947,28 @@ export function reorderElement(id: string, direction: 'forward' | 'backward'): P
 }
 
 /**
- * When a glow or shadow is on screen in the video: while the element it belongs to is. It cuts
+ * Give an element a glow, shadow or corner marks, change them, or (null) take them off. A layer that
+ * an older design has for it goes: the effect is part of the element from then on.
+ */
+export function setElementEffect<E extends ElementEffect>(id: string, effect: E, value: ElementEffects[E] | null): Promise<{ slide: number; replaced: number }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const { slide, index, number } = findElement(canvas, id);
+    const { [effect]: before, ...others } = slide.elements[index]!.effects ?? {};
+    const effects = value ? { ...others, [effect]: value } : others;
+    const { effects: _, ...element } = slide.elements[index]!;
+    slide.elements[index] = Object.keys(effects).length > 0 ? { ...element, effects } : element;
+    const kept = slide.elements.filter((el) => !(el.effect === effect && el.from === id));
+    const replaced = slide.elements.length - kept.length + (before ? 1 : 0);
+    slide.elements = kept;
+    await writeCanvas(canvas);
+    return { slide: number, replaced };
+  });
+}
+
+/**
+ * Older designs have the glow, shadow and corners of an element as layers of their own.
+ * When such a glow or shadow is on screen in the video: while the element it belongs to is. It cuts
  * in (a shadow as the element lands, a glow as it starts to appear) and is gone when the element
  * is; it is not faded or slid, so the video export can draw it once (lib/export-video.ts). If the
  * element moves by keyframes, the layer makes the same moves.
@@ -945,9 +991,8 @@ export function effectTiming(
 
 /**
  * Put a finishing layer (lib/effects.ts) on a slide, where its kind belongs in the stack:
- * - backdrop, glow, shadow: directly above the background, in that order, under all content.
- *   A shadow that something solid would hide down there goes right under `under` instead.
- * - corners: above all content. vignette, grain: on top of everything (grain last).
+ * - backdrop, dots, ripple: directly above the background, in that order, under all content.
+ * - vignette, grain: on top of everything (grain last).
  * Layers for which `replaces` is true are taken off first, so asking again adjusts a layer
  * instead of stacking another one.
  */
@@ -955,15 +1000,13 @@ export function placeEffect(
   input: ElementInput,
   slide: number | undefined,
   replaces: (el: CanvasElement) => boolean,
-  under?: string,
 ): Promise<{ element: CanvasElement; slide: number; replaced: number }> {
   return serial(async () => {
     const canvas = await readCanvas();
     const target = resolveSlide(canvas, slide);
     const before = target.slide.elements.length;
     const list = target.slide.elements.filter((el) => !(el.effect && replaces(el)));
-    const owner = under ? list.find((el) => el.id === under) : undefined;
-    const element: CanvasElement = { id: newElementId(canvas), ...input, ...(owner ? effectTiming(owner, input.effect) : {}) };
+    const element: CanvasElement = { id: newElementId(canvas), ...input };
     assertInBounds(element, canvas);
 
     const rank = (el: CanvasElement) => (isBackground(el, canvas) ? 0 : BASE_EFFECTS.indexOf(el.effect) + 1);
@@ -974,17 +1017,9 @@ export function placeEffect(
       while (base < list.length && (isBackground(list[base]!, canvas) || BASE_EFFECTS.includes(list[base]!.effect))) base++;
       at = base;
       while (at > 0 && rank(list[at - 1]!) > rank(element)) at--;
-      const ownerAt = under ? list.findIndex((el) => el.id === under) : -1;
-      if (element.effect === 'shadow' && ownerAt >= base) {
-        const covers = (el: CanvasElement) =>
-          !el.effect && el.type !== 'text' && el.type !== 'connector' && (el.opacity ?? 1) > 0.5 &&
-          el.x < element.x + element.width && el.x + el.width > element.x && el.y < element.y + element.height && el.y + el.height > element.y;
-        if (list.slice(base, ownerAt).some(covers)) at = ownerAt;
-      }
     } else {
       at = list.length;
-      const over = element.effect === 'corners' ? ['vignette', 'grain'] : element.effect === 'vignette' ? ['grain'] : [];
-      while (at > 0 && over.includes(list[at - 1]!.effect)) at--;
+      if (element.effect === 'vignette') while (at > 0 && list[at - 1]!.effect === 'grain') at--;
     }
     list.splice(at, 0, element);
     target.slide.elements = list;
@@ -1370,8 +1405,15 @@ function fitElement(
     height: round2(el.height * scale),
     radius: round2(el.radius * scale),
     strokeWidth: round2(Math.max(1, el.strokeWidth * scale)),
+    ...(el.effects ? { effects: scaleEffects(el.effects, scale) } : {}),
   };
 }
+
+const scaleEffects = ({ glow, shadow, corners }: ElementEffects, scale: number): ElementEffects => ({
+  ...(glow ? { glow: { ...glow, reach: round2(glow.reach * scale) } } : {}),
+  ...(shadow ? { shadow: { ...shadow, blur: round2(shadow.blur * scale) } } : {}),
+  ...(corners ? { corners: { ...corners, stroke: round2(corners.stroke * scale), gap: round2(corners.gap * scale) } } : {}),
+});
 
 /**
  * Change the canvas size (all slides) to a preset. Elements are never deleted.

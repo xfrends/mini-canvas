@@ -1,8 +1,8 @@
 /** Changing the canvas: the rules the editor and the agent share, effects, clicks, morph and undo. */
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { CanvasError, addElement, addElements, addSlide, deleteElement, deleteElements, duplicateSlide, elementInputSchema, moveSlide, readCanvas, setActiveSlide, splitScene, stepHistory, updateElement, updateElements } from '../src/lib/canvas.ts';
-import { addClick, addCursor, addEffect } from '../src/lib/effects.ts';
+import { CanvasError, type CanvasElement, addElement, addElements, addSlide, deleteElement, deleteElements, duplicateSlide, elementInputSchema, moveSlide, readCanvas, setActiveSlide, splitScene, stepHistory, updateElement, updateElements } from '../src/lib/canvas.ts';
+import { addClick, addCursor, addEffect, addEffectEverywhere, removeEffect } from '../src/lib/effects.ts';
 import { lintSlide } from '../src/lib/lint.ts';
 import { POST } from '../src/pages/api/canvas.ts';
 import { animationAt } from '../src/scripts/animation.ts';
@@ -20,6 +20,8 @@ const start = () =>
 beforeEach(() => openCanvas(start()));
 
 const effects = async (slide = 1) => (await readCanvas()).slides[slide - 1]!.elements.filter((el) => el.effect);
+/** How designs made before effects were part of an element have a shadow. */
+const oldShadow = elementInputSchema.parse({ type: 'image', x: 280, y: 290, width: 840, height: 460, effect: 'shadow', from: 'card' });
 const refused = (message: RegExp) => (err: unknown) => err instanceof CanvasError && message.test(err.message);
 
 test('an element outside the canvas is refused', async () => {
@@ -38,8 +40,7 @@ test('undo and redo', async () => {
 });
 
 test('several elements change in one step, or not at all', async () => {
-  await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
-  const shadow = (await effects())[0]!;
+  const { element: shadow } = await addElement(oldShadow, 1);
   await updateElements([{ id: 'card', patch: { x: 350 } }, { id: 'button', patch: { x: 650 } }]);
   assert.deepEqual([(await find('card')).x, (await find('button')).x, (await find(shadow.id)).x], [350, 650, shadow.x + 50]);
   await updateElements([{ id: 'card', patch: { x: 360 } }, { id: shadow.id, patch: { x: shadow.x + 60 } }]);
@@ -55,7 +56,7 @@ test('several elements change in one step, or not at all', async () => {
 });
 
 test('copies keep their lines and shadows to themselves', async () => {
-  await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
+  await addElement(oldShadow, 1);
   const [card, button, shadow] = [await find('card'), await find('button'), (await effects())[0]!];
   await addElements([shadow, card, button, element({ id: 'line', type: 'connector', x: 0, y: 0, width: 1, height: 1, from: 'card', to: 'button' })]);
   const added = (await readCanvas()).slides[0]!.elements.slice(4);
@@ -95,28 +96,52 @@ test('a moved slide takes its new place and the open slide stays open', async ()
   await assert.rejects(moveSlide(1, 4), CanvasError);
 });
 
-test('effects are stacked under the content and belong to their element', async () => {
-  await addEffect({ effect: 'dots', slide: 1 });
-  const shadow = await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
-  await addEffect({ effect: 'corners', slide: 1, target: 'card' });
-  const order = (await readCanvas()).slides[0]!.elements.map((el) => el.effect || el.id);
-  assert.deepEqual(order, ['bg', 'dots', 'shadow', 'card', 'button', 'corners']);
-
-  const before = await find(shadow.id);
-  await updateElement('card', { x: 340 });
-  assert.equal((await find(shadow.id)).x, before.x + 40, 'moves with it');
-  await addEffect({ effect: 'corners', slide: 1, target: 'card' });
-  assert.equal((await effects()).filter((el) => el.effect === 'corners').length, 1, 'again = replaced');
-  await deleteElement('card');
-  assert.deepEqual((await effects()).map((el) => el.effect), ['dots'], 'deleted with it');
+test('an effect on every slide is one step, and keeps what it was asked to look like', async () => {
+  await addEffectEverywhere({ effect: 'backdrop', color: 'accent', strength: 0.8, from: 'top' });
+  await addEffectEverywhere({ effect: 'backdrop', color: 'accent', strength: 0.8, from: 'bottom' });
+  const { slides } = await readCanvas();
+  assert.deepEqual(slides.map((slide) => slide.elements.filter((el) => el.effect).map((el) => el.look)), slides.map(() => [{ strength: 0.8, color: 'accent', from: 'bottom' }]));
+  await assert.rejects(addEffectEverywhere({ effect: 'glow' }), CanvasError);
+  await deleteElements(slides.flatMap((slide) => slide.elements.filter((el) => el.effect).map((el) => el.id)));
+  assert.deepEqual([...(await effects(1)), ...(await effects(2))], []);
 });
 
-test('effects of a copied slide belong to the copies', async () => {
-  await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
+test('a glow, shadow and corners are part of their element', async () => {
+  const before = (await readCanvas()).slides[0]!.elements.length;
+  for (const effect of ['glow', 'shadow', 'corners'] as const) await addEffect({ effect, slide: 1, target: 'card' });
+  await addEffect({ effect: 'shadow', slide: 1, target: 'card', strength: 1 });
+  assert.equal((await readCanvas()).slides[0]!.elements.length, before, 'no layers');
+  const { effects: own } = await find('card');
+  assert.deepEqual([Object.keys(own!).sort(), own!.shadow!.strength, own!.glow!.color], [['corners', 'glow', 'shadow'], 1, 'accent']);
+
   const { slide } = await addSlide(1);
-  const copy = (await readCanvas()).slides[slide - 1]!;
-  const shadow = copy.elements.find((el) => el.effect === 'shadow')!;
-  assert.ok(copy.elements.some((el) => el.id === shadow.from && el.type === 'rect'));
+  const copy = (await readCanvas()).slides[slide - 1]!.elements.find((el) => el.effects);
+  assert.deepEqual(copy?.effects, own, 'copied with it');
+
+  for (const effect of ['glow', 'shadow', 'corners'] as const) assert.ok((await removeEffect({ effect, target: 'card' })).removed);
+  assert.ok(!('effects' in (await find('card'))), 'nothing is left behind');
+});
+
+test('a shadow that an older design has as a layer goes with its card, and becomes part of it', async () => {
+  const { element: layer } = await addElement(oldShadow, 1);
+  const { x } = await find('card');
+  await updateElement('card', { x: x + 40 });
+  assert.equal((await find(layer.id)).x, layer.x + 40, 'moves with it');
+  await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
+  assert.deepEqual(await effects(), []);
+  assert.ok((await find('card')).effects?.shadow);
+  await addElement(oldShadow, 1);
+  await removeEffect({ effect: 'shadow', target: 'card' });
+  assert.deepEqual([await effects(), (await find('card')).effects], [[], undefined]);
+});
+
+test('layers of the slide are stacked under and over the content', async () => {
+  for (const effect of ['grain', 'vignette', 'dots', 'backdrop'] as const) await addEffect({ effect, slide: 1 });
+  await addEffect({ effect: 'ripple', slide: 1, target: 'card', at: 1 });
+  const order = (await readCanvas()).slides[0]!.elements.map((el) => el.effect || el.id);
+  assert.deepEqual(order, ['bg', 'backdrop', 'dots', 'ripple', 'card', 'button', 'vignette', 'grain']);
+  await deleteElement('card');
+  assert.ok(!(await effects()).some((el) => el.effect === 'ripple'), 'deleted with it');
 });
 
 test('a cursor travels to what it clicks, with a ripple at the click', async () => {
@@ -166,11 +191,12 @@ test('the editor API answers with the new canvas, or with what is wrong', async 
   const post = async (body: unknown) => {
     const request = new Request('http://localhost/api/canvas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const res = await POST({ request } as Parameters<typeof POST>[0]);
-    return { status: res.status, body: (await res.json()) as { error?: string; slides?: { elements: { effect: string }[] }[] } };
+    return { status: res.status, body: (await res.json()) as { error?: string; slides?: { elements: CanvasElement[] }[] } };
   };
   const added = await post({ action: 'add_effect', effect: 'corners', target: 'card' });
   assert.equal(added.status, 200);
-  assert.ok(added.body.slides![0]!.elements.some((el) => el.effect === 'corners'));
+  assert.ok(added.body.slides![0]!.elements.some((el) => el.effects?.corners));
+  assert.ok(!(await post({ action: 'remove_effect', effect: 'corners', target: 'card' })).body.slides![0]!.elements.some((el) => el.effects));
   assert.equal((await post({ action: 'add_click', target: 'button', at: 1 })).status, 200);
   assert.equal((await post({ action: 'add_effect', effect: 'sparkles' })).status, 400);
   assert.match((await post({ action: 'add_effect', effect: 'corners', target: 'nope' })).body.error!, /nope/);

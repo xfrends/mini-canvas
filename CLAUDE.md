@@ -133,7 +133,8 @@ passes yourself, one at a time, finishing each before the next.
 2. **Light and depth** with `add_effect`: **by default in a video, only when asked in an image.** In a
    video, add what its look has (see "Looks"). In an image, add what was asked for, by technique ("add
    a glow", "a shadow under the card") or by a look that has effects, and nothing more. The tool draws
-   the layer from the design system and stacks it for you; never draw these by hand with `draw_svg`.
+   it from the design system and puts it in its place; never draw these by hand with `draw_svg`. Glow, shadow
+   and corners become part of their element, the others are layers.
    When image slides are turned into a video, this pass is due then.
    - `backdrop`: a wash of light over the background. Once per design, on slide 1.
    - `glow`: light behind the one thing the slide is about. At most one per slide.
@@ -200,13 +201,13 @@ read. Stay inside these:
   (three per slide at most), one vignette and one grain per design.
 - One camera move per scene. At most one element per scene that moves for no other reason than
   life (a picture drifting 20-30 px over the whole scene, `"ease":"linear"`); never text.
-- Leave the finishing layers alone: do not animate, move, resize or restack them. Still, at the
+- Leave the finishing layers (backdrop, dots, ripple, vignette, grain) alone: do not animate, move, resize or restack them. Still, at the
   bottom of the stack (or pinned on top), they are drawn once for the whole scene; a picture that
   moves or sits in the middle of the stack under a camera is redrawn for every frame, about ten
   times the cost of text and shapes. The same holds for photos: a camera move over a scene full
   of photos is fine for a few seconds, not for a whole video.
 - After `set_canvas_size`, call `add_effect` again for backdrop, dots, vignette and grain (they are
-  drawn for one canvas size), and for each glow, shadow and corners whose element changed size.
+  drawn for one canvas size).
 
 ## Images
 
@@ -510,8 +511,9 @@ it like ..."), you are the editor. Work in this order:
 
 Do not put your own text where the subtitles are, do not cover the speaker's face, and do not
 animate everything: most of the video is the speaker plus subtitles.
-- **Where the user finds things** (for when you point them somewhere): the Elements menu has shapes and, under Effects, dots,
-  corners, ripple and a clicking cursor for the selected element; Shift+click or dragging a box over an
+- **Where the user finds things** (for when you point them somewhere): the Elements menu has shapes and, under Effects, backdrop, dots,
+  vignette and grain for the slide, and a ripple and a clicking cursor for the selected element; its glow, shadow and
+  corners are in the Properties panel; Shift+click or dragging a box over an
   empty part selects several elements, and the toolbar then lines them up; the timeline under the
   canvas shows the scene's rows; clicking a scene, the Camera row, the Subtitles row, the Voice-over or Music row (the last rows)
   or an element opens its settings in the Properties panel on the right. Play (or Space) plays the

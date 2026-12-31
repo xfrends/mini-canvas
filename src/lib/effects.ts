@@ -13,27 +13,27 @@
  * end up where the video export can draw them once (lib/export-video.ts) instead of on every
  * frame: base layers at the bottom of the stack, overlays pinned on top.
  *
- * Two more belong to an element and move: `corners`, a frame of four corner marks around it, and
- * `ripple`, a ring that runs through the dots of the `dots` background from it. Those are elements
- * the shared renderer draws (scripts/render.ts). A cursor that clicks (addCursor) is an ordinary
- * shape with its keyframes worked out here.
+ * Glow, shadow and `corners` (four corner marks around it) belong to an element and are no layers:
+ * they are kept with it (`effects`), and the shared renderer (scripts/render.ts) draws them with it.
+ * `ripple`, a ring that runs through the dots of the `dots` background from an element, happens at a
+ * moment, so it is an element of its own, drawn by the renderer too. A cursor that clicks (addCursor)
+ * is an ordinary shape with its keyframes worked out here.
  */
-import { CanvasError, MAX_KEYFRAMES, addElement, elementInputSchema, placeEffect, readCanvas, updateElement, type CanvasElement, type CanvasState, type Effect } from './canvas.ts';
+import { BACKDROP_FROM, CanvasError, EFFECT_ROLES, FRAME_EFFECTS, ELEMENT_EFFECTS, MAX_KEYFRAMES, addElement, deleteElements, elementInputSchema, placeEffect, readCanvas, setElementEffect, updateElement, type CanvasElement, type CanvasState, type Effect } from './canvas.ts';
 import { DEFAULT_COLORS } from './design-system.ts';
 import { drawSvg } from './images.ts';
 import { resolveColor } from './render-png.ts';
 
-export const EFFECT_ROLES = ['primary', 'secondary', 'accent', 'text', 'background'] as const;
+export { BACKDROP_FROM, EFFECT_ROLES };
 export type EffectRole = (typeof EFFECT_ROLES)[number];
-export const BACKDROP_FROM = ['top-left', 'top-right', 'top', 'bottom', 'center'] as const;
 export type BackdropFrom = (typeof BACKDROP_FROM)[number];
 
 export interface EffectRequest {
   effect: Effect;
   slide?: number;
-  /** glow, shadow: the element it belongs to. */
+  /** glow, shadow, corners, ripple: the element it belongs to. */
   target?: string;
-  /** backdrop, glow: which design-system color the light has. */
+  /** Which design-system color it has (not for a shadow, vignette or grain). */
   color?: EffectRole;
   /** 0..1, how visible it is (0.5 = the default look). */
   strength?: number;
@@ -51,7 +51,8 @@ interface Box {
 }
 
 const SVG = 'xmlns="http://www.w3.org/2000/svg"';
-const n = (value: number) => String(Math.round(value * 100) / 100);
+const round = (value: number) => Math.round(value * 100) / 100;
+const n = (value: number) => String(round(value));
 
 /** Relative luminance (0 = black, 1 = white) of any CSS color, as the renderer draws it. */
 function luminance(color: string): number {
@@ -64,15 +65,6 @@ function luminance(color: string): number {
 }
 
 const hexOf = (color: string) => '#' + resolveColor(color).hex.toLowerCase();
-
-/** The part of `box` that lies on the canvas, in whole px; null if none of it does. */
-function onCanvas(box: Box, canvas: Pick<CanvasState, 'width' | 'height'>): Box | null {
-  const x = Math.max(0, Math.floor(box.x));
-  const y = Math.max(0, Math.floor(box.y));
-  const right = Math.min(canvas.width, Math.ceil(box.x + box.width));
-  const bottom = Math.min(canvas.height, Math.ceil(box.y + box.height));
-  return right - x >= 2 && bottom - y >= 2 ? { x, y, width: right - x, height: bottom - y } : null;
-}
 
 /** The slide's own background color: its full-canvas rect, else the design system's, else white. */
 function backgroundOf(canvas: CanvasState, slide: CanvasState['slides'][number]): string {
@@ -88,9 +80,9 @@ const SOFT_WIDTH = 480;
 
 /**
  * Draw one effect and put it on the slide. Asking again for an effect the slide already has
- * replaces it (a glow or shadow: the one of the same target), so strength and color can be tuned.
+ * replaces it (a glow, shadow or corners: that of the same target), so strength and color can be tuned.
  */
-export async function addEffect(request: EffectRequest): Promise<{
+export async function addEffect(request: EffectRequest, draw: typeof drawSvg = drawSvg): Promise<{
   id: string;
   effect: Effect;
   slide: number;
@@ -111,6 +103,7 @@ export async function addEffect(request: EffectRequest): Promise<{
   const short = Math.min(canvas.width, canvas.height);
   const full: Box = { x: 0, y: 0, width: canvas.width, height: canvas.height };
   const { effect } = request;
+  const look = { strength, ...(request.color ? { color: request.color } : {}), ...(request.from ? { from: request.from } : {}) };
 
   const needsTarget = ['glow', 'shadow', 'corners', 'ripple'].includes(effect);
   const target = needsTarget ? slide.elements.find((el) => el.id === request.target) : undefined;
@@ -124,37 +117,39 @@ export async function addEffect(request: EffectRequest): Promise<{
   if (target?.effect) throw new CanvasError('The target is itself a finishing layer. Pass the id of the element the effect is for.');
   if (target?.type === 'connector') throw new CanvasError('A connector has no box of its own, so it cannot carry an effect.');
 
-  if (effect === 'corners' || effect === 'ripple') {
-    const el = target!;
-    const fill = hexOf(palette[request.color ?? 'accent']);
-    let input;
-    if (effect === 'corners') {
-      const stroke = Math.max(2, Math.round(short * (0.002 + 0.004 * strength)));
-      const gap = short * 0.018;
-      const around = onCanvas({ x: el.x - gap, y: el.y - gap, width: el.width + gap * 2, height: el.height + gap * 2 }, canvas);
-      if (!around) throw new CanvasError('The target lies outside the canvas.');
-      input = elementInputSchema.parse({ type: 'rect', ...around, fill, strokeWidth: stroke, effect, from: el.id, pinned: el.pinned });
-    } else {
-      const at = request.at ?? 0;
-      if (at >= slide.duration) throw new CanvasError(`The slide lasts ${slide.duration} s: start the ripple before that (\`at\`).`);
-      const seconds = 1.1;
-      input = elementInputSchema.parse({
-        type: 'rect', x: el.x, y: el.y, width: el.width, height: el.height, fill, effect, from: el.id, pinned: el.pinned,
-        radius: Math.round(short * (0.3 + 0.5 * strength)), strokeWidth: dotGap(canvas),
-        animIn: 'appear', animStart: at, animDuration: seconds, animEnd: Math.round((at + seconds) * 1000) / 1000,
-      });
-    }
-    // Corners: one frame per element. Ripples: as many as there are moments for one.
-    const placed = await placeEffect(input, number, (o) => o.effect === effect && o.from === el.id && (effect === 'corners' || Math.abs(o.animStart - input.animStart) < 0.3), effect === 'corners' ? el.id : undefined);
+  if (effect === 'glow' || effect === 'shadow' || effect === 'corners') {
+    // On the background of a dark slide a shadow has to be deeper to be seen, and light can be stronger.
+    const color = request.color ?? 'accent';
+    const fill = hexOf(palette[color]);
+    const { id, x, y, width, height } = target!;
+    let placed;
+    if (effect === 'glow') placed = await setElementEffect(id, 'glow', { strength, color, fill, opacity: round(dark ? 0.2 + 0.3 * strength : 0.1 + 0.22 * strength), reach: Math.round(short * 0.62) });
+    else if (effect === 'shadow') placed = await setElementEffect(id, 'shadow', { strength, opacity: round(dark ? 0.42 + 0.2 * strength : 0.14 + 0.14 * strength), blur: round(short * (0.012 + 0.022 * strength)) });
+    else placed = await setElementEffect(id, 'corners', { strength, color, fill, stroke: Math.max(2, Math.round(short * (0.002 + 0.004 * strength))), gap: round(short * 0.018) });
     return {
-      id: placed.element.id, effect, slide: placed.slide, replaced: placed.replaced, box: { x: input.x, y: input.y, width: input.width, height: input.height }, pinned: input.pinned,
-      note: effect === 'corners'
-        ? 'Four corner marks around the element; they come, move and go with it. After a resize of the element call add_effect again.'
-        : `A ring of lit dots running out from the element at ${input.animStart} s, under all content. It is only seen in the video (check_slide with \`at\`).`,
+      id, effect, slide: placed.slide, replaced: placed.replaced, box: { x, y, width, height }, pinned: target!.pinned,
+      note: `The ${effect} is part of the element now: it moves, resizes, animates and is deleted with it.`,
     };
   }
 
-  let box: Box = full;
+  if (effect === 'ripple') {
+    const el = target!;
+    const at = request.at ?? 0;
+    if (at >= slide.duration) throw new CanvasError(`The slide lasts ${slide.duration} s: start the ripple before that (\`at\`).`);
+    const seconds = 1.1;
+    const input = elementInputSchema.parse({
+      type: 'rect', x: el.x, y: el.y, width: el.width, height: el.height, fill: hexOf(palette[request.color ?? 'accent']), effect, from: el.id, pinned: el.pinned,
+      radius: Math.round(short * (0.3 + 0.5 * strength)), strokeWidth: dotGap(canvas),
+      animIn: 'appear', animStart: at, animDuration: seconds, animEnd: Math.round((at + seconds) * 1000) / 1000,
+    });
+    // As many as there are moments for one.
+    const placed = await placeEffect(input, number, (o) => o.effect === effect && o.from === el.id && Math.abs(o.animStart - at) < 0.3);
+    return {
+      id: placed.element.id, effect, slide: placed.slide, replaced: placed.replaced, box: { x: input.x, y: input.y, width: input.width, height: input.height }, pinned: input.pinned,
+      note: `A ring of lit dots running out from the element at ${at} s, under all content. It is only seen in the video (check_slide with \`at\`).`,
+    };
+  }
+
   let svg: string;
   let width = SOFT_WIDTH;
   let note: string;
@@ -194,7 +189,7 @@ export async function addEffect(request: EffectRequest): Promise<{
       `<stop offset="0.5" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${n(opacity)}"/>` +
       `</radialGradient></defs><rect width="${full.width}" height="${full.height}" fill="url(#v)"/></svg>`;
     note = 'Darker edges over everything; pinned, so a camera does not move it.';
-  } else if (effect === 'grain') {
+  } else {
     // Noise has to stay fine: half the canvas resolution, the smallest that still reads as film grain.
     width = Math.min(720, Math.round(canvas.width / 2));
     const height = Math.round((width * canvas.height) / canvas.width);
@@ -205,59 +200,43 @@ export async function addEffect(request: EffectRequest): Promise<{
       `<feColorMatrix type="matrix" values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 0 ${n(alpha)}"/>` +
       `</filter></defs><rect width="${width}" height="${height}" filter="url(#n)"/></svg>`;
     note = 'A fine film texture over everything; pinned. Add it last.';
-  } else if (effect === 'glow') {
-    const el = target!;
-    const color = hexOf(palette[request.color ?? 'accent']);
-    const cx = el.x + el.width / 2;
-    const cy = el.y + el.height / 2;
-    // Wider than what it lights, but never a fog over the whole slide.
-    const radius = Math.min(Math.max(el.width, el.height) * 0.8, short * 0.62);
-    const visible = onCanvas({ x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2 }, canvas);
-    if (!visible) throw new CanvasError('The target lies outside the canvas.');
-    box = visible;
-    const opacity = dark ? 0.2 + 0.3 * strength : 0.1 + 0.22 * strength;
-    svg =
-      `<svg ${SVG} viewBox="${box.x} ${box.y} ${box.width} ${box.height}"><defs><radialGradient id="g">` +
-      `<stop offset="0" stop-color="${color}" stop-opacity="${n(opacity)}"/><stop offset="0.55" stop-color="${color}" stop-opacity="${n(opacity * 0.35)}"/>` +
-      `<stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs>` +
-      `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(radius)}" fill="url(#g)"/></svg>`;
-    note = `A soft light in ${request.color ?? 'accent'} behind the element, under all content.`;
-  } else {
-    const el = target!;
-    // One light for the whole design: it comes from above, so every shadow falls straight down.
-    const blur = short * (0.012 + 0.022 * strength);
-    const drop = blur * 0.7;
-    const reach = blur * 3;
-    const visible = onCanvas({ x: el.x - reach, y: el.y - reach + drop, width: el.width + reach * 2, height: el.height + reach * 2 }, canvas);
-    if (!visible) throw new CanvasError('The target lies outside the canvas.');
-    box = visible;
-    const opacity = dark ? 0.42 + 0.2 * strength : 0.14 + 0.14 * strength;
-    const shape =
-      el.type === 'circle'
-        ? `<ellipse cx="${n(el.x + el.width / 2)}" cy="${n(el.y + el.height / 2 + drop)}" rx="${n(el.width / 2)}" ry="${n(el.height / 2)}"`
-        : `<rect x="${n(el.x)}" y="${n(el.y + drop)}" width="${n(el.width)}" height="${n(el.height)}" rx="${n(el.type === 'rect' ? el.radius : 0)}"`;
-    svg =
-      `<svg ${SVG} viewBox="${box.x} ${box.y} ${box.width} ${box.height}"><defs>` +
-      `<filter id="b" filterUnits="userSpaceOnUse" x="${n(el.x - reach)}" y="${n(el.y - reach + drop)}" width="${n(el.width + reach * 2)}" height="${n(el.height + reach * 2)}">` +
-      `<feGaussianBlur stdDeviation="${n(blur)}"/></filter></defs>${shape} fill="#000" fill-opacity="${n(opacity)}" filter="url(#b)"/></svg>`;
-    note = 'A soft shadow falling straight down from the element. Move or resize the element later? Call add_effect again for it.';
   }
 
-  const image = await drawSvg(svg, Math.min(width, Math.max(16, box.width)));
-  const input = elementInputSchema.parse({
-    type: 'image',
-    ...box,
-    src: image.src,
-    effect,
-    // Which element a glow or shadow belongs to (canvas.ts moves and deletes it along with that element).
-    from: target?.id ?? '',
-    pinned: effect === 'vignette' || effect === 'grain',
-  });
-  // The same effect again replaces the old one; a glow or shadow only the one of the same element
-  // (by its id, or by its place when the slide was copied and the ids changed).
-  const near = (el: CanvasElement) => Math.abs(el.x + el.width / 2 - (box.x + box.width / 2)) < short * 0.04 && Math.abs(el.y + el.height / 2 - (box.y + box.height / 2)) < short * 0.04;
-  const placed = await placeEffect(input, number, (el) => el.effect === effect && (!needsTarget || el.from === target!.id || near(el)), target?.id);
-  return { id: placed.element.id, effect, slide: placed.slide, replaced: placed.replaced, box, pinned: input.pinned, note };
+  const image = await draw(svg, width);
+  const pinned = effect === 'vignette' || effect === 'grain';
+  const input = elementInputSchema.parse({ type: 'image', ...full, src: image.src, effect, look, pinned });
+  // The same effect again replaces the old one.
+  const placed = await placeEffect(input, number, (el) => el.effect === effect);
+  return { id: placed.element.id, effect, slide: placed.slide, replaced: placed.replaced, box: full, pinned, note };
+}
+
+/** Take a glow, shadow or corner marks off an element, or an effect of the whole slide off the slide. */
+export async function removeEffect({ effect, slide, target }: Pick<EffectRequest, 'effect' | 'slide' | 'target'>): Promise<{ effect: Effect; removed: boolean }> {
+  const owned = ELEMENT_EFFECTS.find((name) => name === effect);
+  if (owned) {
+    if (!target) throw new CanvasError(`Pass \`target\`: the id of the element whose ${effect} should go.`);
+    return { effect, removed: (await setElementEffect(target, owned, null)).replaced > 0 };
+  }
+  const canvas = await readCanvas();
+  const layers = (canvas.slides[(slide ?? canvas.activeSlide) - 1]?.elements ?? []).filter((el) => el.effect === effect && (!target || el.from === target));
+  if (layers.length > 0) await deleteElements(layers.map((el) => el.id));
+  return { effect, removed: layers.length > 0 };
+}
+
+/** Put an effect that belongs to the whole design (backdrop, dots, vignette, grain) on every slide. */
+export async function addEffectEverywhere(request: Omit<EffectRequest, 'slide' | 'target'>): Promise<void> {
+  if (!FRAME_EFFECTS.includes(request.effect)) throw new CanvasError(`A ${request.effect} belongs to one element, not to every slide.`);
+  // Slides with the same background get the same picture. Drawing it once also keeps the saves close
+  // together, so they are one undo step.
+  const drawn = new Map<string, ReturnType<typeof drawSvg>>();
+  const draw: typeof drawSvg = (svg, width) => {
+    const key = `${width}\n${svg}`;
+    const image = drawn.get(key) ?? drawSvg(svg, width);
+    drawn.set(key, image);
+    return image;
+  };
+  const { slides } = await readCanvas();
+  for (let slide = 1; slide <= slides.length; slide++) await addEffect({ ...request, slide }, draw);
 }
 
 export interface CursorRequest {

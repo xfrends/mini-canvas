@@ -19,7 +19,8 @@
  *   { action: "set_captions", captions }              video: subtitles { size, position, color, maxWords, plate, highlight, highlightColor }, or null = off
  *   { action: "cut_clip", id, pause?, fill? }          video: cut a clip into scenes at the speaker's pauses (needs its transcript)
  *   { action: "split", at, slide?, id? }               video: split element `id` at second `at` of its scene; without `id` (or for a video clip) split the scene there, which cuts its clips
- *   { action: "add_effect", effect, slide?, target?, at? }   a finishing effect (lib/effects.ts); again = replaced
+ *   { action: "add_effect", effect, slide?, target?, at?, color?, strength?, from?, everywhere? }   a finishing effect (lib/effects.ts); again = replaced; everywhere = on every slide
+ *   { action: "remove_effect", effect, slide?, target? }   take it off again
  *   { action: "add_click", target, at, slide? }        video: the slide's cursor (added if there is none) clicks element `target` at second `at`
  *   { action: "undo" } / { action: "redo" }           go one change back / forward again (also undoes what the agent did)
  * Every answer carries `x-canvas-history: <undo steps>,<redo steps>`.
@@ -43,6 +44,7 @@ import {
   moveSlide,
   elementInputSchema,
   elementPatchSchema,
+  effectLookSchema,
   effectSchema,
   moveElement,
   presetSchema,
@@ -67,7 +69,7 @@ import {
   updateElements,
 } from '../../lib/canvas.ts';
 import { cutClipElement } from '../../lib/auto-edit.ts';
-import { addClick, addEffect } from '../../lib/effects.ts';
+import { addClick, addEffect, addEffectEverywhere, removeEffect } from '../../lib/effects.ts';
 import { designSystemSchema } from '../../lib/design-system.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 
@@ -118,7 +120,16 @@ const bodySchema = z.discriminatedUnion('action', [
     camera: cameraSchema.optional(),
   }),
   z.object({ action: z.literal('split'), at: z.number().min(0).max(600), slide: slideNumberSchema.optional(), id: elementId.optional() }),
-  z.object({ action: z.literal('add_effect'), effect: effectSchema, slide: slideNumberSchema.optional(), target: elementId.optional(), at: z.number().min(0).max(MAX_SCENE_SECONDS).optional() }),
+  z.object({
+    action: z.literal('add_effect'),
+    effect: effectSchema,
+    slide: slideNumberSchema.optional(),
+    target: elementId.optional(),
+    at: z.number().min(0).max(MAX_SCENE_SECONDS).optional(),
+    everywhere: z.boolean().optional(),
+    ...effectLookSchema.shape,
+  }),
+  z.object({ action: z.literal('remove_effect'), effect: effectSchema, slide: slideNumberSchema.optional(), target: elementId.optional() }),
   z.object({ action: z.literal('add_click'), target: elementId, at: z.number().min(0).max(MAX_SCENE_SECONDS), slide: slideNumberSchema.optional() }),
   z.object({ action: z.literal('undo') }),
   z.object({ action: z.literal('redo') }),
@@ -185,7 +196,11 @@ export const POST: APIRoute = async ({ request }) => {
         break;
       }
       case 'add_effect':
-        await addEffect({ effect: body.effect, slide: body.slide, target: body.target, at: body.at });
+        if (body.everywhere) await addEffectEverywhere({ effect: body.effect, color: body.color, strength: body.strength, from: body.from });
+        else await addEffect({ effect: body.effect, slide: body.slide, target: body.target, at: body.at, color: body.color, strength: body.strength, from: body.from });
+        break;
+      case 'remove_effect':
+        await removeEffect({ effect: body.effect, slide: body.slide, target: body.target });
         break;
       case 'add_click':
         await addClick({ slide: body.slide, target: body.target, at: body.at });

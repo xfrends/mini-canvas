@@ -77,6 +77,12 @@ export interface DiagramEdge {
   label: string;
 }
 
+export interface ElementEffects {
+  glow?: { strength: number; color: string; fill: string; opacity: number; reach: number };
+  shadow?: { strength: number; opacity: number; blur: number };
+  corners?: { strength: number; color: string; fill: string; stroke: number; gap: number };
+}
+
 export interface CanvasElement {
   id: string;
   type: ElementType;
@@ -126,8 +132,12 @@ export interface CanvasElement {
   pinned?: boolean;
   /** true = locked in place in the editor: it cannot be dragged, resized or deleted. */
   locked?: boolean;
-  /** A finishing layer made by the harness (lib/effects.ts): backdrop, glow, shadow, vignette or grain. */
+  /** A finishing layer made by the harness (lib/effects.ts): backdrop, dots, vignette, grain or ripple. */
   effect?: string;
+  /** What the effect was asked to look like (lib/canvas.ts, effectLookSchema). */
+  look?: { strength?: number; color?: string; from?: string };
+  /** Its own glow, shadow and corner marks, drawn with it (lib/canvas.ts, elementEffectsSchema). */
+  effects?: ElementEffects;
   opacity: number;
   radius: number;
   fontFamily: 'sans' | 'serif' | 'mono';
@@ -763,12 +773,95 @@ function renderShape(el: CanvasElement, siblings: CanvasElement[]): SVGElement {
   }
 }
 
+// ---------- Glow, shadow and corner marks of an element ----------
+
+type Box = Pick<CanvasElement, 'x' | 'y' | 'width' | 'height'>;
+
+/** Where the light of a glow falls: wider than what it lights, but never a fog over the whole slide. */
+const glowCircle = (box: Box, reach: number) => ({ cx: box.x + box.width / 2, cy: box.y + box.height / 2, r: Math.min(Math.max(box.width, box.height) * 0.8, reach) });
+
+/** One light for the whole design: it comes from above, so every shadow falls straight down. */
+const shadowDrop = (blur: number) => blur * 0.7;
+
+/** The part of the canvas an element and its shadow can take up. */
+export function shadowBox(el: CanvasElement, box: Box = el): Box {
+  const blur = el.effects?.shadow?.blur ?? 0;
+  // Strokes and letters reach a little out of their box.
+  const reach = blur * 3 + (el.strokeWidth ?? 0) + (el.type === 'text' ? el.height * 0.4 : 0);
+  return { x: box.x - reach, y: box.y - reach, width: box.width + reach * 2, height: box.height + reach * 2 + shadowDrop(blur) };
+}
+
+/**
+ * The element with its glow and corner marks behind it and its shadow under it. The shadow is a
+ * filter over the element's own drawing: so it has its shape, whatever that is, and follows words
+ * and letters that come in one by one.
+ */
+function withEffects(el: CanvasElement, { glow, shadow, corners }: ElementEffects, shape: SVGElement): SVGElement {
+  const group = svgEl('g');
+  // Copies of a slide (its thumbnail) are in the same page: the same id is always the same drawing.
+  const key = [el.id, el.x, el.y, el.width, el.height].join('-').replace(/[^\w.-]/g, '');
+  const halo = svgEl('g', { 'data-halo': '' });
+  if (glow) {
+    const id = `glow-${key}-${glow.fill.replace(/\W/g, '')}-${glow.opacity}`;
+    const light = svgEl('radialGradient', { id });
+    for (const [offset, share] of [[0, 1], [0.55, 0.35], [1, 0]] as const) light.append(svgEl('stop', { offset, 'stop-color': glow.fill, 'stop-opacity': glow.opacity * share }));
+    halo.append(light, svgEl('circle', { ...glowCircle(el, glow.reach), fill: `url(#${id})`, 'data-glow': '' }));
+  }
+  if (corners) halo.append(svgEl('path', { d: cornersAround(el, corners), fill: 'none', stroke: corners.fill, 'stroke-width': corners.stroke, 'data-corners': '' }));
+  if (glow || corners) group.append(halo);
+  if (!shadow) {
+    group.append(shape);
+    return group;
+  }
+  const id = `shadow-${key}-${shadow.blur}-${shadow.opacity}`;
+  const filter = svgEl('filter', { id, filterUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB', ...shadowBox(el) });
+  const merge = svgEl('feMerge');
+  merge.append(svgEl('feMergeNode', { in: 'shadow' }), svgEl('feMergeNode', { in: 'SourceGraphic' }));
+  filter.append(
+    svgEl('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: shadow.blur, result: 'blur' }),
+    svgEl('feOffset', { in: 'blur', dy: shadowDrop(shadow.blur), result: 'fallen' }),
+    svgEl('feFlood', { 'flood-color': '#000', 'flood-opacity': shadow.opacity, result: 'dark' }),
+    svgEl('feComposite', { in: 'dark', in2: 'fallen', operator: 'in', result: 'shadow' }),
+    merge,
+  );
+  const casting = svgEl('g', { filter: `url(#${id})`, 'data-shadow': id });
+  casting.append(shape);
+  group.append(filter, casting);
+  return group;
+}
+
+const cornersAround = (box: Box, { stroke, gap }: NonNullable<ElementEffects['corners']>) =>
+  cornersPath({ x: box.x - gap, y: box.y - gap, width: box.width + gap * 2, height: box.height + gap * 2 }, stroke);
+
+/** Draw the effects for another box, while the element passes through it. */
+function fitEffects(wrapper: Element, el: CanvasElement, box: Box): void {
+  const set = (selector: string, attrs: Attrs) => {
+    const node = wrapper.querySelector(selector);
+    if (node) for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  };
+  const { glow, shadow, corners } = el.effects ?? {};
+  if (glow) set('[data-glow]', glowCircle(box, glow.reach));
+  if (corners) set('[data-corners]', { d: cornersAround(box, corners) });
+  if (shadow) set('filter', { ...shadowBox(el, box) });
+}
+
+/** The glow and corner marks of a text come up with its words or letters. */
+function applyHalo(wrapper: Element, state: AnimationState): void {
+  const halo = wrapper.querySelector('[data-halo]');
+  if (!halo) return;
+  const words = state.words === Infinity ? 1 : state.words / Math.max(1, wrapper.querySelectorAll('[data-word]').length);
+  const seen = Math.min(1, words) * state.letters * (1 - state.lettersOut);
+  if (seen < 1) halo.setAttribute('opacity', seen.toFixed(3));
+  else halo.removeAttribute('opacity');
+}
+
 /**
  * Draw one element. `siblings` = all elements on the same slide; a connector needs
  * them to find the positions of the two elements it links.
  */
 export function renderElement(el: CanvasElement, siblings: CanvasElement[] = []): SVGElement {
-  const node = renderShape(el, siblings);
+  const shape = renderShape(el, siblings);
+  const node = el.effects ? withEffects(el, el.effects, shape) : shape;
   if ((el.opacity ?? 1) < 1) node.setAttribute('opacity', String(el.opacity));
   return node;
 }
@@ -895,12 +988,14 @@ function morphTransform(wrapper: Element, el: CanvasElement, state: AnimationSta
   }
   const shape = el.type === 'rect' && role === 'whole' ? wrapper.querySelector('rect') : null;
   if (!state.morph) {
+    if (shape) fitEffects(wrapper, el, el);
     if (shape) for (const [name, value] of Object.entries({ x: el.x, y: el.y, width: el.width, height: el.height, rx: el.radius ?? 0, fill: el.fill })) shape.setAttribute(name, String(value));
     return '';
   }
   const { e, box } = state.morph;
   if (shape) {
     // Redrawn, not stretched: its corners stay round.
+    fitEffects(wrapper, el, box);
     const rx = (radius ?? 0) + ((el.radius ?? 0) - (radius ?? 0)) * e;
     for (const [name, value] of Object.entries({ x: box.x, y: box.y, width: box.width, height: box.height, rx })) shape.setAttribute(name, value.toFixed(2));
     shape.setAttribute('fill', mixColor(fill ?? el.fill, el.fill, e));
@@ -940,6 +1035,7 @@ export function applyAnimation(wrapper: Element, el: CanvasElement, state: Anima
   else wrapper.removeAttribute('transform');
 
   if (el.animIn === 'letters' || el.animOut === 'letters') applyLetters(wrapper, el, state);
+  if (el.effects) applyHalo(wrapper, state);
   if (el.animIn === 'pixels' || el.animOut === 'pixels') {
     const whole = Math.min(1, Math.max(0, 1 - state.pixels * 3.5));
     wrapper.querySelector('[data-body]')?.setAttribute('opacity', whole.toFixed(3));

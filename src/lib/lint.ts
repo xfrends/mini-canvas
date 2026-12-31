@@ -352,7 +352,7 @@ function craftFindings(canvas: CanvasState, index: number, texts: CanvasElement[
   const duration = slide.duration;
 
   // No light and no depth: text and solid shapes on one flat color. Only a video gets effects by default.
-  const lit = slide.elements.some((el) => el.effect || el.type === 'image' || el.type === 'video');
+  const lit = slide.elements.some((el) => el.effect || el.effects || el.type === 'image' || el.type === 'video');
   if (!lit) {
     add(
       'warning',

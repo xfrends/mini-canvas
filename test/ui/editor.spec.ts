@@ -69,16 +69,18 @@ test('the Effects buttons', async ({ film }) => {
   await film.tab('elements');
   const effect = (name: string) => page.locator(`[data-effect="${name}"]`);
   const kinds = async () => (await film.elements()).map((el) => el.effect || (el.shape === 'cursor' ? 'cursor' : '')).filter(Boolean).sort();
-  await expect(effect('corners'), 'needs a selected element').toBeDisabled();
+  await expect(effect('ripple'), 'needs a selected element').toBeDisabled();
+  await expect(effect('corners')).toBeHidden();
   await effect('dots').click();
   await expect.poll(kinds).toEqual(['dots']);
 
   const card = await film.add(page.locator('[data-add="rect"][data-preset="rounded"]'));
   await effect('corners').click();
-  await expect.poll(kinds).toEqual(['corners', 'dots']);
+  await expect.poll(async () => (await film.elements()).find((el) => el.id === card.id)!.effects?.corners?.color).toBe('accent');
+  expect(await kinds(), 'not a layer of its own').toEqual(['dots']);
   await expect(effect('corners')).toHaveAttribute('aria-pressed', 'true');
   await effect('corners').click();
-  await expect.poll(kinds, 'pressed again = removed').toEqual(['dots']);
+  await expect.poll(async () => (await film.elements()).find((el) => el.id === card.id)!.effects, 'pressed again = removed').toBeUndefined();
 
   await film.seek(0.5);
   await expect(effect('ripple'), 'the element stays chosen when the playhead moves').toBeEnabled();
@@ -91,6 +93,70 @@ test('the Effects buttons', async ({ film }) => {
   await film.seek(0.75);
   await effect('click').click();
   await expect.poll(kinds).toContain('cursor');
+});
+
+test('light and texture: on, adjusted, on every slide, and off', async ({ editor }) => {
+  const { page } = editor;
+  await page.locator('.slide-add').click();
+  await expect(page.locator('.slide-item')).toHaveCount(2);
+  await editor.tab('elements');
+  const tile = (name: string) => page.locator(`[data-effect="${name}"]`);
+  const layers = async (slide: number) => (await editor.state()).slides[slide - 1]!.elements.filter((el) => el.effect);
+  const kinds = async (slide: number) => (await layers(slide)).map((el) => el.effect);
+
+  await tile('backdrop').click();
+  await expect.poll(() => kinds(2)).toEqual(['backdrop']);
+  expect(await kinds(1), 'only the open slide').toEqual([]);
+  await page.getByLabel('Backdrop: color').selectOption('accent');
+  await expect.poll(async () => (await layers(2))[0]!.look?.color).toBe('accent');
+  await page.getByLabel('Backdrop: strength').focus();
+  await page.keyboard.press('End');
+  await expect.poll(async () => (await layers(2))[0]!.look, 'the color stays').toEqual({ strength: 1, color: 'accent' });
+
+  await page.locator('#effects-everywhere input').check();
+  await tile('grain').click();
+  await expect.poll(() => kinds(1)).toEqual(['grain']);
+  await expect.poll(() => kinds(2)).toEqual(['backdrop', 'grain']);
+  await page.waitForTimeout(400); // saves close together are one undo step
+  await tile('grain').click();
+  await expect.poll(async () => [...(await kinds(1)), ...(await kinds(2))]).toEqual(['backdrop']);
+  await page.locator('#undo').click();
+  await expect.poll(async () => [...(await kinds(1)), ...(await kinds(2))], 'one undo').toEqual(['grain', 'backdrop', 'grain']);
+});
+
+test('a shadow and glow are part of the element', async ({ editor }) => {
+  const { page } = editor;
+  const tile = (name: string) => page.locator(`[data-effect="${name}"]`);
+  await editor.tab('elements');
+  const card = await editor.add(page.locator('[data-add="rect"][data-preset="rounded"]'));
+  const layers = await page.locator('.layer').count();
+  await tile('shadow').click();
+  await tile('glow').click();
+  const own = async () => (await editor.elements()).find((el) => el.id === card.id)!.effects;
+  await expect.poll(async () => Object.keys((await own()) ?? {}).sort()).toEqual(['glow', 'shadow']);
+  await expect(page.locator('.layer'), 'no new layers').toHaveCount(layers);
+  await page.getByLabel('Glow: color').selectOption('primary');
+  await expect.poll(async () => (await own())!.glow!.color).toBe('primary');
+
+  // Drawn for the size the card has now, also while it is being pulled.
+  const width = async () => Number(await page.locator('#canvas filter').first().getAttribute('width'));
+  const before = await width();
+  await editor.drag([card.x + card.width, card.y + card.height / 2], [card.x + card.width + 100, card.y + card.height / 2]);
+  await expect.poll(async () => (await width()) - before).toBeGreaterThan(80);
+
+  await page.waitForTimeout(400);
+  await tile('shadow').click();
+  await expect.poll(async () => Object.keys((await own())!)).toEqual(['glow']);
+  await expect(tile('shadow')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#undo').click();
+  await expect(tile('shadow')).toHaveAttribute('aria-pressed', 'true');
+
+  // A text can have one too.
+  await editor.tab('text');
+  const title = await editor.add(page.locator('[data-add="text"][data-preset="h1"]'));
+  await expect(tile('shadow'), 'the new element has none').toHaveAttribute('aria-pressed', 'false');
+  await tile('shadow').click();
+  await expect.poll(async () => (await editor.elements()).find((el) => el.id === title.id)!.effects?.shadow?.strength).toBe(0.5);
 });
 
 test('the playhead moves, and the video plays and stops', async ({ film }) => {
