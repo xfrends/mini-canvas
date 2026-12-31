@@ -8,8 +8,8 @@
 import { execFile } from 'node:child_process';
 import { Resvg, type ResvgRenderOptions } from '@resvg/resvg-js';
 import { parseHTML } from 'linkedom';
-import { cameraAt, cameraTrack, animationAt, hasCamera, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
-import { FONT_STACKS, applyAnimation, cameraTransform, renderAnimated, renderElement, squeezeText } from '../scripts/render.ts';
+import { type AnimationState, cameraAt, cameraTrack, animationAt, hasCamera, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
+import { FONT_STACKS, applyAnimation, cameraTransform, renderAnimated, renderElement, shadowBox, squeezeText } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
 import { hasEmoji, readEmojiFont, splitEmoji, type EmojiFont, type EmojiPicture } from './emoji.ts';
 import { readUpload } from './uploads.ts';
@@ -292,6 +292,7 @@ function textBox(probe: Element, text: Element, root: Element, font: ResvgRender
     const wrapper = parent.cloneNode(false) as Element;
     wrapper.removeAttribute('transform');
     wrapper.removeAttribute('clip-path');
+    wrapper.removeAttribute('filter'); // a shadow: its filter is not in the chain
     if (undecorated) wrapper.removeAttribute('text-decoration'); // an underline reaches lower than the letters
     wrapper.append(probe);
     probe = wrapper;
@@ -449,6 +450,75 @@ export async function renderElementPng(
   return { png, x, y, width, height };
 }
 
+/** The shadow filter of the element drawn in `root`, without the element itself over it. */
+function shadowAlone(root: Element): void {
+  root.querySelector('[data-shadow]')?.parentElement?.querySelector('filter > feMerge')?.remove();
+}
+
+/**
+ * Only the glow, shadow and corner marks of an element, as a transparent PNG with its box: what goes
+ * under an element that another program draws itself (lib/export-pptx.ts).
+ */
+export async function renderEffectsPng(state: CanvasState, slide: Slide, el: Slide['elements'][number], scale = 2): Promise<{ png: Buffer; x: number; y: number; width: number; height: number }> {
+  const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
+  root.setAttribute('xmlns', SVG_NS);
+  const own = el as unknown as Parameters<typeof renderElement>[0];
+  root.append(renderElement(own, slide.elements as unknown as (typeof own)[]) as unknown as Element);
+  await inlineImages(root);
+  const font = await fonts();
+  fitTexts(root, font);
+  shadowAlone(root);
+  if (!el.effects?.shadow) for (const node of root.querySelectorAll('[data-halo] ~ *')) node.remove();
+
+  const { x: left, y: top, width: wide, height: high } = shadowBox(own);
+  const light = Math.max(Math.min(el.effects?.glow?.reach ?? 0, Math.max(el.width, el.height) * 0.8), (el.effects?.corners?.gap ?? 0) * 2);
+  const x = Math.max(0, Math.floor(left - light));
+  const y = Math.max(0, Math.floor(top - light));
+  const width = Math.min(state.width, Math.ceil(left + wide + light)) - x;
+  const height = Math.min(state.height, Math.ceil(top + high + light)) - y;
+  root.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
+  root.setAttribute('width', String(width));
+  root.setAttribute('height', String(height));
+  return { png: new Resvg(root.outerHTML, { font: font.render, fitTo: { mode: 'width', value: Math.round(width * scale) } }).render().asPng(), x, y, width, height };
+}
+
+/**
+ * Blurring a shadow anew takes longer than drawing the rest of a frame, so for the video it is drawn
+ * once and put under its element as a picture. That does not do while the shadow changes with the element
+ * (a text that comes in by words or letters, a shape on its way from the scene before): the function
+ * returned for each element says which of the two a frame needs.
+ */
+function drawShadowsOnce(elements: { el: Parameters<typeof renderElement>[0]; wrapper: Element }[], font: ResvgRenderOptions['font']): ((state: AnimationState) => void)[] {
+  return elements.map(({ el, wrapper }) => {
+    const casting = wrapper.querySelector('[data-shadow]');
+    if (!casting) return () => undefined;
+    const { x, y, width, height } = shadowBox(el);
+    const alone = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
+    for (const [name, value] of Object.entries({ xmlns: SVG_NS, viewBox: `${x} ${y} ${width} ${height}`, width, height })) alone.setAttribute(name, String(value));
+    const copy = serverDocument.createElementNS(SVG_NS, 'g') as unknown as Element;
+    const filter = casting.parentElement!.querySelector('filter')!;
+    copy.append(filter.cloneNode(true), casting.cloneNode(true));
+    alone.append(copy);
+    shadowAlone(alone);
+    const png = new Resvg(alone.outerHTML, { font, fitTo: { mode: 'width', value: Math.max(1, Math.round(width / 2)) } }).render().asPng();
+    const image = serverDocument.createElementNS(SVG_NS, 'image') as unknown as Element;
+    // It has no edges, so the fastest way to enlarge it looks no different.
+    for (const [name, value] of Object.entries({ x, y, width, height, preserveAspectRatio: 'none', 'image-rendering': 'optimizeSpeed', href: `data:image/png;base64,${png.toString('base64')}` })) image.setAttribute(name, String(value));
+    casting.before(image);
+    const live = casting.getAttribute('filter')!;
+    return (state) => {
+      const changing = state.words !== Infinity || state.letters < 1 || state.lettersOut > 0 || state.morph !== null;
+      if (changing) {
+        casting.setAttribute('filter', live);
+        image.setAttribute('display', 'none');
+      } else {
+        casting.removeAttribute('filter');
+        image.removeAttribute('display');
+      }
+    };
+  });
+}
+
 const colorCache = new Map<string, { hex: string; alpha: number }>();
 
 /**
@@ -543,6 +613,7 @@ export async function createMotionRenderer(
   // Emoji are pictures by now, so they are not in the text any more.
   const needsAll = [...root.querySelectorAll('text')].some((text) => NEEDS_SYSTEM_FONTS.test(text.textContent ?? ''));
   const font = needsAll ? available.render : available.measure;
+  const castShadows = drawShadowsOnce(parts, font);
   const travel = travelFor(state);
 
   let lastKey = '';
@@ -553,7 +624,10 @@ export async function createMotionRenderer(
       const seen = track ? cameraTransform(cameraAt(track, t), state.width, state.height) : '';
       const key = states.map(stateKey).join('|') + '@' + seen;
       if (last && key === lastKey) return last;
-      parts.forEach((part, i) => applyAnimation(part.wrapper, part.el, states[i]!));
+      parts.forEach((part, i) => {
+        applyAnimation(part.wrapper, part.el, states[i]!);
+        castShadows[i]!(states[i]!);
+      });
       followEmoji();
       if (seen) view.setAttribute('transform', seen);
       else view.removeAttribute('transform');

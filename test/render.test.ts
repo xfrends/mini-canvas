@@ -90,8 +90,39 @@ test('text at rest looks the same with and without an entrance', async () => {
 });
 
 test('the still picture is the slide at rest', async () => {
-  const state = canvasOf({ elements: [element({ type: 'rect', width: 800, height: 400, radius: 30, fill: '#2F6BFF', animIn: 'rise' }), text('Judul', { animIn: 'words' })] });
+  const state = canvasOf({ elements: [element({ type: 'rect', effects: { corners: { strength: 0.5, color: 'accent', fill: '#FFB020', stroke: 4, gap: 20 } }, width: 800, height: 400, radius: 30, fill: '#2F6BFF', animIn: 'rise' }), text('Judul', { animIn: 'words' })] });
   const slide = state.slides[0]!;
   assert.ok((await renderSlidePng(state, slide, 640)).equals(await renderSlideAtPng(state, slide, 3, 640)));
   assert.ok(!(await renderSlidePng(state, slide, 640)).equals(await renderSlideAtPng(state, slide, 0.05, 640)), 'and not at its start');
+});
+
+/** How dark the shadow is at a point of a 1920 x 1080 picture. */
+const alphaAt = (rgba: Buffer, x: number, y: number) => rgba[(y * 1920 + x) * 4 + 3]!;
+const lit = { shadow: { strength: 0.5, opacity: 0.5, blur: 20 }, glow: { strength: 0.5, color: 'accent', fill: '#FFB020', opacity: 0.4, reach: 600 }, corners: { strength: 0.5, color: 'accent', fill: '#FFB020', stroke: 4, gap: 20 } } as const;
+
+test('a shadow has the shape of its element and goes where it goes', async () => {
+  const at = { x: 400, y: 300, width: 400, height: 400, effects: { shadow: lit.shadow } };
+  const box = await pixels([element({ ...at, type: 'rect', fill: '#fff' })]);
+  assert.ok(alphaAt(box, 600, 712) > 40 && alphaAt(box, 420, 712) > 20, 'under a box');
+  const triangle = await pixels([element({ ...at, type: 'triangle', fill: '#fff' })]);
+  assert.equal(alphaAt(triangle, 410, 310), 0, 'none beside the tip of a triangle');
+  const moved = await pixels([element({ ...at, type: 'rect', fill: '#fff', keyframes: [{ t: 0 }, { t: 1, dx: 500 }] })], 2);
+  assert.equal(alphaAt(moved, 600, 720), 0);
+  assert.ok(Math.abs(alphaAt(moved, 1100, 720) - alphaAt(box, 600, 720)) <= 3);
+});
+
+test('a glow and shadow come in with the words they belong to', async () => {
+  const words = text('Satu dua tiga', { x: 300, y: 400, width: 1200, height: 120, animIn: 'words', animDuration: 1, effects: lit });
+  const total = (rgba: Buffer) => rgba.reduce((sum, value, i) => (i % 4 === 3 ? sum + value : sum), 0);
+  const [start, middle, end] = [total(await pixels([words], 0)), total(await pixels([words], 0.5)), total(await pixels([words], 2))];
+  assert.equal(start, 0);
+  assert.ok(middle > 0 && middle < end * 0.8, `${middle} of ${end}`);
+});
+
+test('text with a shadow is measured as without one', async () => {
+  const effects = { shadow: { strength: 0.5, opacity: 0.1, blur: 10 } };
+  for (const [content, width] of [['Halo dunia, ini panjang sekali', 500], ['Kopi 🚀 baru', 1200]] as const) {
+    const [plain, shaded] = [span(await pixels([text(content, { x: 100, width })])), span(await pixels([text(content, { x: 100, width, effects })]))];
+    assert.ok(Math.abs(plain[0] - shaded[0]) <= 1 && Math.abs(plain[1] - shaded[1]) <= 1, `${content}: ${plain} and ${shaded}`);
+  }
 });

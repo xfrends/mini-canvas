@@ -15,7 +15,7 @@ import { lineEndpoints } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
 import { attachment } from './http.ts';
 import { imageSize } from './images.ts';
-import { measureTextRows, renderElementPng, resolveColor } from './render-png.ts';
+import { measureTextRows, renderEffectsPng, renderElementPng, resolveColor } from './render-png.ts';
 import { readUpload } from './uploads.ts';
 
 type Slide = CanvasState['slides'][number];
@@ -208,6 +208,12 @@ async function addRendered(target: PptxSlide, state: CanvasState, slide: Slide, 
 async function addElement(target: PptxSlide, pptx: PptxGenJS, state: CanvasState, slide: Slide, el: Element) {
   if (el.effect === 'ripple') return; // only there while it moves
   if (el.effect === 'corners') return addRendered(target, state, slide, el);
+  if (el.effects) {
+    // A picture under the element, which stays editable.
+    const { png, ...place } = await renderEffectsPng(state, slide, el);
+    target.addImage({ data: `data:image/png;base64,${png.toString('base64')}`, ...box(place) });
+    return addElement(target, pptx, state, slide, { ...el, effects: undefined });
+  }
   switch (el.type) {
     case 'text':
       return addText(target, el);

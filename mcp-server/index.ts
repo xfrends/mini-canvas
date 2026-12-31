@@ -67,7 +67,7 @@ import { listLibrary, placeUpload } from '../src/lib/library.ts';
 import { MOOD_IDS, generateEffects, generateMusic, generateMusicApi, readMusicSettings } from '../src/lib/music.ts';
 import { ImageError, drawSvg, importImage, searchStock, stockProviders } from '../src/lib/images.ts';
 import { shownSlide } from '../src/scripts/morph.ts';
-import { BACKDROP_FROM, EFFECT_ROLES, MAX_CLICKS, addCursor, addEffect, type BackdropFrom, type EffectRole } from '../src/lib/effects.ts';
+import { BACKDROP_FROM, EFFECT_ROLES, MAX_CLICKS, addCursor, addEffect, removeEffect, type BackdropFrom, type EffectRole } from '../src/lib/effects.ts';
 import { isVideoDesign, lintSlide, squeezeProblem, unfinishedSlide } from '../src/lib/lint.ts';
 import { renderSlideAtPng, renderSlidePng } from '../src/lib/render-png.ts';
 
@@ -972,22 +972,22 @@ server.registerTool(
   'add_effect',
   {
     description:
-      'Add a named finishing layer to a slide, drawn from the design system and put where it belongs in the stack. ' +
+      'Add a named finishing effect to a slide or an element, drawn from the design system. ' +
       'In a VIDEO use it by default, to give the scenes light and depth, unless the user or the design system asks for a plain look. ' +
       'In an IMAGE (feed post, carousel, slides, thumbnail) use it ONLY when the user or the design system asks for such an effect or for a look that has them; images are plain by default:\n' +
       '- "backdrop": the background becomes a soft wash of light (`color`, default primary; `from`: top-left, top-right, top, bottom, center). One per slide.\n' +
       '- "dots": a quiet grid of small dots over the whole background (`color`, default text). One per slide.\n' +
       '- "glow": a soft light behind the ONE thing that matters on the slide (`target` = its id; `color`, default accent).\n' +
-      '- "shadow": a soft shadow under a card, panel, picture or chart so it sits above the page (`target` = its id).\n' +
+      '- "shadow": a soft shadow in the shape of a card, panel, picture, chart or other element, so it sits above the page (`target` = its id).\n' +
       '- "corners": a frame of four corner marks around an element, to point at it or make it look selected (`target`; `color`, default accent). It moves with it.\n' +
       '- "ripple" (video): a ring that runs through the dots from an element at second `at` (`target`): under a click or something that lands. Use it over "dots".\n' +
       '- "vignette": darker edges that pull the eye to the middle; over everything, pinned.\n' +
       '- "grain": a fine film texture that ties the picture together; over everything, pinned. Add it last.\n' +
       '`strength` 0..1 (default 0.5) sets how visible it is. Calling it again for the same effect (and target) replaces the old ' +
-      'layer, so you can tune it; `delete_element` with the returned id removes it. backdrop, dots, vignette and grain belong to the ' +
+      'one, so you can tune it; `remove: true` takes it off. backdrop, dots, vignette and grain belong to the ' +
       'look of the whole design: `add_slide` with `copy_from` + `keep` carries them to the new slide by itself, so add them once, ' +
-      'on slide 1. Glow, shadow, corners and ripple are per slide; they move and are deleted with their target, but after you RESIZE the target call add_effect again for it. ' +
-      'These layers are pictures the user selects in the Layers panel; do not move, resize or restack them yourself.',
+      'on slide 1. Glow, shadow and corners become part of their target (its `effects`), not a layer: they move, resize, animate and are copied and deleted with it, and take its shape. ' +
+      'The others are layers; do not move, resize or restack them yourself.',
     inputSchema: {
       effect: effectSchema.describe('backdrop, dots, glow, shadow, corners, ripple, vignette, or grain'),
       slide: slideParam,
@@ -996,9 +996,12 @@ server.registerTool(
       strength: z.number().min(0).max(1).optional().describe('0..1, how visible (default 0.5)'),
       from: z.enum(BACKDROP_FROM).optional().describe('backdrop: where the light comes from (default top-left)'),
       at: z.number().min(0).max(MAX_SCENE_SECONDS).optional().describe('ripple: second of the slide it starts'),
+      remove: z.boolean().optional().describe('true = take this effect off again'),
     },
   },
-  handle(async (args: { effect: Effect; slide?: number; target?: string; color?: EffectRole; strength?: number; from?: BackdropFrom; at?: number }) => addEffect(args)),
+  handle(async ({ remove, ...args }: { effect: Effect; slide?: number; target?: string; color?: EffectRole; strength?: number; from?: BackdropFrom; at?: number; remove?: boolean }) =>
+    remove ? removeEffect(args) : addEffect(args),
+  ),
 );
 
 server.registerTool(

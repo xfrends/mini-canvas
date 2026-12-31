@@ -43,7 +43,7 @@ function endOf(el: CanvasElement, slide: Slide, canvas: Picture): { box: Box; dx
 const playsClip = (el: CanvasElement) => el.type === 'video' && Boolean(el.video);
 const covers = (el: CanvasElement, canvas: Picture) => el.type === 'rect' && el.x <= 0 && el.y <= 0 && el.x + el.width >= canvas.width && el.y + el.height >= canvas.height;
 const LOOK = ['type', 'fill', 'text', 'src', 'shape', 'kind', 'strokeWidth', 'direction', 'dashed', 'bothEnds', 'chartType', 'fontFamily', 'bold', 'italic', 'underline', 'strike', 'uppercase', 'align', 'blur', 'opacity', 'effect'] as const;
-const sameLook = (a: CanvasElement, b: CanvasElement) => LOOK.every((key) => (a[key] ?? '') === (b[key] ?? '')) && JSON.stringify([a.cells, a.data]) === JSON.stringify([b.cells, b.data]);
+const sameLook = (a: CanvasElement, b: CanvasElement) => LOOK.every((key) => (a[key] ?? '') === (b[key] ?? '')) && JSON.stringify([a.cells, a.data, a.effects]) === JSON.stringify([b.cells, b.data, b.effects]);
 
 /** The name an element goes by across scenes; its shadow, glow and corners go by its name too. */
 function nameOf(el: CanvasElement, slide: Slide): string {

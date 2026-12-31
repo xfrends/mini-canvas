@@ -188,8 +188,11 @@ the **Share link**.
 - **Elements**: click to add to the active slide.
   - **Shapes**: Rectangle, Rounded rectangle, Circle, Triangle, Diamond, Pentagon,
     Hexagon, Star, Speech bubble, Heart, Cursor.
-  - **Effects**: **Dots** (a grid behind the slide) and **Corners** (marks around the selected
-    element) switch on and off. In a video also **Ripple** (a ring from the selected element) and
+  - **Effects**: for the whole slide **Backdrop** (a wash of light), **Dots** (a grid behind it),
+    **Vignette** (darker edges) and **Grain** (a film texture). They switch on and off; those that are
+    on are listed below with their strength, color and direction, and a box puts them on every slide.
+    **Glow**, **Shadow** and **Corners** (marks around it) are part of one element: select it and switch
+    them on under Effects in Properties. They move, resize, animate and are copied with it. In a video also **Ripple** (a ring from the selected element) and
     **Cursor click** (a cursor travels to it and clicks), both at the playhead; select the next
     element and press Cursor click again for the cursor's next click.
   - **Lines**: Line, Dashed line, Arrow, Double arrow (thickness, direction, dashes, and both
@@ -859,9 +862,9 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
    and the image tools `search_images`, `import_image`, `draw_svg` (`src/lib/images.ts`): stock
    photo search, download from a public URL (private and local network addresses are refused),
    and SVG drawn by the agent, sanitized and rendered to PNG. All three save into `data/uploads/`.
-   `add_effect` (`src/lib/effects.ts`) gives a slide light and depth with a named finishing layer
-   (backdrop, dots, glow, shadow, corners, ripple, vignette, grain), drawn from the design system and
-   stacked where its kind belongs. `add_cursor` adds a mouse cursor that travels to elements and clicks them.
+   `add_effect` (`src/lib/effects.ts`) gives a slide light and depth with a named finishing effect
+   drawn from the design system: backdrop, dots, ripple, vignette and grain are layers, stacked where
+   their kind belongs; glow, shadow and corners are part of their element (`effects`). `add_cursor` adds a mouse cursor that travels to elements and clicks them.
    Input is validated with zod, and elements whose box leaves the canvas bounds are rejected.
    All tools read/write the canvas of that design, `data/canvases/<id>.json`.
 
@@ -969,7 +972,7 @@ src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), 
 src/lib/auto-edit.ts    cutting a clip into scenes at the speaker's pauses
 src/scripts/morph.ts    the morph transition: a scene that begins with what is left of the one before
 src/scripts/captions.ts subtitles as timed elements (shared by preview and export)
-src/lib/effects.ts      finishing layers the agent asks for by name (backdrop, dots, glow, shadow, corners, ripple, ...) and the clicking cursor
+src/lib/effects.ts      finishing effects the agent asks for by name (backdrop, dots, glow, shadow, corners, ripple, ...) and the clicking cursor
 src/lib/lint.ts         design checks for the agent: text fit, contrast, layout, and for video light, depth and timing
 src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music, voice-over)
 src/scripts/animation.ts element animation, motion keyframes and the camera as pure functions of time (shared by preview and export)

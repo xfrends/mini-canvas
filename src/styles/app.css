@@ -642,6 +642,68 @@ body.resizing {
   cursor: default;
 }
 
+/* The effects that are on: name, strength, color and direction. */
+.effect-looks {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.effect-look {
+  display: grid;
+  grid-template-columns: 62px minmax(50px, 1fr) 104px;
+  align-items: center;
+  gap: 8px;
+}
+
+.effect-look input {
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.effect-look select {
+  /* The direction of a backdrop goes under its color. */
+  grid-column: 3;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+/* The same in Properties, which is narrower. */
+#effects-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#effects-section .tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#effects-section .effect-looks {
+  margin-top: 0;
+}
+
+#effects-section .effect-look {
+  grid-template-columns: 52px minmax(40px, 1fr) 92px;
+}
+
+.effects-everywhere {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.effect-looks[hidden],
+.effects-everywhere[hidden] {
+  display: none;
+}
+
 /* Text presets: one list per group, each row written at the size of its role */
 .pane-intro {
   font-size: 12px;
