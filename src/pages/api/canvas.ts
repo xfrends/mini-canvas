@@ -5,6 +5,8 @@
  *   { action: "select_slide", slide }         select the slide shown
  *   { action: "add_slide" }                   add an empty slide at the end
  *   { action: "delete_slide", slide }         delete one slide
+ *   { action: "duplicate_slide", slide }      a copy of a slide, right after it
+ *   { action: "move_slide", slide, to }       move a slide to place `to`
  *   { action: "add_element",    element, slide? }   manual edit: add an element
  *   { action: "update_element", id, patch }         manual edit: move/resize/recolor/retext
  *   { action: "delete_element", id }                manual edit: delete an element
@@ -37,6 +39,8 @@ import {
   deleteElement,
   deleteElements,
   deleteSlide,
+  duplicateSlide,
+  moveSlide,
   elementInputSchema,
   elementPatchSchema,
   effectSchema,
@@ -86,6 +90,8 @@ const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('select_slide'), slide: slideNumberSchema }),
   z.object({ action: z.literal('add_slide') }),
   z.object({ action: z.literal('delete_slide'), slide: slideNumberSchema }),
+  z.object({ action: z.literal('duplicate_slide'), slide: slideNumberSchema }),
+  z.object({ action: z.literal('move_slide'), slide: slideNumberSchema, to: slideNumberSchema }),
   z.object({
     action: z.literal('add_element'),
     element: elementInputSchema,
@@ -140,6 +146,12 @@ export const POST: APIRoute = async ({ request }) => {
         break;
       case 'delete_slide':
         await deleteSlide(body.slide);
+        break;
+      case 'duplicate_slide':
+        await duplicateSlide(body.slide);
+        break;
+      case 'move_slide':
+        await moveSlide(body.slide, body.to);
         break;
       case 'add_element':
         await addElement(body.element, body.slide);

@@ -10,6 +10,8 @@ import { cancelDrag, getSelectedIds, selectAll } from './editor.ts';
 const HOLD_MS = 500;
 /** A finger that moves further than this (px) is dragging, not holding. */
 const HOLD_SLOP = 10;
+/** The click of a lifted finger has come and gone by then. */
+const AFTER_CLICK_MS = 60;
 
 const stage = document.querySelector<HTMLElement>('#stage')!;
 const fit = document.querySelector<HTMLButtonElement>('#zoom-fit')!;
@@ -71,7 +73,7 @@ function initPinch(): void {
 }
 
 /** What has a right-click menu. */
-const HAS_MENU = '#canvas, .layer, .tl-lane, .tl-name';
+const HAS_MENU = '#canvas, .layer, .tl-lane, .tl-name, .slide-item, .tl-scene';
 
 function initHold(): void {
   let press: { id: number; x: number; y: number; timer: number; held: boolean } | null = null;
@@ -115,11 +117,12 @@ function initHold(): void {
       if (!done?.held || done.id !== event.pointerId) return;
       blockClickUntil = performance.now() + 400;
       // After the row has been drawn again (lifting the finger also selects it): look it up anew.
+      // And after the click that follows a lifted finger: it would close the menu again.
       setTimeout(() => {
         document
           .elementFromPoint(done.x, done.y)
           ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: done.x, clientY: done.y }));
-      }, 0);
+      }, AFTER_CLICK_MS);
     },
     true,
   );

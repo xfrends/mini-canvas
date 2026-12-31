@@ -1048,46 +1048,79 @@ export function addSlide(
 ): Promise<{ slide: number; slideCount: number; elements: CanvasElement[] }> {
   return serial(async () => {
     const canvas = await readCanvas();
-    if (canvas.slides.length >= MAX_SLIDES) {
-      throw new CanvasError(`The number of slides is already at the maximum (${MAX_SLIDES}).`);
-    }
-    // An empty slide starts from the design system background; a copy uses its source slide's content.
-    const created: Slide = copyFrom === undefined ? newSlide(canvas, canvas.designSystem) : { ...newSlide(canvas, null), elements: [] };
-    // The source elements that are copied, in their original order.
-    let copied: CanvasElement[] = [];
-    if (copyFrom !== undefined) {
-      const source = resolveSlide(canvas, copyFrom).slide;
-      const missing = (keep ?? []).filter((id) => !source.elements.some((el) => el.id === id));
-      if (missing.length > 0) {
-        throw new CanvasError(`Slide ${copyFrom} has no element with id ${missing.map((id) => `"${id}"`).join(', ')}.`);
-      }
-      // The look of the design (its full-canvas finishing layers) is part of the frame whether listed or not.
-      copied = keep ? source.elements.filter((el) => keep.includes(el.id) || FRAME_EFFECTS.includes(el.effect)) : source.elements;
-      // A copy keeps its source's timing, so a carousel turned into a video stays even.
-      created.duration = source.duration;
-      created.transition = source.transition;
-      for (const el of copied) {
-        // ids are made one by one after the slide is added, so the uniqueness check covers earlier copies.
-        created.elements.push({ ...el, id: '' });
-      }
-    }
-    canvas.slides.push(created);
-    if (copyFrom !== undefined) {
-      // Copied elements get new ids; connector ends are mapped to those new ids.
-      const renamed = new Map<string, string>();
-      created.elements.forEach((el, i) => {
-        el.id = newElementId(canvas);
-        renamed.set(copied[i]!.id, el.id);
-      });
-      for (const el of created.elements) {
-        if (el.type !== 'connector' && !el.effect) continue;
-        el.from = renamed.get(el.from) ?? el.from;
-        el.to = renamed.get(el.to) ?? el.to;
-      }
-    }
-    canvas.activeSlide = canvas.slides.length;
+    const created = insertSlide(canvas, canvas.slides.length, copyFrom, keep);
     await writeCanvas(canvas);
     return { slide: canvas.activeSlide, slideCount: canvas.slides.length, elements: created.elements };
+  });
+}
+
+/** Put a new slide (empty, or a copy) at `index` of the slides and make it the active one. */
+function insertSlide(canvas: CanvasState, index: number, copyFrom?: number, keep?: string[]): Slide {
+  if (canvas.slides.length >= MAX_SLIDES) {
+    throw new CanvasError(`The number of slides is already at the maximum (${MAX_SLIDES}).`);
+  }
+  // An empty slide starts from the design system background; a copy uses its source slide's content.
+  const created: Slide = copyFrom === undefined ? newSlide(canvas, canvas.designSystem) : { ...newSlide(canvas, null), elements: [] };
+  // The source elements that are copied, in their original order.
+  let copied: CanvasElement[] = [];
+  if (copyFrom !== undefined) {
+    const source = resolveSlide(canvas, copyFrom).slide;
+    const missing = (keep ?? []).filter((id) => !source.elements.some((el) => el.id === id));
+    if (missing.length > 0) {
+      throw new CanvasError(`Slide ${copyFrom} has no element with id ${missing.map((id) => `"${id}"`).join(', ')}.`);
+    }
+    // The look of the design (its full-canvas finishing layers) is part of the frame whether listed or not.
+    copied = keep ? source.elements.filter((el) => keep.includes(el.id) || FRAME_EFFECTS.includes(el.effect)) : source.elements;
+    // A copy keeps its source's timing, so a carousel turned into a video stays even.
+    created.duration = source.duration;
+    created.transition = source.transition;
+    for (const el of copied) {
+      // ids are made one by one after the slide is added, so the uniqueness check covers earlier copies.
+      created.elements.push({ ...el, id: '' });
+    }
+  }
+  canvas.slides.splice(index, 0, created);
+  if (copyFrom !== undefined) {
+    // Copied elements get new ids; connector ends are mapped to those new ids.
+    const renamed = new Map<string, string>();
+    created.elements.forEach((el, i) => {
+      el.id = newElementId(canvas);
+      renamed.set(copied[i]!.id, el.id);
+    });
+    for (const el of created.elements) {
+      if (el.type !== 'connector' && !el.effect) continue;
+      el.from = renamed.get(el.from) ?? el.from;
+      el.to = renamed.get(el.to) ?? el.to;
+    }
+  }
+  canvas.activeSlide = index + 1;
+  return created;
+}
+
+/** A copy of a slide with all that is on it, its timing and its camera, right after it. */
+export function duplicateSlide(slide: number): Promise<{ slide: number; slideCount: number }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const source = resolveSlide(canvas, slide);
+    const created = insertSlide(canvas, source.number, source.number);
+    created.camera = structuredClone(source.slide.camera);
+    await writeCanvas(canvas);
+    return { slide: canvas.activeSlide, slideCount: canvas.slides.length };
+  });
+}
+
+/** Move a slide to another place: it becomes slide `to`. The slide that is open stays open. */
+export function moveSlide(slide: number, to: number): Promise<{ slideCount: number; activeSlide: number }> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const source = resolveSlide(canvas, slide);
+    const target = resolveSlide(canvas, to);
+    const open = canvas.slides[canvas.activeSlide - 1];
+    canvas.slides.splice(source.number - 1, 1);
+    canvas.slides.splice(target.number - 1, 0, source.slide);
+    canvas.activeSlide = Math.max(1, canvas.slides.findIndex((s) => s === open) + 1);
+    if (target.number !== source.number) await writeCanvas(canvas);
+    return { slideCount: canvas.slides.length, activeSlide: canvas.activeSlide };
   });
 }
 

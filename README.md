@@ -250,6 +250,8 @@ the **Share link**.
 - **Guides**: an element that is dragged or resized sticks to the edges and middle of the canvas, its 5%
   margin, and the edges and middles of other elements; a pink line shows with what. Hold `Ctrl` to
   place it freely.
+- **Slides**: drag a thumbnail (or a scene in the timeline) to change the order. The two sheets on it make
+  a copy right after it. Right-click, or hold with a finger, for Duplicate, Move left, Move right and Delete.
 - **Right-click** an element (on the canvas, in the Layers panel or on its timeline row) for its
   menu: Copy, Paste, Duplicate, Delete, bring to front / forward / backward / to back, Lock, and
   in a video also Pin and Motion settings; on a timeline row, "Add keyframe here" adds one at the
@@ -381,7 +383,8 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
   when zoomed far in (pin it to keep it sharp).
 - **Timeline**: a video design has a timeline under the canvas in place of the slide strip
   (the video editor has no slide strip; a slide design has no timeline). **+** at the end of
-  the scenes adds a scene, **×** on the open scene deletes it. The scenes are blocks as wide as their time on screen (click to
+  the scenes adds a scene, **×** on the open scene deletes it and the two sheets beside it duplicate it;
+  drag a scene sideways to move it. The scenes are blocks as wide as their time on screen (click to
   open one, drag its right edge to change its length). Under them, each element of the open
   scene has a bar for the time it is on screen: drag the bar to move it, its ends to set when
   the element appears and leaves, and the white handle to set how long its entrance takes; the
@@ -847,7 +850,7 @@ Browser ──POST /api/chat──▶ Astro (Node) ──spawn──▶ claude -
 
 2. **The MCP server** (`mcp-server/index.ts`, stdio transport, started for one design)
    provides `get_canvas`, `add_element`, `update_element`, `delete_element`,
-   `clear_canvas`, `add_slide`, `delete_slide`, `select_slide`, `set_canvas_size`, `check_slide`,
+   `clear_canvas`, `add_slide`, `delete_slide`, `move_slide`, `select_slide`, `set_canvas_size`, `check_slide`,
    `restack_element` (which element is in front), `list_uploads`,
    the video tools `set_scene`, `watch_video` (frames, cuts and speech of an uploaded clip;
    `src/lib/watch.ts`), `get_transcript`, `fix_transcript`, `cut_clip`, `split_at` (split a

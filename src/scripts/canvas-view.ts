@@ -172,6 +172,10 @@ export function isVideoDesign(state: CanvasState): boolean {
   );
 }
 
+/** Two sheets: the button that duplicates a slide or scene. */
+export const COPY_ICON =
+  '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h8"></path></svg>';
+
 function renderStrip(state: CanvasState): void {
   const items: HTMLElement[] = [];
   slideSvgs = [];
@@ -183,6 +187,7 @@ function renderStrip(state: CanvasState): void {
 
     const item = document.createElement('div');
     item.className = 'slide-item' + (active ? ' active' : '');
+    item.dataset.slide = String(number); // dragging and the menu: slides.ts
 
     const thumb = document.createElement('button');
     thumb.type = 'button';
@@ -208,7 +213,15 @@ function renderStrip(state: CanvasState): void {
       label.append(secs);
     }
 
-    item.append(thumb, label);
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'slide-copy';
+    copy.innerHTML = COPY_ICON;
+    copy.title = `Duplicate slide ${number}`;
+    copy.setAttribute('aria-label', copy.title);
+    copy.addEventListener('click', () => void postAction({ action: 'duplicate_slide', slide: number }));
+
+    item.append(thumb, label, copy);
 
     // Delete is offered only when there is more than one slide.
     if (state.slides.length > 1) {
