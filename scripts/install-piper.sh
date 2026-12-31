@@ -14,6 +14,9 @@
 set -euo pipefail
 
 PIPER_VERSION="2023.11.14-2"
+# The release of the voices that goes with this Piper. The newest voices ("main") are made for a later
+# Piper: this one stops at their settings file with "Phonemes must be one codepoint".
+VOICES_VERSION="b4e358ffcb232591bf73a540e70f7de528e4174a"
 DIR="${PIPER_DIR:-$HOME/.local/share/mini-canvas/piper}"
 
 for tool in curl tar; do
@@ -47,7 +50,7 @@ for VOICE in "$@"; do
     echo "Not a Piper voice name: '$VOICE' (expected something like id_ID-news_tts-medium)." >&2
     exit 1
   fi
-  URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/${BASH_REMATCH[1]}/${BASH_REMATCH[1]}_${BASH_REMATCH[2]}/${BASH_REMATCH[3]}/${BASH_REMATCH[4]}/$VOICE.onnx"
+  URL="https://huggingface.co/rhasspy/piper-voices/resolve/$VOICES_VERSION/${BASH_REMATCH[1]}/${BASH_REMATCH[1]}_${BASH_REMATCH[2]}/${BASH_REMATCH[3]}/${BASH_REMATCH[4]}/$VOICE.onnx"
   if [ ! -s "$DIR/voices/$VOICE.onnx" ] || [ ! -s "$DIR/voices/$VOICE.onnx.json" ]; then
     echo "==> Downloading the voice $VOICE"
     curl -fL --progress-bar -o "$DIR/voices/$VOICE.onnx.part" "$URL"
