@@ -9,8 +9,9 @@ import { execFile } from 'node:child_process';
 import { Resvg, type ResvgRenderOptions } from '@resvg/resvg-js';
 import { parseHTML } from 'linkedom';
 import { cameraAt, cameraTrack, animationAt, hasCamera, stateKey, travelFor, wordCount } from '../scripts/animation.ts';
-import { applyAnimation, cameraTransform, renderAnimated, renderElement, squeezeText } from '../scripts/render.ts';
+import { FONT_STACKS, applyAnimation, cameraTransform, renderAnimated, renderElement, squeezeText } from '../scripts/render.ts';
 import type { CanvasState } from './canvas.ts';
+import { hasEmoji, readEmojiFont, splitEmoji, type EmojiFont, type EmojiPicture } from './emoji.ts';
 import { readUpload } from './uploads.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -40,6 +41,25 @@ interface Fonts {
    * measuring is done per text and loading all system fonts each time is too slow.
    */
   measure: ResvgRenderOptions['font'];
+  /** Pictures for the emoji, which resvg cannot draw itself (lib/emoji.ts); null without an emoji font. */
+  emoji: EmojiFont | null;
+  /** Font stack of the renderer (serif, mono) -> the same with the installed font it means here in front. */
+  stacks: Map<string, string>;
+}
+
+/** Fonts with the letter widths of another one, which a browser takes in its place. */
+const SAME_WIDTHS: Record<string, string> = { georgia: 'gelasio', 'times new roman': 'liberation serif', 'courier new': 'liberation mono' };
+
+/** The installed font a browser on this computer picks from a font stack; '' if it can't be told. */
+async function installedFont(stack: string): Promise<string> {
+  for (const name of stack.split(',').map((part) => part.trim().replaceAll('"', ''))) {
+    // A dash, colon or comma means something in a fontconfig pattern.
+    const found = await fontconfig(name.replace(/[-:,]/g, '\\$&'), 'family');
+    const wanted = name.toLowerCase();
+    // Fontconfig always answers with something: only the font itself counts, or its stand-in.
+    if (found && (wanted === 'serif' || wanted === 'monospace' || [wanted, SAME_WIDTHS[wanted]].includes(found.toLowerCase()))) return found;
+  }
+  return '';
 }
 
 /**
@@ -47,24 +67,31 @@ interface Fonts {
  * so the result is as close as possible to the browser view. Note: the browser uses the desktop
  * UI font for `system-ui` (e.g. Ubuntu Sans); here fontconfig's default sans-serif font
  * is used, because variable fonts like that are not yet rendered bold correctly by resvg.
+ *
+ * resvg-js draws "serif" and "monospace" in the default (sans-serif) font whatever it is told, so
+ * for those two the installed font is put in the SVG by name (nameFonts).
  */
 let fontOptions: Promise<Fonts> | undefined;
 function fonts(): Promise<Fonts> {
   fontOptions ??= (async () => {
-    const generics = ['sans-serif', 'serif', 'monospace'];
-    const [sans, serif, mono] = await Promise.all(generics.map((g) => fontconfig(g, 'family')));
+    const [sans, serif, mono] = await Promise.all([fontconfig('sans-serif', 'family'), installedFont(FONT_STACKS.serif), installedFont(FONT_STACKS.mono)]);
+    const used = ['sans-serif', ...[serif, mono].filter(Boolean).map((name) => name.replace(/[-:,]/g, '\\$&'))];
     const styles = ['', ':bold', ':italic', ':bold:italic'];
-    const files = await Promise.all(generics.flatMap((g) => styles.map((style) => fontconfig(g + style, 'file'))));
+    const files = await Promise.all(used.flatMap((name) => styles.map((style) => fontconfig(name + style, 'file'))));
+    const emojiFile = await fontconfig('Noto Color Emoji', 'file');
     const families = {
       ...(sans ? { sansSerifFamily: sans, defaultFontFamily: sans } : {}),
-      ...(serif ? { serifFamily: serif } : {}),
-      ...(mono ? { monospaceFamily: mono } : {}),
     };
+    const stacks = new Map<string, string>();
+    if (serif) stacks.set(FONT_STACKS.serif, `"${serif}", ${FONT_STACKS.serif}`);
+    if (mono) stacks.set(FONT_STACKS.mono, `"${mono}", ${FONT_STACKS.mono}`);
     const fontFiles = [...new Set(files.filter(Boolean))];
     return {
       render: { loadSystemFonts: true, ...families },
       // Without fontconfig, measuring uses system fonts too (slower but still correct).
       measure: fontFiles.length > 0 ? { loadSystemFonts: false, fontFiles, ...families } : { loadSystemFonts: true },
+      emoji: emojiFile ? await readEmojiFont(emojiFile) : null,
+      stacks,
     };
   })();
   return fontOptions;
@@ -91,36 +118,188 @@ async function inlineImages(root: Element): Promise<void> {
   }
 }
 
+/** Name the installed serif and monospace fonts in the SVG, before anything is measured or drawn. */
+function nameFonts(root: Element, fonts: Fonts): void {
+  for (const node of root.querySelectorAll('[font-family]')) {
+    const named = fonts.stacks.get(node.getAttribute('font-family')!);
+    if (named) node.setAttribute('font-family', named);
+  }
+}
+
+/** An emoji picture and the piece of text it stands in, which an animation may fade or shift. */
+interface PlacedEmoji {
+  image: Element;
+  /** The <tspan>s from the start of the line up to the emoji: the shifts of all of them add up. */
+  before: Element[];
+  y: number;
+}
+
 /**
  * Counterpart of fitTexts() in the browser: text wider than its allotted width is compressed.
  * Width is measured with resvg (the same font engine as the rasterization): each text
  * is rendered alone with its ancestors' font attributes, then its bounding box is taken.
+ *
+ * Emoji are put in as pictures on the way (see placeEmoji). Call the function it returns after
+ * applyAnimation, so that they follow the words and letters they stand between.
  */
-function fitTexts(root: Element, font: ResvgRenderOptions['font']): void {
-  for (const text of root.querySelectorAll('text[data-max-width]')) {
+function fitTexts(root: Element, fonts: Fonts): () => void {
+  nameFonts(root, fonts);
+  const placed: PlacedEmoji[] = [];
+  for (const text of root.querySelectorAll('text')) {
+    const line = placeEmoji(text, root, fonts, placed);
     const max = Number(text.getAttribute('data-max-width'));
     if (!(max > 0) || !text.textContent?.trim()) continue;
-    const width = naturalWidth(text, root, font);
+    if (line) {
+      // The text and its pictures are narrowed together, around the point the text is anchored to.
+      if (line.width > max) line.group.setAttribute('transform', `${line.group.getAttribute('transform') ?? ''} translate(${line.anchor} 0) scale(${max / line.width} 1) translate(${-line.anchor} 0)`.trim());
+      continue;
+    }
+    const width = naturalWidth(text, root, fonts.measure);
     if (width === null) continue; // text that can't be measured is left as is
     if (width > max) squeezeText(text as unknown as Parameters<typeof squeezeText>[0], width, max);
   }
+  return () => {
+    for (const { image, before, y } of placed) {
+      const shift = before.reduce((sum, span) => sum + (Number(span.getAttribute('dy')) || 0), 0);
+      image.setAttribute('y', (y + shift).toFixed(2));
+      const seen = before.at(-1)?.getAttribute('fill-opacity');
+      if (seen) image.setAttribute('opacity', seen);
+      else image.removeAttribute('opacity');
+    }
+  };
+}
+
+const NBSP = '\u00A0';
+
+/**
+ * Put pictures where a <text> has emoji: each emoji becomes a gap as wide as its picture, and the
+ * text goes into a group together with the pictures. Returns null for a text without emoji (or
+ * without a font for them), which is left alone.
+ */
+function placeEmoji(text: Element, root: Element, fonts: Fonts, placed: PlacedEmoji[]): { group: Element; width: number; anchor: number } | null {
+  if (!fonts.emoji || !hasEmoji(text.textContent ?? '')) return null;
+  const inherited = (name: string): string | null => {
+    for (let node: Element | null = text; node && node !== root; node = node.parentElement) if (node.hasAttribute(name)) return node.getAttribute(name);
+    return null;
+  };
+  const size = Number(inherited('font-size')) || 16;
+  // The default font files do not have every script; then the widths come from all fonts.
+  const font = NEEDS_SYSTEM_FONTS.test(splitEmoji(text.textContent!).filter((run) => !run.emoji).map((run) => run.text).join('')) ? fonts.render : fonts.measure;
+
+  // Measured on a copy without the spans.
+  const probe = (content: string) => {
+    const copy = text.cloneNode(false) as Element;
+    for (const name of ['transform', 'dx', 'dy', 'textLength']) copy.removeAttribute(name);
+    copy.setAttribute('x', '0');
+    copy.setAttribute('y', '0');
+    copy.setAttribute('text-anchor', 'start');
+    copy.textContent = content;
+    return textBox(copy, text, root, font, true);
+  };
+  const letter = probe('H');
+  if (!letter) return null;
+  const known = new Map<string, number>();
+  // What a second copy adds, between bars: so spaces at the ends count, and the bars (drawn in
+  // the font the content falls back to) do not.
+  const advance = (content: string): number => {
+    let width = known.get(content);
+    if (width === undefined) known.set(content, (width = (probe(`|${content}|${content}|`)?.right ?? 0) - (probe(`|${content}||`)?.right ?? 0)));
+    return width;
+  };
+
+  const space = advance(NBSP);
+  const baseline = (Number(text.getAttribute('y')) || 0) + letter.bottom;
+  const spans: Element[] = [];
+  const found: { picture: EmojiPicture; at: number; before: Element[] }[] = [];
+  let at = 0;
+  // Spaces at the ends are not drawn, and several in a row count as one.
+  let gapBefore = true;
+  const pieces = text.children.length > 0 ? [...text.children] : [text];
+  for (const piece of pieces) {
+    if (piece !== text) spans.push(piece);
+    const runs = splitEmoji(piece.textContent ?? '');
+    piece.textContent = '';
+    for (const run of runs) {
+      const pictures = run.emoji ? fonts.emoji.pictures(run.text) : null;
+      if (pictures) {
+        const span = serverDocument.createElementNS(SVG_NS, 'tspan') as unknown as Element;
+        const wide = pictures.reduce((sum, picture) => sum + picture.advance * size, 0);
+        let x = at;
+        for (const picture of pictures) {
+          found.push({ picture, at: x, before: [...spans] });
+          x += picture.advance * size;
+        }
+        span.textContent = NBSP;
+        span.setAttribute('letter-spacing', (wide - space).toFixed(3));
+        piece.append(span);
+        at += wide;
+        gapBefore = false;
+      } else {
+        let content = run.text.replace(/\s+/g, ' ');
+        if (gapBefore) content = content.replace(/^ /, '');
+        if (!content) continue;
+        gapBefore = content.endsWith(' ');
+        // Not in a <tspan> of its own: resvg centers the line of a <tspan> in a <tspan> differently.
+        piece.append(content);
+        at += advance(content);
+      }
+    }
+  }
+  if (gapBefore) at -= space;
+
+  // resvg leaves out the spacing after the last letter, so the line is anchored here.
+  const anchor = Number(text.getAttribute('x')) || 0;
+  const align = inherited('text-anchor');
+  const start = anchor - at * (align === 'middle' ? 0.5 : align === 'end' ? 1 : 0);
+  text.setAttribute('x', start.toFixed(3));
+  text.setAttribute('text-anchor', 'start');
+
+  const group = serverDocument.createElementNS(SVG_NS, 'g') as unknown as Element;
+  const turned = text.getAttribute('transform');
+  if (turned) group.setAttribute('transform', turned);
+  text.removeAttribute('transform');
+  text.replaceWith(group);
+  group.append(text);
+  for (const { picture, at: x, before } of found) {
+    const image = serverDocument.createElementNS(SVG_NS, 'image') as unknown as Element;
+    const y = baseline - picture.top * size;
+    for (const [name, value] of Object.entries({ x: start + x + picture.left * size, y, width: picture.width * size, height: picture.height * size })) image.setAttribute(name, value.toFixed(2));
+    image.setAttribute('preserveAspectRatio', 'none');
+    image.setAttribute('href', picture.href);
+    group.append(image);
+    placed.push({ image, before, y });
+  }
+  return { group, width: at, anchor };
+}
+
+/** Width of a line as it is drawn, emoji included; null if it can't be measured. */
+function lineWidth(text: Element, root: Element, fonts: Fonts): number | null {
+  return placeEmoji(text, root, fonts, [])?.width ?? naturalWidth(text, root, fonts.measure);
 }
 
 /** Width of one <text> at its natural size (not compressed); null if it can't be measured. */
 function naturalWidth(text: Element, root: Element, font: ResvgRenderOptions['font']): number | null {
-  // The ancestor chain (without other content) carries font-family, font-size, font-weight, etc.
-  let probe: Element = text.cloneNode(true) as Element;
+  const probe = text.cloneNode(true) as Element;
   probe.removeAttribute('textLength');
+  const box = textBox(probe, text, root, font);
+  return box && box.right - box.left;
+}
+
+/** What `probe` covers when drawn alone in the place of `text` (`undecorated`: without its underline); null if it can't be measured. */
+function textBox(probe: Element, text: Element, root: Element, font: ResvgRenderOptions['font'], undecorated = false): { left: number; right: number; bottom: number } | null {
+  // The ancestor chain (without other content) carries font-family, font-size, font-weight, etc.
   for (let parent = text.parentElement; parent && parent !== root; parent = parent.parentElement) {
     const wrapper = parent.cloneNode(false) as Element;
     wrapper.removeAttribute('transform');
     wrapper.removeAttribute('clip-path');
+    if (undecorated) wrapper.removeAttribute('text-decoration'); // an underline reaches lower than the letters
     wrapper.append(probe);
     probe = wrapper;
   }
   const svg = `<svg xmlns="${SVG_NS}" width="10" height="10">${probe.outerHTML}</svg>`;
   try {
-    return new Resvg(svg, { font }).getBBox()?.width ?? 0;
+    const box = new Resvg(svg, { font }).getBBox();
+    return box ? { left: box.x, right: box.x + box.width, bottom: box.y + box.height } : { left: 0, right: 0, bottom: 0 };
   } catch {
     return null;
   }
@@ -134,9 +313,10 @@ function naturalWidth(text: Element, root: Element, font: ResvgRenderOptions['fo
 export async function measureTextRows(el: Slide['elements'][number]): Promise<number[]> {
   const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
   root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0]) as unknown as Element);
-  const font = (await fonts()).measure;
+  const available = await fonts();
+  nameFonts(root, available);
   return [...root.querySelectorAll('text')].map((text) =>
-    text.textContent?.trim() ? (naturalWidth(text, root, font) ?? 0) : 0,
+    text.textContent?.trim() ? (lineWidth(text, root, available) ?? 0) : 0,
   );
 }
 
@@ -160,7 +340,7 @@ export async function renderSlideSvg(state: CanvasState, slide: Slide): Promise<
 
   await inlineImages(root);
   const font = await fonts();
-  fitTexts(root, font.measure);
+  fitTexts(root, font);
   return root.outerHTML;
 }
 
@@ -207,9 +387,10 @@ export async function renderSlideAtPng(state: CanvasState, slide: Slide, t: numb
   });
   await inlineImages(root);
   const font = await fonts();
-  fitTexts(root, font.measure);
+  const followEmoji = fitTexts(root, font);
   const travel = travelFor(state);
   for (const part of parts) applyAnimation(part.wrapper, part.el, animationAt(part.el, t, travel, part.words));
+  followEmoji();
   const seen = track ? cameraTransform(cameraAt(track, t), state.width, state.height) : '';
   if (seen) view.setAttribute('transform', seen);
 
@@ -247,7 +428,7 @@ export async function renderElementPng(
   root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0], elements) as unknown as Element);
   await inlineImages(root);
   const font = await fonts();
-  fitTexts(root, font.measure);
+  fitTexts(root, font);
 
   const bbox = new Resvg(root.outerHTML, { font: font.render }).getBBox();
   if (!bbox || !(bbox.width > 0) || !(bbox.height > 0)) return null;
@@ -311,7 +492,7 @@ export async function renderLayerPng(state: CanvasState, slide: Slide, elements:
   }
   await inlineImages(root);
   const font = await fonts();
-  fitTexts(root, font.measure);
+  fitTexts(root, font);
   return new Resvg(root.outerHTML, { font: font.render, fitTo: { mode: 'original' } }).render().asPng();
 }
 
@@ -357,9 +538,10 @@ export async function createMotionRenderer(
   await inlineImages(root);
   const available = await fonts();
   // Text is fitted once, at rest: squeezing does not depend on the animation.
-  fitTexts(root, available.measure);
+  const followEmoji = fitTexts(root, available);
   // Loading every system font costs ~0.1s per frame, so it is done only for scripts that need it.
-  const needsAll = elements.some((el) => NEEDS_SYSTEM_FONTS.test(el.text ?? '') || el.cells?.some((row) => row.some((cell) => NEEDS_SYSTEM_FONTS.test(cell))));
+  // Emoji are pictures by now, so they are not in the text any more.
+  const needsAll = [...root.querySelectorAll('text')].some((text) => NEEDS_SYSTEM_FONTS.test(text.textContent ?? ''));
   const font = needsAll ? available.render : available.measure;
   const travel = travelFor(state);
 
@@ -372,6 +554,7 @@ export async function createMotionRenderer(
       const key = states.map(stateKey).join('|') + '@' + seen;
       if (last && key === lastKey) return last;
       parts.forEach((part, i) => applyAnimation(part.wrapper, part.el, states[i]!));
+      followEmoji();
       if (seen) view.setAttribute('transform', seen);
       else view.removeAttribute('transform');
       last = new Resvg(root.outerHTML, { font, fitTo: { mode: 'original' } }).render().pixels;
@@ -386,7 +569,7 @@ export async function createMotionRenderer(
  * typeface at `size` px. Widths are measured once per text at one size and scaled.
  */
 export async function createTextMeasure(): Promise<(text: string, size: number, bold: boolean, family?: 'sans' | 'serif' | 'mono') => number> {
-  const font = (await fonts()).measure;
+  const available = await fonts();
   const known = new Map<string, number>();
   const REFERENCE = 100;
   return (text, size, bold, family = 'sans') => {
@@ -396,8 +579,9 @@ export async function createTextMeasure(): Promise<(text: string, size: number, 
       const el = { type: 'text', x: 0, y: 0, width: 100000, height: REFERENCE / 0.8, text, bold, fontFamily: family, fill: '#000', align: 'left', animIn: 'none' };
       const root = serverDocument.createElementNS(SVG_NS, 'svg') as unknown as Element;
       root.append(renderElement(el as unknown as Parameters<typeof renderElement>[0]) as unknown as Element);
+      nameFonts(root, available);
       const node = root.querySelector('text');
-      width = (node && naturalWidth(node, root, font)) || text.length * REFERENCE * 0.56;
+      width = (node && lineWidth(node, root, available)) || text.length * REFERENCE * 0.56;
       known.set(key, width);
     }
     return (width * size) / REFERENCE;
