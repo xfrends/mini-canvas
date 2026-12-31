@@ -127,6 +127,8 @@ async function newDesign(page: Page, kind: 'thumbnail' | 'youtube', use: (editor
   await page.locator('#ds-file').setInputFiles({ name: 'style.md', mimeType: 'text/markdown', buffer: Buffer.from(STYLE) });
   await page.locator('#ds-submit').click();
   await expect(page.locator('#ds-dialog')).toBeHidden();
+  // The design is made on the server; when it is there, the editor opens the chat to write in.
+  await expect(page.locator('#input')).toBeFocused();
   await expect(page.locator('body')).toHaveAttribute('data-mode', kind === 'youtube' ? 'video' : 'slides');
 
   await use(new Editor(page));
