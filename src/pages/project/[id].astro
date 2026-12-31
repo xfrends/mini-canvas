@@ -9,6 +9,7 @@ import { loginEnabled } from '../../lib/auth.ts';
 import { PRESETS, readCanvas } from '../../lib/canvas.ts';
 import { MOODS, MOOD_HINTS, MOOD_IDS } from '../../lib/music/styles.ts';
 import { DESIGN_ID_RE, PROJECT_ID_RE, openProject } from '../../lib/designs.ts';
+import '../../styles/player.css';
 import '../../styles/app.css';
 
 export const prerender = false;
@@ -125,7 +126,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <!-- Share link of the active design (share.ts). -->
         <div class="share-link">
           <p class="pop-title">Share link</p>
-          <p class="share-note">Anyone with the link can watch this design as a slideshow, but can't change it.</p>
+          <p class="share-note">Anyone with the link can watch this design, as a slideshow or as a video, but can't change it.</p>
           <div id="share-on" class="share-on" hidden>
             <div class="share-row">
               <input id="share-url" type="text" readonly aria-label="Share link" />
@@ -135,7 +136,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               This link has a local address, so it only opens on this computer. Set <code>CANVAS_PUBLIC_URL</code> to your domain so other people can open it.
             </p>
             <div class="share-row">
-              <a id="share-open" class="btn" target="_blank" rel="noopener">Open slideshow</a>
+              <a id="share-open" class="btn" target="_blank" rel="noopener">Open link</a>
               <button id="share-off" type="button" class="btn">Turn off link</button>
             </div>
           </div>

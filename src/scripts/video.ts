@@ -20,25 +20,19 @@
  *   be cut into scenes at the speaker's pauses.
  * - Music: one background track for the whole video (stored by the server, kept on the design).
  * - Voice-over: a second track, apart from the music; the music is turned down while it plays.
- * - Preview: plays the scenes in the browser. Each scene is stacked the way the export stacks it:
- *   runs of ordinary elements as SVG layers, with <video> elements between them. Animated
- *   elements are moved every frame by the same function the export uses.
+ * - Preview: plays the scenes in the browser (player.ts), in a dialog or on the canvas itself.
  * - Download MP4: the server renders the file with ffmpeg as a background job (lib/video-jobs.ts);
  *   progress is polled here, then the file is downloaded.
  */
 import { saveExport } from './native-app.ts';
-import { animationAt, cameraAt, cameraMatrix, cameraTrack, hasCamera, isAnimated, travelFor, wordCount, type CameraKey, type Ease, type Keyframe, type Resolved } from './animation.ts';
-import { shownSlide } from './morph.ts';
-import { duckAt, fadeAt, musicFileTime, musicSpan } from './audio-mix.ts';
-import { captionElements, type Measure, type Word } from './captions.ts';
-import { getRenderedCanvas, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
+import { type CameraKey, type Ease, type Keyframe } from './animation.ts';
+import { VideoPlayer, isClip } from './player.ts';
+import { musicSpan } from './audio-mix.ts';
+import { type Word } from './captions.ts';
+import { getRenderedCanvas, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState } from './canvas-view.ts';
 import { showCameraGizmo } from './camera-gizmo.ts';
 import { showSubtitleGizmo } from './subtitle-gizmo.ts';
 import { commitSelected, getSelected, getSelectedId, onEditorSync, selectElement } from './editor.ts';
-import { FONT_STACKS, applyAnimation, fitTexts, renderAnimated, renderElement, svgEl } from './render.ts';
-
-/** Must match TRANSITION_SECONDS in lib/canvas.ts. */
-const TRANSITION_MS = 500;
 
 export interface ClipInfo {
   video: string;
@@ -145,7 +139,6 @@ function clock(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}${tenth > 0 && tenth < 10 ? `.${tenth}` : ''}`;
 }
 
-const isClip = (el: CanvasElement) => el.type === 'video' && Boolean(el.video);
 const totalSeconds = (state: CanvasState) => state.slides.reduce((sum, slide) => sum + slide.duration, 0);
 
 // ---------- Transcripts ----------
@@ -905,147 +898,7 @@ export function uploadClip(file: File, query = '', onProgress?: (percent: number
 
 // ---------- Preview ----------
 
-/** An animated element in the preview: its wrapper is moved every frame. */
-interface Part {
-  el: CanvasElement;
-  wrapper: SVGGElement;
-  words: number;
-}
-
-interface Scene {
-  node: HTMLElement;
-  videos: { video: HTMLVideoElement; start: number }[];
-  parts: Part[];
-  /** The part of the scene the camera moves, and the camera's keyframes; null without a camera. */
-  camera: { node: HTMLElement; track: Resolved<'zoom' | 'x' | 'y'>[] } | null;
-}
-
-let measureContext: CanvasRenderingContext2D | null | undefined;
-/** Text widths for the subtitles, measured the way the browser will draw them. */
-const measureText: Measure = (text, size, bold, family = 'sans') => {
-  measureContext ??= document.createElement('canvas').getContext('2d');
-  if (!measureContext) return text.length * size * (family === 'mono' ? 0.62 : 0.56);
-  measureContext.textRendering = 'geometricPrecision'; // as in app.css
-  measureContext.font = `${bold ? 700 : 400} ${size}px ${FONT_STACKS[family] ?? FONT_STACKS.sans}`;
-  return measureContext.measureText(text).width;
-};
-
-/**
- * A slide as stacked layers: SVG for runs of ordinary elements, <video> for each clip. With a
- * camera, what it moves sits in one box that is zoomed and shifted as a whole; pinned elements
- * and the subtitles lie over it. `sceneStart` = the second of the video the scene starts at.
- */
-function buildScene(state: CanvasState, slide: Slide, sceneStart: number, wordsOf: (video: string) => Word[] | undefined): Scene {
-  const node = document.createElement('div');
-  node.className = 'vp-scene';
-  const videos: { video: HTMLVideoElement; start: number }[] = [];
-  const parts: Part[] = [];
-  const moving = hasCamera(slide.camera);
-  let camera: Scene['camera'] = null;
-  if (moving) {
-    const box = document.createElement('div');
-    box.className = 'vp-camera';
-    node.append(box);
-    camera = { node: box, track: cameraTrack(slide.camera ?? []) };
-  }
-
-  const stack = (host: HTMLElement, elements: CanvasElement[]) => {
-    let layer: SVGSVGElement | null = null;
-    for (const el of elements) {
-      if (isClip(el)) {
-        layer = null;
-        const video = document.createElement('video');
-        video.src = el.video;
-        video.poster = el.src;
-        video.muted = Boolean(el.muted);
-        video.playsInline = true;
-        video.preload = 'auto';
-        Object.assign(video.style, {
-          left: `${(el.x / state.width) * 100}%`,
-          top: `${(el.y / state.height) * 100}%`,
-          width: `${(el.width / state.width) * 100}%`,
-          height: `${(el.height / state.height) * 100}%`,
-          opacity: String(el.opacity ?? 1),
-        });
-        host.append(video);
-        videos.push({ video, start: el.trimStart ?? 0 });
-        continue;
-      }
-      if (!layer) {
-        layer = svgEl('svg', { viewBox: `0 0 ${state.width} ${state.height}`, 'aria-hidden': 'true' });
-        host.append(layer);
-      }
-      if (isAnimated(el)) {
-        const wrapper = renderAnimated(el, slide.elements);
-        layer.append(wrapper);
-        parts.push({ el, wrapper, words: el.type === 'text' ? wordCount(el.text ?? '') : 0 });
-      } else {
-        layer.append(renderElement(el, slide.elements));
-      }
-    }
-  };
-  if (camera) {
-    stack(camera.node, slide.elements.filter((el) => !el.pinned));
-    stack(node, slide.elements.filter((el) => el.pinned));
-  } else stack(node, slide.elements);
-
-  // Subtitles: over everything, clips included.
-  const captions = captionElements(state, slide, sceneStart, wordsOf, measureText);
-  if (captions.length > 0) {
-    const top = svgEl('svg', { viewBox: `0 0 ${state.width} ${state.height}`, 'aria-hidden': 'true' });
-    for (const el of captions) {
-      const wrapper = renderAnimated(el, captions);
-      top.append(wrapper);
-      parts.push({ el, wrapper, words: 0 });
-    }
-    node.append(top);
-  }
-  return { node, videos, parts, camera };
-}
-
-interface Playing extends Scene {
-  index: number;
-}
-
-/** Put a scene's animated elements where they are `seconds` into the video. */
-function animate(scene: Playing, seconds: number): void {
-  if (!preview) return;
-  const t = seconds - preview.starts[scene.index]!;
-  const travel = travelFor(preview.state);
-  for (const part of scene.parts) applyAnimation(part.wrapper, part.el, animationAt(part.el, t, travel, part.words));
-  if (scene.camera) {
-    // Shares of the picture, so the same numbers work at any preview size.
-    const m = cameraMatrix(cameraAt(scene.camera.track, t), 100, 100);
-    scene.camera.node.style.transform = `translate(${m.dx.toFixed(4)}%, ${m.dy.toFixed(4)}%) scale(${m.scale.toFixed(5)})`;
-  }
-}
-
-/** A clip of the music or of the voice-over in the preview, with its player. */
-interface Player<C extends { duration: number; start: number; offset: number; length: number; loop?: boolean } = CanvasState['music'][number]> {
-  clip: C;
-  audio: HTMLAudioElement;
-}
-
-let preview: {
-  state: CanvasState;
-  /** Second at which each scene starts. */
-  starts: number[];
-  total: number;
-  /** Position in the video, in seconds, when the clock was last started or stopped. */
-  position: number;
-  /** performance.now() when playback last started; null while paused. */
-  startedAt: number | null;
-  current: Playing | null;
-  /** The previous scene while a transition plays over it (it keeps moving underneath). */
-  leaving: Playing | null;
-  /** The clips of the background music, each with its own player. */
-  music: Player[];
-  /** The clips of the voice-over, each with its own player. */
-  voice: Player<CanvasState['voice'][number]>[];
-  /** Transcripts of the clips and of the voice-over, for the subtitles. */
-  words: Map<string, Word[]>;
-  frame: number;
-} | null = null;
+let preview: VideoPlayer | null = null;
 
 /**
  * True while the preview plays on the canvas itself instead of in its dialog: that is how it
@@ -1071,115 +924,13 @@ export const isPlaying = () => preview !== null && inline && !scrubbing;
 /** Tell the timeline where the video is (or that it stopped there). */
 function reportPlayback(playing: boolean): void {
   if (!preview || !inline || scrubbing) return;
-  const seconds = Math.min(position(), preview.total - 0.001);
-  const scene = sceneAt(seconds);
+  const seconds = Math.min(preview.position, preview.total - 0.001);
+  const scene = preview.sceneAt(seconds);
   document.dispatchEvent(new CustomEvent('mini-canvas:playback', { detail: { playing, scene: scene + 1, second: Math.max(0, seconds - preview.starts[scene]!) } }));
-}
-
-/** Seconds over which the music fades out at the end, unless set (as in the exported file). */
-const MUSIC_FADE_SECONDS = 1;
-
-/** Length of a music clip's file: as the player knows it once loaded, else as stored. */
-const fileSeconds = (audio: HTMLAudioElement, clip: { duration: number }) => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : clip.duration);
-
-/** The seconds of the video a sound clip plays in (audio-mix.ts, as in the exported file). */
-function clipSpan(m: Player<{ duration: number; start: number; offset: number; length: number; loop?: boolean }>): { from: number; until: number } {
-  return musicSpan(m.clip, preview?.total ?? 0, fileSeconds(m.audio, m.clip));
-}
-
-/** Every sound clip of the preview: the music and the voice-over. */
-const players = (): Player<{ duration: number; start: number; offset: number; length: number; loop?: boolean }>[] => (preview ? [...preview.music, ...preview.voice] : []);
-
-/**
- * Keep the loudness in step with the position: every clip fades in and out at its own ends, and
- * the music is turned down while a voice-over clip that ducks it plays (as in the exported file).
- */
-function setMusicVolume(seconds: number): void {
-  if (!preview) return;
-  let duck = 1;
-  for (const v of preview.voice) {
-    const { from, until } = clipSpan(v);
-    const half = (until - from) / 2;
-    const faded = fadeAt(seconds, from, until, Math.min(v.clip.fadeIn ?? 0, half), Math.min(v.clip.fadeOut ?? 0, half));
-    v.audio.volume = Math.max(0, Math.min(1, v.clip.volume * faded));
-    if (v.clip.duck) duck = Math.min(duck, duckAt(seconds, from, until, v.clip.duckLevel));
-  }
-  for (const m of preview.music) {
-    const { from, until } = clipSpan(m);
-    const half = (until - from) / 2;
-    const fades = fadeAt(seconds, from, until, Math.min(m.clip.fadeIn ?? 0, half), Math.min(m.clip.fadeOut ?? MUSIC_FADE_SECONDS, half));
-    m.audio.volume = Math.max(0, Math.min(1, m.clip.volume * fades * duck));
-  }
-}
-
-/** While playing: start each sound clip when the position reaches it, stop it at its end. */
-function runMusic(seconds: number): void {
-  for (const m of players()) {
-    const { from, until } = clipSpan(m);
-    const inside = seconds >= from && seconds < until;
-    if (inside && m.audio.paused) {
-      m.audio.currentTime = musicFileTime(m.clip, seconds, fileSeconds(m.audio, m.clip));
-      void m.audio.play().catch(() => undefined);
-    } else if (!inside && !m.audio.paused) m.audio.pause();
-  }
-}
-
-/** Move the music and the voice-over to the position; outside their time they stay silent. */
-function seekMusic(seconds: number): void {
-  for (const m of players()) {
-    const { from, until } = clipSpan(m);
-    if (seconds >= from && seconds < until) m.audio.currentTime = musicFileTime(m.clip, seconds, fileSeconds(m.audio, m.clip));
-    else m.audio.pause();
-  }
 }
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"></path></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"></path></svg>';
-
-const position = () =>
-  preview ? Math.min(preview.total, preview.position + (preview.startedAt === null ? 0 : (performance.now() - preview.startedAt) / 1000)) : 0;
-
-function sceneAt(seconds: number): number {
-  if (!preview) return 0;
-  let index = 0;
-  for (let i = 0; i < preview.starts.length; i++) if (seconds >= preview.starts[i]!) index = i;
-  return index;
-}
-
-/** Show scene `index` at `seconds` into the video; `withTransition` plays its transition over the old scene. */
-function enterScene(index: number, seconds: number, withTransition: boolean): void {
-  if (!preview) return;
-  const slide = shownSlide(preview.state.slides, index, preview.state);
-  const old = preview.current;
-  const words = preview.words;
-  const scene = buildScene(preview.state, slide, preview.starts[index]!, (video) => words.get(video));
-  const { node, videos } = scene;
-  stage.append(node);
-  node.querySelectorAll('svg').forEach((svg) => fitTexts(svg));
-  const into = Math.max(0, seconds - preview.starts[index]!);
-  for (const { video, start } of videos) {
-    video.currentTime = start + into;
-    if (preview.startedAt !== null) void video.play().catch(() => undefined);
-  }
-  preview.current = { ...scene, index };
-  animate(preview.current, seconds);
-
-  const transition = withTransition && index > 0 && slide.transition !== 'morph' ? slide.transition : 'none'; // a morph is in the scene itself
-  preview.leaving?.node.remove();
-  preview.leaving = null;
-  if (old && transition !== 'none') {
-    node.classList.add(transition === 'slide' ? 'vp-in-slide' : 'vp-in-fade');
-    if (transition === 'slide') old.node.classList.add('vp-out-slide');
-    // The old scene keeps playing under the transition, as in the exported file.
-    preview.leaving = old;
-    setTimeout(() => {
-      old.node.remove();
-      if (preview?.leaving === old) preview.leaving = null;
-    }, TRANSITION_MS);
-  } else {
-    old?.node.remove();
-  }
-}
 
 function showTime(seconds: number): void {
   if (!preview) return;
@@ -1187,46 +938,16 @@ function showTime(seconds: number): void {
   if (document.activeElement !== seekInput) seekInput.value = String(Math.round((seconds / preview.total) * 1000));
 }
 
-function tick(): void {
-  if (!preview) return;
-  const seconds = position();
-  if (seconds >= preview.total) {
-    if (inline) return closePreview();
-    pausePreview();
-    showTime(preview.total);
-    return;
-  }
-  const index = sceneAt(seconds);
-  if (index !== preview.current?.index) enterScene(index, seconds, index === (preview.current?.index ?? -1) + 1);
-  else if (preview.current) animate(preview.current, seconds);
-  if (preview.leaving) animate(preview.leaving, seconds);
-  setMusicVolume(seconds);
-  runMusic(seconds);
-  showTime(seconds);
-  reportPlayback(true);
-  preview.frame = requestAnimationFrame(tick);
-}
-
 function playPreview(): void {
-  if (!preview || preview.startedAt !== null) return;
-  if (preview.position >= preview.total) seekPreview(0); // at the end: start over
-  preview.startedAt = performance.now();
-  for (const { video } of preview.current?.videos ?? []) void video.play().catch(() => undefined);
-  seekMusic(preview.position);
-  setMusicVolume(preview.position);
-  runMusic(preview.position);
+  if (!preview || preview.playing) return;
+  preview.play();
   playButton.innerHTML = PAUSE_ICON;
   playButton.setAttribute('aria-label', 'Pause');
-  preview.frame = requestAnimationFrame(tick);
 }
 
 function pausePreview(): void {
   if (!preview) return;
-  preview.position = position();
-  preview.startedAt = null;
-  cancelAnimationFrame(preview.frame);
-  stage.querySelectorAll('video').forEach((video) => video.pause());
-  for (const m of players()) m.audio.pause();
+  preview.pause();
   playButton.innerHTML = PLAY_ICON;
   playButton.setAttribute('aria-label', 'Play');
 }
@@ -1234,15 +955,7 @@ function pausePreview(): void {
 /** Jump to a position; the scene there is shown without its transition. */
 function seekPreview(seconds: number): void {
   if (!preview) return;
-  const playing = preview.startedAt !== null;
-  preview.position = Math.max(0, Math.min(seconds, preview.total));
-  if (playing) preview.startedAt = performance.now();
-  stage.replaceChildren();
-  preview.current = preview.leaving = null;
-  seekMusic(preview.position);
-  setMusicVolume(preview.position);
-  if (playing) runMusic(preview.position);
-  enterScene(sceneAt(Math.min(preview.position, preview.total - 0.001)), preview.position, false);
+  preview.seek(seconds);
   showTime(preview.position);
 }
 
@@ -1270,24 +983,17 @@ export async function openPreview(at?: number, paused = false): Promise<void> {
     );
     if (preview) return; // opened twice while loading
   }
-  const starts: number[] = [];
-  let total = 0;
-  for (const slide of state.slides) {
-    starts.push(total);
-    total += slide.duration;
-  }
-  const music = state.music.map((clip) => {
-    const audio = new Audio(clip.src);
-    audio.preload = 'auto';
-    audio.loop = Boolean(clip.loop); // starts again by itself when its file ends before the clip
-    return { clip, audio };
+  preview = new VideoPlayer(stage, state, words, {
+    onFrame: (seconds) => {
+      showTime(seconds);
+      reportPlayback(true);
+    },
+    onEnd: () => {
+      if (inline) return closePreview();
+      pausePreview();
+      showTime(preview!.total);
+    },
   });
-  const voice = state.voice.map((clip) => {
-    const audio = new Audio(clip.src);
-    audio.preload = 'auto';
-    return { clip, audio };
-  });
-  preview = { state, starts, total, position: 0, startedAt: null, current: null, leaving: null, music, voice, words, frame: 0 };
   inline = !timelinePanel.hidden;
   if (inline) {
     // On the canvas: the player lies exactly over it until the video is stopped.
@@ -1310,7 +1016,7 @@ export async function openPreview(at?: number, paused = false): Promise<void> {
     dialog.showModal();
   }
   // Start from the scene being edited.
-  seekPreview(at ?? starts[state.activeSlide - 1] ?? 0);
+  seekPreview(at ?? preview.starts[state.activeSlide - 1] ?? 0);
   scrubbing = paused && inline;
   stage.classList.toggle('vp-scrub', scrubbing);
   if (!paused) playPreview();
@@ -1330,14 +1036,7 @@ export async function scrubTo(seconds: number): Promise<void> {
     scrubOpening = false;
   }
   if (!preview || !scrubbing) return;
-  const at = Math.max(0, Math.min(scrubWanted, preview.total - 0.001));
-  if (preview.current && sceneAt(at) === preview.current.index) {
-    // Same scene: only the moment changes.
-    preview.position = at;
-    const into = at - preview.starts[preview.current.index]!;
-    for (const { video, start } of preview.current.videos) video.currentTime = start + into;
-    animate(preview.current, at);
-  } else seekPreview(at);
+  preview.show(scrubWanted);
 }
 
 /** The element that was selected when the video took over the canvas; nothing is selected while it shows. */
@@ -1356,10 +1055,8 @@ export function closePreview(): void {
     stage.removeAttribute('title');
     dialog.prepend(stage);
   }
-  for (const m of players()) m.audio.removeAttribute('src'); // stop loading the sound
-
+  preview.close();
   preview = null;
-  stage.replaceChildren(); // also stops and frees the <video> elements
   if (dialog.open) dialog.close();
   document.dispatchEvent(new CustomEvent('mini-canvas:preview-closed'));
 }
@@ -1566,7 +1263,7 @@ export function initVideo(): void {
   transcriptSave.addEventListener('click', () => void saveTranscript());
 
   previewButton.addEventListener('click', () => void openPreview());
-  playButton.addEventListener('click', () => (preview?.startedAt === null ? playPreview() : pausePreview()));
+  playButton.addEventListener('click', () => (preview?.playing === false ? playPreview() : pausePreview()));
   seekInput.addEventListener('input', () => preview && seekPreview((Number(seekInput.value) / 1000) * preview.total));
   closeButton.addEventListener('click', closePreview);
   // Playing on the canvas: a click on the picture, or Esc, stops there.
@@ -1586,7 +1283,7 @@ export function initVideo(): void {
   dialog.addEventListener('keydown', (event) => {
     if (event.key !== ' ' || event.target === closeButton) return;
     event.preventDefault();
-    if (preview?.startedAt === null) playPreview();
+    if (preview?.playing === false) playPreview();
     else pausePreview();
   });
 

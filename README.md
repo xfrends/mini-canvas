@@ -328,11 +328,17 @@ the **Share link**.
   space, a click or a swipe; a bar at the bottom left (shown while the mouse moves) has the slide
   list, full screen (`F`), a pointer (`L`) and auto-play; `B` and `W` make the screen black or white, a
   number and Enter goes to a slide, and `#3` at the end of the address opens slide 3. Fade and slide
-  transitions are shown. `/s/<token>/all` lists all slides, to look through or download. The contents always
+  transitions are shown.
+  A design that is a **video** (scenes in a video size, or anything with motion, a camera, a clip,
+  sound or subtitles) plays there instead, straight from the canvas: no file is rendered. The page has
+  play and pause (space, or a click), a seek bar, sound (`M`) and full screen (`F`), and no tool to
+  edit; `?slides` shows its scenes as slides. The files a shared video plays are served under
+  `/s/<token>/files/`, only those the design uses, and only while the link is on.
+  `/s/<token>/all` lists all slides, to look through or download. The contents always
   follow the latest canvas, and the design title is shown there too. **Turn off link** makes
   the old address invalid. To make it reachable from outside this computer: set `CANVAS_PUBLIC_URL`
-  to your domain, list its host in `CANVAS_ALLOWED_HOSTS`, and forward `/s/*` in the reverse
-  proxy (see the reverse proxy section below).
+  to your domain, list its host in `CANVAS_ALLOWED_HOSTS`, and forward `/s/*` and `/_astro/*`
+  (the script and fonts of shared videos) in the reverse proxy (see the reverse proxy section below).
 
 | Preset      | Size        | Use               |
 | ----------- | ----------- | ----------------- |
@@ -779,7 +785,7 @@ which handles HTTPS certificates itself and only forwards `/api/v1`:
 ```caddyfile
 canvas.example.com {
 	# Only the API is exposed; the UI and other endpoints are not.
-	# For share links, add /s/* to this path list.
+	# For share links, add /s/* and /_astro/* to this path list.
 	@api path /api/v1 /api/v1/*
 	handle @api {
 		# Optional but recommended: only accept your n8n/Hermes server's IP.
@@ -1003,7 +1009,8 @@ src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation fra
 src/scripts/animation.ts element animation, motion keyframes and the camera as pure functions of time (shared by preview and export)
 src/lib/video-jobs.ts   video export as a background job with progress
 src/lib/pptx/           importing a PowerPoint file: package, colors, outlines, text layout, tables, charts
-src/pages/s/[token]/    the share link: slideshow, all slides, one slide as a PNG
+src/pages/s/[token]/    the share link: slideshow or video, all slides, one slide as a PNG, a video's files
+src/scripts/player.ts   plays a design as a video in the browser (the editor's Play, and shared videos)
 src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
 src/pages/api/          chat.ts, canvas.ts, designs.ts, projects.ts, upload.ts, library.ts, uploads/[name].ts

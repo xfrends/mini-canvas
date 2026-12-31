@@ -1,6 +1,7 @@
 ---
 /**
- * The share link: a design as a slideshow that fills the window, the way Google Slides presents.
+ * The share link. A design that is a video plays (components/SharePlayer.astro), unless ?slides asks for
+ * its slides; any other one is a slideshow that fills the window, the way Google Slides presents: this file.
  * View-only and with no sign-in; it always shows the current canvas content. Styles and script are
  * inline so this page needs no other assets (a reverse proxy only has to forward /s/*).
  *
@@ -10,7 +11,9 @@
  *   L: pointer
  */
 import { originOf } from '../../../lib/api-v1.ts';
+import SharePlayer from '../../../components/SharePlayer.astro';
 import { UNTITLED, readSharedDesign } from '../../../lib/designs.ts';
+import { playsAsVideo } from '../../../lib/shared-video.ts';
 
 export const prerender = false;
 
@@ -26,12 +29,13 @@ const { design, canvas } = shared;
 const title = design.title === UNTITLED ? 'Mini Canvas' : design.title;
 const count = canvas.slides.length;
 const base = `/s/${token}`;
+const isVideo = playsAsVideo(canvas);
 /** A morph needs the elements themselves, so here it is a fade. */
 const enter = canvas.slides.map((slide) => (slide.transition === 'morph' ? 'fade' : slide.transition)).join(' ');
 Astro.response.headers.set('cache-control', 'no-store');
 ---
 
-<!doctype html>
+{isVideo && !Astro.url.searchParams.has('slides') ? <SharePlayer title={title} base={base} origin={originOf(Astro.request, Astro.url)} canvas={canvas} /> : (
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -46,6 +50,174 @@ Astro.response.headers.set('cache-control', 'no-store');
     <meta property="og:image:width" content={String(canvas.width)} />
     <meta property="og:image:height" content={String(canvas.height)} />
     <meta name="twitter:card" content="summary_large_image" />
+    <style is:inline>
+      :root {
+        font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #000;
+        color: #fff;
+      }
+
+      #stage,
+      #cover {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        touch-action: pan-y pinch-zoom;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      /* As large as fits, black around it. */
+      .slide {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        -webkit-touch-callout: none;
+      }
+
+      .waiting #stage {
+        cursor: progress;
+      }
+
+      .hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+
+      #bar {
+        position: fixed;
+        left: calc(16px + env(safe-area-inset-left));
+        bottom: calc(16px + env(safe-area-inset-bottom));
+        display: flex;
+        align-items: center;
+        max-width: calc(100vw - 32px);
+        padding: 4px;
+        border-radius: 10px;
+        background: rgb(32 33 36 / 0.88);
+        box-shadow: 0 2px 12px rgb(0 0 0 / 0.45);
+        transition: opacity 0.25s;
+      }
+
+      .idle #bar:not(:focus-within) {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .idle {
+        cursor: none;
+      }
+
+      #bar button,
+      #bar select,
+      #bar a {
+        height: 36px;
+        min-width: 36px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      #bar a {
+        display: grid;
+        place-items: center;
+        text-decoration: none;
+      }
+
+      #bar option {
+        background: #202124;
+        color: #fff;
+      }
+
+      #bar :is(button, select, a):hover,
+      #bar [aria-pressed='true'] {
+        background: rgb(255 255 255 / 0.16);
+      }
+
+      #bar button:disabled {
+        background: transparent;
+        opacity: 0.35;
+        cursor: default;
+      }
+
+      #bar :focus-visible {
+        outline: 2px solid #8ab4f8;
+        outline-offset: -2px;
+      }
+
+      #bar svg {
+        display: block;
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .laser #stage {
+        cursor: none;
+      }
+
+      #dot {
+        position: fixed;
+        top: -7px;
+        left: -7px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #ff2d2d;
+        box-shadow: 0 0 12px 4px rgb(255 45 45 / 0.7);
+        pointer-events: none;
+      }
+
+      .plain {
+        position: fixed;
+        right: 16px;
+        bottom: 0;
+      }
+
+      .plain a {
+        color: #8ab4f8;
+      }
+
+      /* On a phone: the parts that matter there. */
+      @media (max-width: 560px) {
+        #laser,
+        #bar label {
+          display: none;
+        }
+      }
+    </style>
   </head>
   <body data-base={base} data-count={count} data-enter={enter}>
     <h1 class="hidden">{title}</h1>
@@ -79,6 +251,7 @@ Astro.response.headers.set('cache-control', 'no-store');
           {[2, 3, 5, 10, 15, 30, 60].map((s) => <option value={s}>Every {s} s</option>)}
         </select>
       </label>
+      {isVideo && <a href={base} title="Play it as a video">Play</a>}
       <a href={`${base}/all`} title="All slides, to look through or download">All slides</a>
     </nav>
     <noscript><p class="plain"><a href={`${base}/all`}>Show all slides</a></p></noscript>
@@ -252,172 +425,4 @@ Astro.response.headers.set('cache-control', 'no-store');
     </script>
   </body>
 </html>
-
-<style is:inline>
-  :root {
-    font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-    color-scheme: dark;
-  }
-
-  * {
-    box-sizing: border-box;
-  }
-
-  [hidden] {
-    display: none !important;
-  }
-
-  html,
-  body {
-    height: 100%;
-    margin: 0;
-    overflow: hidden;
-    background: #000;
-    color: #fff;
-  }
-
-  #stage,
-  #cover {
-    position: fixed;
-    inset: 0;
-    overflow: hidden;
-    touch-action: pan-y pinch-zoom;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  /* As large as fits, black around it. */
-  .slide {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    -webkit-touch-callout: none;
-  }
-
-  .waiting #stage {
-    cursor: progress;
-  }
-
-  .hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  #bar {
-    position: fixed;
-    left: calc(16px + env(safe-area-inset-left));
-    bottom: calc(16px + env(safe-area-inset-bottom));
-    display: flex;
-    align-items: center;
-    max-width: calc(100vw - 32px);
-    padding: 4px;
-    border-radius: 10px;
-    background: rgb(32 33 36 / 0.88);
-    box-shadow: 0 2px 12px rgb(0 0 0 / 0.45);
-    transition: opacity 0.25s;
-  }
-
-  .idle #bar:not(:focus-within) {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .idle {
-    cursor: none;
-  }
-
-  #bar button,
-  #bar select,
-  #bar a {
-    height: 36px;
-    min-width: 36px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  #bar a {
-    display: grid;
-    place-items: center;
-    text-decoration: none;
-  }
-
-  #bar option {
-    background: #202124;
-    color: #fff;
-  }
-
-  #bar :is(button, select, a):hover,
-  #bar [aria-pressed='true'] {
-    background: rgb(255 255 255 / 0.16);
-  }
-
-  #bar button:disabled {
-    background: transparent;
-    opacity: 0.35;
-    cursor: default;
-  }
-
-  #bar :focus-visible {
-    outline: 2px solid #8ab4f8;
-    outline-offset: -2px;
-  }
-
-  #bar svg {
-    display: block;
-    width: 20px;
-    height: 20px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .laser #stage {
-    cursor: none;
-  }
-
-  #dot {
-    position: fixed;
-    top: -7px;
-    left: -7px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: #ff2d2d;
-    box-shadow: 0 0 12px 4px rgb(255 45 45 / 0.7);
-    pointer-events: none;
-  }
-
-  .plain {
-    position: fixed;
-    right: 16px;
-    bottom: 0;
-  }
-
-  .plain a {
-    color: #8ab4f8;
-  }
-
-  /* On a phone: the parts that matter there. */
-  @media (max-width: 560px) {
-    #laser,
-    #bar label {
-      display: none;
-    }
-  }
-</style>
+)}
