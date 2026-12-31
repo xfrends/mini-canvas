@@ -6,6 +6,7 @@
  */
 import { originOf } from '../../../lib/api-v1.ts';
 import { UNTITLED, readSharedDesign } from '../../../lib/designs.ts';
+import { playsAsVideo } from '../../../lib/shared-video.ts';
 
 export const prerender = false;
 
@@ -49,7 +50,7 @@ Astro.response.headers.set('cache-control', 'no-store');
     <main class:list={{ row: portrait && count > 1 }} style={`--max: ${maxWidth}px; --col: ${column}px`}>
       <header>
         <h1>{title}</h1>
-        <p>{count > 1 ? `${count} slides · ` : ''}{canvas.width} × {canvas.height} · <a href={base}>Slideshow</a></p>
+        <p>{count > 1 ? `${count} slides · ` : ''}{canvas.width} × {canvas.height} · <a href={base}>{playsAsVideo(canvas) ? 'Play video' : 'Slideshow'}</a></p>
       </header>
       <div class="slides">
       {

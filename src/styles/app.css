@@ -646,12 +646,6 @@ body.resizing {
   cursor: default;
 }
 
-/* Text of a design: some browsers round every letter to whole pixels, which makes a line longer or
-   shorter than the server draws it. */
-svg text {
-  text-rendering: geometricPrecision;
-}
-
 /* Choosing the picture that takes the place of one on the canvas. */
 .upload-replace {
   display: flex;
@@ -4267,7 +4261,7 @@ body.resizing-rows {
   opacity: 0.8;
 }
 
-/* ---------- Video preview ---------- */
+/* ---------- Video preview (what it plays: player.css) ---------- */
 
 .video-preview {
   max-width: none;
@@ -4280,72 +4274,6 @@ body.resizing-rows {
 
 .video-preview::backdrop {
   background: rgb(0 0 0 / 0.85);
-}
-
-.vp-stage {
-  position: relative;
-  overflow: hidden;
-  border-radius: 6px;
-  background: #000;
-}
-
-/* A scene fills the stage; its layers (SVG runs and clips) are stacked in canvas order. */
-.vp-scene {
-  position: absolute;
-  inset: 0;
-  background: #fff;
-}
-
-.vp-scene > svg,
-.vp-camera > svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-/* What the scene's camera moves: zoomed and shifted as one picture (video.ts). */
-.vp-camera {
-  position: absolute;
-  inset: 0;
-  transform-origin: 0 0;
-}
-
-.vp-scene > video,
-.vp-camera > video {
-  position: absolute;
-  object-fit: cover; /* center-cropped to its box, like an image */
-}
-
-/* 0.5s: must match TRANSITION_SECONDS (lib/canvas.ts) and TRANSITION_MS (video.ts). */
-.vp-in-fade {
-  animation: vp-fade 0.5s linear;
-}
-
-.vp-in-slide {
-  animation: vp-slide-in 0.5s linear;
-}
-
-.vp-out-slide {
-  animation: vp-slide-out 0.5s linear forwards;
-}
-
-@keyframes vp-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes vp-slide-in {
-  from {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes vp-slide-out {
-  to {
-    transform: translateX(-100%);
-  }
 }
 
 .vp-bar {

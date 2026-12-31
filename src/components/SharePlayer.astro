@@ -1,0 +1,284 @@
+---
+/**
+ * The page behind a share link when the design is a video: it plays in the browser, as with Play in the
+ * editor, without a rendered file and without any tool to edit (scripts/share-player.ts).
+ */
+import '../styles/player.css';
+import { sharedVideo } from '../lib/shared-video.ts';
+import type { CanvasState } from '../lib/canvas.ts';
+
+interface Props {
+  title: string;
+  base: string;
+  /** Address of the site, for the picture in a chat message. */
+  origin: string;
+  canvas: CanvasState;
+}
+const { title, base, origin, canvas } = Astro.props;
+// "<" is written as an escape, so that no text of the design can end the script element.
+const data = JSON.stringify(await sharedVideo(canvas, base)).replaceAll('<', '\\u003c');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#000000" />
+    <title>{title}</title>
+    <meta property="og:title" content={title} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content={`${origin}${base}/1.png`} />
+    <meta property="og:image:width" content={String(canvas.width)} />
+    <meta property="og:image:height" content={String(canvas.height)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body class="share-player" style={`--ratio: ${canvas.width / canvas.height}`}>
+    <h1 class="sr">{title}</h1>
+    <main id="stage" class="vp-stage"></main>
+    <div id="spinner" aria-hidden="true"></div>
+    <button type="button" id="start" aria-label="Play" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg>
+    </button>
+    <div id="bar" role="group" aria-label="Video">
+      <button type="button" id="play" aria-label="Play" title="Play (Space)" disabled>
+        <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg>
+        <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg>
+      </button>
+      <span id="time">0:00</span>
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video" disabled />
+      <button type="button" id="mute" aria-label="Mute" title="Mute (M)" aria-pressed="false">
+        <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"></path><path class="i-loud" d="M16.5 9a4 4 0 010 6M19 6.5a8 8 0 010 11"></path><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5"></path></svg>
+      </button>
+      <button type="button" id="full" aria-label="Full screen" title="Full screen (F)" aria-pressed="false">
+        <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"></path></svg>
+      </button>
+      <a href={`${base}?slides`} title="Go through the scenes as slides">Slides</a>
+    </div>
+    <noscript><p><a href={`${base}/all`}>Show all slides</a></p></noscript>
+    <script type="application/json" id="video-data" is:inline set:html={data} />
+    <script>
+      import '../scripts/share-player.ts';
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  .share-player {
+    height: 100dvh;
+    margin: 0;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: #000;
+    color: #fff;
+    color-scheme: dark;
+    font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .share-player * {
+    box-sizing: border-box;
+  }
+
+  .share-player [hidden] {
+    display: none !important;
+  }
+
+  .share-player .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* As large as fits, black around it. */
+  .share-player #stage {
+    width: min(100vw, calc(100dvh * var(--ratio)));
+    aspect-ratio: var(--ratio);
+    border-radius: 0;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+
+  .share-player.idle,
+  .share-player.idle #stage {
+    cursor: none;
+  }
+
+  .share-player svg {
+    fill: currentColor;
+  }
+
+  .share-player #start {
+    position: fixed;
+    inset: 0;
+    width: 84px;
+    height: 84px;
+    margin: auto;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(20 21 24 / 0.78);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.15s;
+  }
+
+  .share-player #start:hover {
+    background: rgb(20 21 24 / 0.95);
+  }
+
+  .share-player #start:active {
+    transform: scale(0.96);
+  }
+
+  .share-player #start:disabled {
+    visibility: hidden;
+  }
+
+  .share-player #start svg {
+    width: 44px;
+    height: 44px;
+  }
+
+  .share-player #bar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    translate: -50% 0;
+    width: min(760px, 100vw - 24px);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px;
+    border-radius: 12px;
+    background: rgb(32 33 36 / 0.88);
+    box-shadow: 0 2px 12px rgb(0 0 0 / 0.45);
+    transition: opacity 0.25s;
+  }
+
+  .share-player.idle #bar {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .share-player #bar :is(button, a) {
+    height: 40px;
+    min-width: 40px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .share-player #bar :is(button, a):hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  .share-player :focus-visible {
+    outline: 2px solid #8ab4f8;
+    outline-offset: 1px;
+  }
+
+  .share-player #bar svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+
+  .share-player #bar .line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .share-player.playing .i-play,
+  .share-player:not(.playing) .i-pause,
+  .share-player.muted .i-loud,
+  .share-player:not(.muted) .i-mute {
+    display: none !important;
+  }
+
+  .share-player #time {
+    padding: 0 6px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .share-player #seek {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    margin: 0 6px;
+    appearance: none;
+    background: linear-gradient(to right, #fff var(--done, 0%), rgb(255 255 255 / 0.3) var(--done, 0%)) center / 100% 4px no-repeat;
+    cursor: pointer;
+  }
+
+  .share-player #seek::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .share-player #seek::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .share-player #spinner {
+    position: fixed;
+    inset: 0;
+    width: 48px;
+    height: 48px;
+    margin: auto;
+    border: 4px solid rgb(255 255 255 / 0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: share-spin 0.9s linear infinite;
+  }
+
+  .share-player.ready:not(.waiting) #spinner {
+    display: none;
+  }
+
+  @keyframes share-spin {
+    to {
+      rotate: 1turn;
+    }
+  }
+
+  .share-player noscript p {
+    position: fixed;
+    inset: auto 0 80px;
+    text-align: center;
+  }
+
+  .share-player noscript a {
+    color: #8ab4f8;
+  }
+</style>

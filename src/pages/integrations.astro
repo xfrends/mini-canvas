@@ -128,7 +128,7 @@ through chat ("make the title shorter", "convert this to IG Reels size").
 ## Share links (no API key)
 A person can turn on a share link for a design in the app (Share -> Share link). It cannot be
 created through the API, but if I give you one, it works without any header:
-- GET ${origin}/s/<token>          -> a view-only slideshow in the browser (#3 at the end opens slide 3)
+- GET ${origin}/s/<token>          -> a view-only page: a slideshow (#3 at the end opens slide 3), or a player when the design is a video
 - GET ${origin}/s/<token>/all      -> a view-only web page with all slides
 - GET ${origin}/s/<token>/<n>.png  -> slide n as PNG (add ?download=1 to download instead of display)
 These always show the current state of the design and stop working when the link is turned off.
@@ -582,7 +582,7 @@ CANVAS_API_KEY=a-long-random-string`;
             <code>{origin}/s/&lt;token&gt;</code> that needs no key and no sign-in.
           </p>
           <ul>
-            <li>The page is a slideshow that fills the window and always shows the current canvas; add <code>#3</code> to open slide 3. <code>/s/&lt;token&gt;/all</code> lists every slide.</li>
+            <li>The page is a slideshow that fills the window and always shows the current canvas; add <code>#3</code> to open slide 3. A design that is a video plays there, without rendering a file. <code>/s/&lt;token&gt;/all</code> lists every slide.</li>
             <li>Each slide is also a plain image at <code>/s/&lt;token&gt;/1.png</code>, <code>/2.png</code>, …, which you can use in an <code>&lt;img&gt;</code> tag, a chat message or an email. Add <code>?download=1</code> to force a download.</li>
             <li>Turning the link off in the editor makes the address stop working at once.</li>
           </ul>

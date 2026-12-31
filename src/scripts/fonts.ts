@@ -3,33 +3,14 @@
  * so a design has the same letters on every computer and phone, and in every download.
  */
 import { onCanvasChange } from './canvas-view.ts';
-import { FONT_STACKS, fitTexts } from './render.ts';
-
-const FILES = import.meta.glob<string>('../../fonts/*.ttf', { query: '?url&no-inline', import: 'default', eager: true });
-
-interface Face {
-  family: string;
-  weight: '400' | '700';
-  style: 'normal' | 'italic';
-  url: string;
-}
-
-/** "LiberationSerif-BoldItalic.ttf" -> Liberation Serif, bold, italic. */
-const FACES = Object.entries(FILES).map(([file, url]): Face => {
-  const [family, look] = file.slice(file.lastIndexOf('/') + 1, -'.ttf'.length).split('-') as [string, string];
-  return { family: family.replace(/(?<=[a-z])(?=[A-Z])/g, ' '), weight: look.startsWith('Bold') ? '700' : '400', style: look.endsWith('Italic') ? 'italic' : 'normal', url };
-});
-
-const familyOf = (stack: string) => stack.split(',')[0]!.replaceAll('"', '').trim();
+import { FACES, addFonts, familyOf, loadFonts } from './faces.ts';
 
 /** Tell the browser about the fonts (it fetches one when it is used), and fit texts again when one arrives. */
 export function initFonts(): void {
-  for (const { family, weight, style, url } of FACES) document.fonts.add(new FontFace(family, `url("${url}")`, { weight, style }));
-  document.fonts.addEventListener('loadingdone', () => fitTexts(document));
+  addFonts();
   // The subtitles of the preview are measured before they are drawn, so their font must be there already.
   onCanvasChange((state) => {
-    if (!state.captions) return;
-    for (const weight of [400, 700]) void document.fonts.load(`${weight} 16px "${familyOf(FONT_STACKS[state.captions.font ?? 'sans'])}"`);
+    if (state.captions) void loadFonts([state.captions.font ?? 'sans']);
   });
 }
 
@@ -59,7 +40,7 @@ function dataUrl(url: string): Promise<string> {
 
 /** The fonts the texts in `root` use, as CSS that holds the fonts themselves: an SVG drawn as a picture cannot load any. */
 export async function embeddedFonts(root: Element): Promise<string> {
-  const used = new Set<Face>();
+  const used = new Set<(typeof FACES)[number]>();
   for (const text of root.querySelectorAll('text')) {
     const inherited = (name: string) => text.closest(`[${name}]`)?.getAttribute(name) ?? '';
     const family = familyOf(inherited('font-family'));
