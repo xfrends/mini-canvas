@@ -649,6 +649,35 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
               <div class="toolbar" role="toolbar" aria-label="Edit canvas">
                 <span id="edit-hint" class="muted edit-hint">Select an element to edit, or add one from the menu</span>
 
+                <!-- Controls for several selected elements (toolbar.ts). -->
+                <div id="tb-many" class="tool-group context" hidden>
+                  <span id="tb-count" class="tb-count" aria-live="polite"></span>
+                  <button type="button" class="tool" data-arrange="left" title="Align left" aria-label="Align left">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16M8 6h11v4H8zM8 14h7v4H8z"></path></svg>
+                  </button>
+                  <button type="button" class="tool" data-arrange="center" title="Align centers" aria-label="Align centers">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 10v4M12 18v3M5 6h14v4H5zM8 14h8v4H8z"></path></svg>
+                  </button>
+                  <button type="button" class="tool" data-arrange="right" title="Align right" aria-label="Align right">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v16M5 6h11v4H5zM9 14h7v4H9z"></path></svg>
+                  </button>
+                  <button type="button" class="tool" data-arrange="top" title="Align tops" aria-label="Align tops">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16M6 8h4v11H6zM14 8h4v7h-4z"></path></svg>
+                  </button>
+                  <button type="button" class="tool" data-arrange="middle" title="Align middles" aria-label="Align middles">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3M10 12h4M18 12h3M6 5h4v14H6zM14 8h4v8h-4z"></path></svg>
+                  </button>
+                  <button type="button" class="tool" data-arrange="bottom" title="Align bottoms" aria-label="Align bottoms">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M6 5h4v11H6zM14 9h4v7h-4z"></path></svg>
+                  </button>
+                  <button type="button" class="tool" data-arrange="spread-x" title="Equal space between, sideways (3 or more)" aria-label="Equal space between, sideways (3 or more)">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16M20 4v16M9.5 8h5v8h-5z"></path></svg>
+                  </button>
+                  <button type="button" class="tool" data-arrange="spread-y" title="Equal space between, up and down (3 or more)" aria-label="Equal space between, up and down (3 or more)">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16M4 20h16M8 9.5h8v5H8z"></path></svg>
+                  </button>
+                </div>
+
                 <!-- Controls for the selected element. -->
                 <div id="tb-context" class="tool-group context" hidden>
                   <!-- Text only: font + size -->
@@ -808,6 +837,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
   <button id="edit-connect" type="button" class="tool small" title="Connect to another element" aria-label="Connect to another element" aria-pressed="false">
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><path d="M8 16l8-8"></path></svg>
   </button>
+                  <!-- For fingers, which have no Shift: taps add elements to the selection (editor.ts). -->
+                  <button id="edit-more" type="button" class="tool small" title="Select more elements" aria-label="Select more elements" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M4 14v-2M12 4h2M18 4h1a1 1 0 0 1 1 1v3M4 18v1a1 1 0 0 0 1 1h3M17 13v8M13 17h8"></path></svg>
+                  </button>
                   <button id="edit-duplicate" type="button" class="tool small" title="Duplicate (Ctrl+D)" aria-label="Duplicate">
                     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h8"></path></svg>
                   </button>

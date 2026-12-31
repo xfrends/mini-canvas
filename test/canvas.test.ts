@@ -1,7 +1,7 @@
 /** Changing the canvas: the rules the editor and the agent share, effects, clicks, morph and undo. */
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { CanvasError, addElement, addSlide, deleteElement, elementInputSchema, readCanvas, splitScene, stepHistory, updateElement } from '../src/lib/canvas.ts';
+import { CanvasError, addElement, addElements, addSlide, deleteElement, deleteElements, elementInputSchema, readCanvas, splitScene, stepHistory, updateElement, updateElements } from '../src/lib/canvas.ts';
 import { addClick, addCursor, addEffect } from '../src/lib/effects.ts';
 import { lintSlide } from '../src/lib/lint.ts';
 import { POST } from '../src/pages/api/canvas.ts';
@@ -35,6 +35,33 @@ test('undo and redo', async () => {
   assert.equal((await find('card')).x, 300);
   assert.equal(await stepHistory('redo'), true);
   assert.equal((await find('card')).x, 400);
+});
+
+test('several elements change in one step, or not at all', async () => {
+  await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
+  const shadow = (await effects())[0]!;
+  await updateElements([{ id: 'card', patch: { x: 350 } }, { id: 'button', patch: { x: 650 } }]);
+  assert.deepEqual([(await find('card')).x, (await find('button')).x, (await find(shadow.id)).x], [350, 650, shadow.x + 50]);
+  await updateElements([{ id: 'card', patch: { x: 360 } }, { id: shadow.id, patch: { x: shadow.x + 60 } }]);
+  assert.equal((await find(shadow.id)).x, shadow.x + 60, 'a shadow moved along with its card is not moved twice');
+  await assert.rejects(updateElements([{ id: 'button', patch: { x: 10 } }, { id: 'card', patch: { x: 1900 } }]), CanvasError);
+  assert.equal((await find('button')).x, 650, 'one refused = none changed');
+
+  await openCanvas(start());
+  await deleteElements(['card', 'button']);
+  assert.deepEqual((await readCanvas()).slides[0]!.elements.map((el) => el.id), ['bg']);
+  await stepHistory('undo');
+  assert.equal((await readCanvas()).slides[0]!.elements.length, 3, 'one undo brings all of them back');
+});
+
+test('copies keep their lines and shadows to themselves', async () => {
+  await addEffect({ effect: 'shadow', slide: 1, target: 'card' });
+  const [card, button, shadow] = [await find('card'), await find('button'), (await effects())[0]!];
+  await addElements([shadow, card, button, element({ id: 'line', type: 'connector', x: 0, y: 0, width: 1, height: 1, from: 'card', to: 'button' })]);
+  const added = (await readCanvas()).slides[0]!.elements.slice(4);
+  assert.deepEqual(added.map((el) => el.effect || el.type), ['shadow', 'rect', 'rect', 'connector']);
+  assert.equal(added[0]!.from, added[1]!.id);
+  assert.deepEqual([added[3]!.from, added[3]!.to], [added[1]!.id, added[2]!.id]);
 });
 
 test('effects are stacked under the content and belong to their element', async () => {

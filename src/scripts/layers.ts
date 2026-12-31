@@ -1,7 +1,7 @@
 /**
  * Right panel, Layers section: the active slide's elements, frontmost on top.
  * (The Properties section in the same panel is controlled by editor.ts.)
- * - click a row      -> selects the element on the canvas
+ * - click a row      -> selects the element on the canvas (Shift or Ctrl: adds it to the selection)
  * - drag a row       -> changes the stacking order
  * - up/down buttons  -> move the selected element one layer
  * The panel is opened/closed from the "Panel" button in the toolbar; its state is remembered per browser.
@@ -9,7 +9,7 @@
 import { openElementMenu } from './context-menu.ts';
 import { onCanvasChange, postAction, type CanvasElement, type CanvasState } from './canvas-view.ts';
 import { onePanel } from './sidebar.ts';
-import { getSelectedId, onSelectionChange, reorderSelected, selectElement } from './editor.ts';
+import { getSelectedId, getSelectedIds, onSelectionChange, reorderSelected, selectElement, toggleSelected } from './editor.ts';
 
 const STORAGE_KEY = 'mini-canvas:layersOpen';
 
@@ -130,7 +130,7 @@ function buildRow(el: CanvasElement): HTMLLIElement {
   row.className = 'layer';
   row.draggable = true;
   row.dataset.id = el.id;
-  if (el.id === getSelectedId()) row.setAttribute('aria-current', 'true');
+  if (getSelectedIds().includes(el.id)) row.setAttribute('aria-current', 'true');
 
   const swatch = document.createElement('span');
   const glyph = GLYPHS[el.type];
@@ -149,7 +149,7 @@ function buildRow(el: CanvasElement): HTMLLIElement {
     lock.title = 'Locked in place';
     row.append(lock);
   }
-  row.addEventListener('click', () => selectElement(el.id));
+  row.addEventListener('click', (event) => (event.shiftKey || event.ctrlKey || event.metaKey ? toggleSelected(el.id) : selectElement(el.id)));
   row.addEventListener('contextmenu', (event) => openElementMenu(event, el.id));
 
   row.addEventListener('dragstart', (event) => {

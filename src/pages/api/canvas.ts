@@ -32,8 +32,10 @@ import {
   splitScene,
   stepHistory,
   addElement,
+  addElements,
   addSlide,
   deleteElement,
+  deleteElements,
   deleteSlide,
   elementInputSchema,
   elementPatchSchema,
@@ -58,6 +60,7 @@ import {
   setDesignSystem,
   slideNumberSchema,
   updateElement,
+  updateElements,
 } from '../../lib/canvas.ts';
 import { cutClipElement } from '../../lib/auto-edit.ts';
 import { addClick, addEffect } from '../../lib/effects.ts';
@@ -90,6 +93,10 @@ const bodySchema = z.discriminatedUnion('action', [
   }),
   z.object({ action: z.literal('update_element'), id: elementId, patch: elementPatchSchema }),
   z.object({ action: z.literal('delete_element'), id: elementId }),
+  // Several elements in one step (one undo).
+  z.object({ action: z.literal('add_elements'), elements: z.array(elementInputSchema.extend({ id: elementId })).min(1).max(500) }),
+  z.object({ action: z.literal('update_elements'), changes: z.array(z.object({ id: elementId, patch: elementPatchSchema })).min(1).max(500) }),
+  z.object({ action: z.literal('delete_elements'), ids: z.array(elementId).min(1).max(500) }),
   z.object({
     action: z.literal('reorder_element'),
     id: elementId,
@@ -142,6 +149,15 @@ export const POST: APIRoute = async ({ request }) => {
         break;
       case 'delete_element':
         await deleteElement(body.id);
+        break;
+      case 'add_elements':
+        await addElements(body.elements);
+        break;
+      case 'update_elements':
+        await updateElements(body.changes);
+        break;
+      case 'delete_elements':
+        await deleteElements(body.ids);
         break;
       case 'set_design_system':
         await setDesignSystem(body.designSystem);

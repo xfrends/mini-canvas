@@ -25,7 +25,7 @@ import { musicSpan } from './audio-mix.ts';
 import { timeWindow, type AnimIn } from './animation.ts';
 import { scenePhrases, type Word } from './captions.ts';
 import { getRenderedCanvas, holdUpdates, isVideoDesign, onCanvasChange, postAction, type CanvasElement, type CanvasState, type Slide } from './canvas-view.ts';
-import { getSelectedId, onSelectionChange, selectElement } from './editor.ts';
+import { getSelectedId, getSelectedIds, onSelectionChange, selectElement } from './editor.ts';
 import { layerName } from './layers.ts';
 import { closePreview, deleteSoundClip, fetchSpeech, inspectSound, isPlaying, openPreview, scrubTo, selectedSoundClip, splitSoundClip, updateSoundClip, type Track } from './video.ts';
 
@@ -171,7 +171,7 @@ function fullRows(state: CanvasState, total: number): HTMLElement[] {
   const layers = Math.max(0, ...state.slides.map((s) => s.elements.length));
   for (let k = 0; k < layers; k++) {
     const own = [...active.elements].reverse()[k];
-    const row = div('tl-row' + (own && own.id === getSelectedId() ? ' selected' : ''));
+    const row = div('tl-row' + (own && getSelectedIds().includes(own.id) ? ' selected' : ''));
     const name = div('tl-name');
     const text = document.createElement('button');
     text.type = 'button';
@@ -776,7 +776,7 @@ function sortable(row: HTMLElement, id: string, elements: CanvasElement[]): void
 
 /** One element's row: its name and entrance, and the bar of its time on screen. */
 function trackRow(el: CanvasElement, duration: number): HTMLElement {
-  const row = div('tl-row' + (el.id === getSelectedId() ? ' selected' : ''));
+  const row = div('tl-row' + (getSelectedIds().includes(el.id) ? ' selected' : ''));
   const name = div('tl-name');
   const text = document.createElement('button');
   text.type = 'button';
@@ -836,7 +836,7 @@ function trackRow(el: CanvasElement, duration: number): HTMLElement {
   };
   name.addEventListener('contextmenu', menu);
   lane.addEventListener('contextmenu', menu);
-  if (el.id === getSelectedId()) lane.classList.add('selected');
+  if (getSelectedIds().includes(el.id)) lane.classList.add('selected');
   // Full view: the rows mix scenes, so the bar says what it is.
   if (full()) bar.append(div('tl-bar-text', layerName(el)));
   row.append(name, lane);
@@ -938,7 +938,7 @@ function trackRow(el: CanvasElement, duration: number): HTMLElement {
 
 /** A video clip's row: it plays for the whole scene (its start point is set in the Scene tab). */
 function clipRow(el: CanvasElement, duration: number): HTMLElement {
-  const row = div('tl-row' + (el.id === getSelectedId() ? ' selected' : ''));
+  const row = div('tl-row' + (getSelectedIds().includes(el.id) ? ' selected' : ''));
   const name = div('tl-name');
   const text = document.createElement('button');
   text.type = 'button';
@@ -960,7 +960,7 @@ function clipRow(el: CanvasElement, duration: number): HTMLElement {
   };
   name.addEventListener('contextmenu', menu);
   lane.addEventListener('contextmenu', menu);
-  if (el.id === getSelectedId()) lane.classList.add('selected');
+  if (getSelectedIds().includes(el.id)) lane.classList.add('selected');
   lane.append(bar);
   row.append(name, lane);
   return row;

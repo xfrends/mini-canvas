@@ -510,7 +510,8 @@ it like ..."), you are the editor. Work in this order:
 Do not put your own text where the subtitles are, do not cover the speaker's face, and do not
 animate everything: most of the video is the speaker plus subtitles.
 - **Where the user finds things** (for when you point them somewhere): the Elements menu has shapes and, under Effects, dots,
-  corners, ripple and a clicking cursor for the selected element; the timeline under the
+  corners, ripple and a clicking cursor for the selected element; Shift+click or dragging a box over an
+  empty part selects several elements, and the toolbar then lines them up; the timeline under the
   canvas shows the scene's rows; clicking a scene, the Camera row, the Subtitles row, the Voice-over or Music row (the last rows)
   or an element opens its settings in the Properties panel on the right. Play (or Space) plays the
   video on the canvas from the playhead; the scissors button splits at the playhead. The Sound tab

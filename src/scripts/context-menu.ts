@@ -13,6 +13,7 @@ import {
   editText,
   elementAtEvent,
   getSelected,
+  getSelectedIds,
   hasClipboard,
   pasteClipboard,
   reorderSelected,
@@ -79,8 +80,26 @@ export function openMenuAt(x: number, y: number, groups: MenuItem[][]): void {
 
 const paste = (): MenuItem => ({ label: 'Paste', keys: 'Ctrl+V', disabled: !hasClipboard(), run: () => void pasteClipboard() });
 
+/** The menu of several selected elements: what can be done with all of them at once. */
+function openGroupMenu(event: MouseEvent): void {
+  const ids = getSelectedIds();
+  const state = getState();
+  const picked = state?.slides[state.activeSlide - 1]?.elements.filter((e) => ids.includes(e.id)) ?? [];
+  const locked = picked.filter((e) => e.type !== 'connector').every((e) => e.locked);
+  open(event, [
+    [
+      { label: 'Copy', keys: 'Ctrl+C', run: () => void copySelected() },
+      paste(),
+      { label: 'Duplicate', keys: 'Ctrl+D', run: () => void duplicateSelected() },
+      { label: 'Delete', keys: 'Del', disabled: picked.every((e) => e.locked), run: () => void deleteSelected() },
+    ],
+    [{ label: locked ? 'Unlock' : 'Lock in place', run: () => void toggleLock() }],
+  ]);
+}
+
 /** Select element `id` and show its menu; `extra` items go with the video ones. */
 export function openElementMenu(event: MouseEvent, id: string, extra: MenuItem[] = []): void {
+  if (getSelectedIds().length > 1 && getSelectedIds().includes(id)) return openGroupMenu(event);
   selectElement(id);
   const el = getSelected();
   const state = getState();

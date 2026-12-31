@@ -2118,6 +2118,20 @@ input[type='range']:disabled {
   cursor: crosshair;
 }
 
+/* Several elements selected: how many, before the buttons that line them up. */
+.tb-count {
+  padding: 0 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* "Select more" is for fingers; with a mouse there is Shift. */
+@media (hover: hover) and (pointer: fine) {
+  #edit-more {
+    display: none;
+  }
+}
+
 /* Quick actions (duplicate, delete) floating near the selected element. */
 .quick {
   position: absolute;
