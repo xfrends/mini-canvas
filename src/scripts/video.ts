@@ -925,6 +925,7 @@ let measureContext: CanvasRenderingContext2D | null | undefined;
 const measureText: Measure = (text, size, bold, family = 'sans') => {
   measureContext ??= document.createElement('canvas').getContext('2d');
   if (!measureContext) return text.length * size * (family === 'mono' ? 0.62 : 0.56);
+  measureContext.textRendering = 'geometricPrecision'; // as in app.css
   measureContext.font = `${bold ? 700 : 400} ${size}px ${FONT_STACKS[family] ?? FONT_STACKS.sans}`;
   return measureContext.measureText(text).width;
 };

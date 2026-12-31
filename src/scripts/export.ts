@@ -96,7 +96,7 @@ async function buildExportSvg(
 
   await inlineImages(root);
   const fonts = document.createElementNS(SVG_NS, 'style');
-  fonts.textContent = await embeddedFonts(root);
+  fonts.textContent = `text{text-rendering:geometricPrecision}${await embeddedFonts(root)}`; // as in app.css
   root.prepend(fonts);
   return new XMLSerializer().serializeToString(root);
 }
