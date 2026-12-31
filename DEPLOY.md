@@ -57,6 +57,9 @@ npm ci
 npm run build
 ```
 
+Kalau `npm run build` berhenti dengan `Illegal instruction`, lewati dulu: teruskan sampai langkah 6, lalu
+pasang build dari komputer Anda dengan `scripts/deploy.sh` (langkah 11).
+
 Jangan pakai `npm ci --omit=dev`: server MCP canvas dijalankan dengan `tsx`, yang ada di
 devDependencies.
 
@@ -259,7 +262,20 @@ pesannya. Isi canvas tetap utuh.
 
 ## 11. Perawatan
 
-**Update** (tunggu sampai tidak ada chat atau render yang berjalan; restart menghentikannya):
+**Update** dari komputer Anda, di folder project, setelah perubahan ada di `main` dan sudah di-push
+(`user` = user SSH Anda di VPS; `sudo`-nya harus tanpa password):
+
+```bash
+scripts/deploy.sh user@canvas.example.com
+```
+
+Script ini membuat build di komputer Anda, menyalinnya ke VPS, memperbarui kode di sana (`npm ci` hanya
+kalau dependensi berubah), lalu me-restart service. Kalau ada chat atau render yang sedang berjalan,
+script berhenti tanpa mengubah apa pun. Kalau versi baru tidak menjawab, versi sebelumnya dipasang lagi.
+Build sebelumnya disimpan di `dist.previous`.
+
+Tanpa script, langsung di VPS (tunggu sampai tidak ada chat atau render yang berjalan; restart
+menghentikannya). Ini hanya bisa kalau CPU VPS sanggup menjalankan build, lihat langkah 12:
 
 ```bash
 sudo -iu canvas bash -c 'cd ~/mini-canvas && git pull --ff-only && npm ci && npm run build' \
@@ -291,4 +307,5 @@ karena klip yang diunggah disimpan di sana.
 | Teks di PNG atau video hilang atau berupa kotak | Font belum terpasang (langkah 2), lalu restart |
 | `501` saat render video | `ffmpeg` belum terpasang |
 | Build berhenti dengan `Killed` | RAM kurang; tambahkan swap 2 GB |
+| Build berhenti dengan `Illegal instruction` | CPU virtual VPS tidak punya instruksi yang dibutuhkan compiler Astro (misalnya "Common KVM processor"). Build di komputer Anda dengan `scripts/deploy.sh` (langkah 11), atau minta penyedia VPS memakai tipe CPU `host` |
 | Job `404` | Server sempat restart; status job hanya ada di memori |

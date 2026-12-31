@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# The build before and the one coming in (scripts/deploy.sh)
+dist.previous/
+dist.new/
 .astro/
 # Local state (canvas & design list)
 data/*.json
