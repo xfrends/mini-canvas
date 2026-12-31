@@ -1,5 +1,6 @@
-# Builds the Android APK for phones and tablets (arm64) on every push to the android branch, and
-# puts it in the pre-release `android-latest`, whose download link stays the same.
+# Builds the Android APK for phones and tablets (arm64) when the app in mobile/ changes on main or on
+# the android branch (where it is developed), and puts it in the pre-release `android-latest`, whose
+# download link stays the same. The app shows the pages of a server, so other changes need no new APK.
 #
 # Signed with the key in the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD. The key
 # must stay the same: Android installs an update only when it is signed like the version it replaces.
@@ -7,7 +8,8 @@ name: Android
 
 on:
   push:
-    branches: [android]
+    branches: [main, android]
+    paths: [mobile/**, .github/workflows/android.yml]
   workflow_dispatch:
 
 permissions:

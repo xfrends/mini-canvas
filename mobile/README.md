@@ -26,6 +26,10 @@ adb reverse tcp:4321 tcp:4321      # then sign in to http://localhost:4321
 
 ## Build an APK or an iOS app
 
+GitHub builds a signed APK whenever something in this folder changes on `main` or `android`
+(`.github/workflows/android.yml`) and puts it in the pre-release
+[`android-latest`](https://github.com/xfrends/mini-canvas/releases/tag/android-latest).
+
 With [EAS](https://docs.expo.dev/build/introduction/), Expo's cloud build (it uploads this folder;
 needs an Expo account):
 
