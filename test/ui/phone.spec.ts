@@ -32,7 +32,7 @@ test('every menu fits the screen, one at a time', async ({ film }) => {
   const page = byTouch(film);
   const side = page.locator('#side');
   const { width, height } = page.viewportSize()!;
-  for (const name of ['elements', 'uploads', 'text', 'video', 'sound', 'designs', 'chat']) {
+  for (const name of ['templates', 'elements', 'uploads', 'text', 'video', 'sound', 'designs', 'chat']) {
     await film.tab(name);
     await expect(page.locator(`.pane[data-pane="${name}"]`)).toBeVisible();
     const box = (await side.boundingBox())!;
