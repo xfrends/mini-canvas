@@ -1,22 +1,19 @@
 /**
  * GET  /api/agents -> [{ id, label, command, available, models }]
- *   The supported agent CLIs and which ones are installed on this computer.
+ *   The supported agents and which ones can be used: a CLI that is installed, the LLM API if it is set up.
  * POST /api/agents { agent, model } -> { agent, model }
  *   Set the agent and model a new design starts with (the Settings page); model null = the
  *   CLI's own default. Main user only. Designs that exist keep their own choice.
  */
 import type { APIRoute } from 'astro';
 import { agentDefaultSchema, saveAgentDefault } from '../../lib/agent-settings.ts';
-import { AGENTS, listAgents } from '../../lib/agents.ts';
-import { isMainUser, requireMainUser } from '../../lib/context.ts';
+import { listAgents, mayUseAgent } from '../../lib/agents.ts';
+import { requireMainUser } from '../../lib/context.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 
 export const prerender = false;
 
-export const GET: APIRoute = async () => {
-  const agents = await listAgents();
-  return json(isMainUser() ? agents : agents.filter((agent) => !AGENTS[agent.id].mainUserOnly));
-};
+export const GET: APIRoute = async () => json((await listAgents()).filter((agent) => mayUseAgent(agent.id)));
 
 export const POST: APIRoute = async ({ request }) => {
   requireMainUser();

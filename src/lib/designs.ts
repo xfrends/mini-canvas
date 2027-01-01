@@ -49,12 +49,12 @@ const designSchema = z.object({
   /** The project this design is in ('' in files from before projects; fixed when loaded). */
   projectId: z.string().default(''),
   title: z.string(),
-  /** The agent CLI this design uses. */
+  /** The agent this design uses. */
   agent: z.enum(AGENT_IDS).default('claude'),
   /** The model used in that CLI; null = the CLI's default model. */
   model: z.string().regex(MODEL_RE).nullable().default(null),
   /**
-   * Conversation id in that agent CLI (to resume); null until the first message
+   * Conversation id with that agent (to resume); null until the first message
    * is sent. The field name dates from when there was only Claude Code.
    */
   claudeSessionId: z.string().regex(CLAUDE_SESSION_RE).nullable(),
@@ -455,10 +455,11 @@ export function changeDesign(id: string, change: { title?: string; projectId?: s
   });
 }
 
-/** Remove what is stored next to a design: its canvas and its voice-over script (voice-script.ts). */
+/** Remove what is stored next to a design: its canvas, its voice-over script (voice-script.ts) and its conversation with the API (llm-agent.ts). */
 async function removeFiles(id: string): Promise<void> {
   await removeCanvas(id);
   await rm(dataPath(`voice-scripts/${id}.txt`), { force: true });
+  await rm(dataPath(`conversations/${id}.json`), { force: true });
 }
 
 /** Delete a design along with its canvas (the project's owner only). */
@@ -675,6 +676,17 @@ export function setDesignAgent(id: string, agent: AgentId, model: string | null)
     if (design.agent !== agent) design.claudeSessionId = null;
     design.agent = agent;
     design.model = model;
+    await save(store);
+  });
+}
+
+/** Every design that works with `agent` goes back to its default model: the chosen ones are no longer offered. */
+export function forgetModels(agent: AgentId): Promise<void> {
+  return serial(async () => {
+    const store = await load();
+    const chosen = store.designs.filter((s) => s.agent === agent && s.model !== null);
+    if (chosen.length === 0) return;
+    for (const design of chosen) design.model = null;
     await save(store);
   });
 }

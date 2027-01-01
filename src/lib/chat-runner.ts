@@ -1,5 +1,5 @@
 /**
- * Chat core: runs the agent CLI for one message on the ACTIVE design and
+ * Chat core: runs the agent for one message on the ACTIVE design and
  * reports progress through a callback. Used by two paths:
  * - /api/chat                    (the Chat panel in the browser)
  * - /api/v1/designs/:id/chat    (API for other applications)
@@ -7,17 +7,17 @@
  * Events reported:
  *   design  { designId }        once; our design id, not the id in the CLI
  *   claude   <raw JSON line>      Claude Code output as is
- *   agent    <AgentEvent>         other CLIs' output in the uniform shape
+ *   agent    <AgentEvent>         output of the other agents in the uniform shape
  *   error    { message }          spawn failed / exit code != 0
  *   done     { code }             always last
  *
- * Authentication is entirely up to each CLI; no credentials are read or
- * stored here.
+ * The agent is a CLI on this computer, which signs in by itself (no credentials of it are read or
+ * stored here), or "API": an LLM service with the key set in Settings (lib/llm-agent.ts).
  */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
-import { AGENTS, AGENT_IDS, MODEL_RE, isAgentAvailable, type AgentDef, type RunContext } from './agents.ts';
+import { AGENTS, AGENT_IDS, MODEL_RE, isAgentAvailable, mayUseAgent, type AgentDef, type CliAgent, type RunContext } from './agents.ts';
 import { currentUserId, isMainUser } from './context.ts';
 import {
   busyReason,
@@ -30,6 +30,7 @@ import {
   setDesignAgent,
   type Design,
 } from './designs.ts';
+import { runLlmAgent } from './llm-agent.ts';
 import { listLibrary, rootOf, type LibraryItem } from './library.ts';
 import { prepareTranscripts } from './transcribe.ts';
 import { UPLOAD_SRC_RE, uploadFileOf } from './uploads.ts';
@@ -166,8 +167,7 @@ export interface PreparedChat {
   agent: AgentDef;
   /** The user's original message (for the design title). */
   message: string;
-  resumeId: string | null;
-  args: string[];
+  context: RunContext;
 }
 
 /** Project root = the server's cwd; this is where mcp.json and CLAUDE.md/AGENTS.md live. */
@@ -175,8 +175,8 @@ const PROJECT_ROOT = process.cwd();
 const STDERR_LIMIT = 4000;
 
 /**
- * Check the request and prepare its CLI command, for the design being worked on. Throws
- * ChatRejected if the agent is not installed, an attachment is missing, or an agent is still
+ * Check the request and prepare its run, for the design being worked on. Throws
+ * ChatRejected if the agent cannot be used, an attachment is missing, or an agent is still
  * working on this design. From here on the design is reserved: runChat() must follow right away.
  */
 export async function prepareChat(input: ChatInput): Promise<PreparedChat> {
@@ -197,12 +197,14 @@ export async function prepareChat(input: ChatInput): Promise<PreparedChat> {
 async function prepare(design: Design, input: ChatInput): Promise<PreparedChat> {
   const agentId = input.agent ?? design.agent;
   const agent = AGENTS[agentId];
-  if (agent.mainUserOnly && !isMainUser()) {
+  if (!mayUseAgent(agentId)) {
     throw new ChatRejected(`Only the owner of this Mini Canvas can use ${agent.label}. Choose another agent (the pill at the bottom of the Chat panel).`, 403);
   }
   if (!(await isAgentAvailable(agentId))) {
     throw new ChatRejected(
-      `${agent.label} is not installed on this computer (command \`${agent.bin}\` not found).`,
+      agent.id === 'api'
+        ? 'The LLM API is not set up. The owner can do that in Settings, under LLM API.'
+        : `${agent.label} is not installed on this computer (command \`${agent.bin}\` not found).`,
       400,
     );
   }
@@ -241,20 +243,43 @@ async function prepare(design: Design, input: ChatInput): Promise<PreparedChat> 
     root: PROJECT_ROOT,
   };
   try {
-    await agent.prepare?.(context);
+    if (agent.id !== 'api') await agent.prepare?.(context);
   } catch (err) {
     throw new ChatRejected(`Failed to prepare ${agent.label}: ${String(err)}`, 500);
   }
-  // Args are an array and there is NO shell, so the message is never interpreted by a shell.
-  return { design, agent, message: input.message, resumeId, args: agent.args(context) };
+  return { design, agent, message: input.message, context };
 }
 
 /**
- * Run the agent CLI to completion. `signal` stops it (client canceled /
+ * Run the agent to completion. `signal` stops it (client canceled /
  * connection dropped). The promise resolves after the `done` event is reported.
  */
-export function runChat(chat: PreparedChat, signal: AbortSignal, emit: ChatEmit): Promise<void> {
-  const { design, agent, message, resumeId, args } = chat;
+export const runChat = (chat: PreparedChat, signal: AbortSignal, emit: ChatEmit): Promise<void> =>
+  chat.agent.id === 'api' ? runApi(chat, signal, emit) : runCli(chat, chat.agent, signal, emit);
+
+async function runApi({ design, message, context }: PreparedChat, signal: AbortSignal, emit: ChatEmit): Promise<void> {
+  let code: number | null = 1;
+  try {
+    code = await runLlmAgent(
+      context,
+      message,
+      signal,
+      (event) => emit('agent', event),
+      (conversation) => {
+        emit('design', { designId: design.id });
+        recordChat(design.id, conversation, message).catch((err) => console.error('[chat] failed to save design:', err));
+      },
+    );
+  } catch (err) {
+    emit('error', { message: `The agent stopped: ${String(err)}` });
+  } finally {
+    chatFinished(design.id);
+  }
+  emit('done', { code });
+}
+
+function runCli({ design, message, context }: PreparedChat, agent: CliAgent, signal: AbortSignal, emit: ChatEmit): Promise<void> {
+  const { resumeId } = context;
 
   return new Promise((resolve) => {
     let finished = false;
@@ -267,7 +292,8 @@ export function runChat(chat: PreparedChat, signal: AbortSignal, emit: ChatEmit)
 
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(agent.bin, args, {
+      // Args are an array and there is NO shell, so the message is never interpreted by a shell.
+      child = spawn(agent.bin, agent.args(context), {
         cwd: PROJECT_ROOT,
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'], // stdin closed: the CLI doesn't wait for input

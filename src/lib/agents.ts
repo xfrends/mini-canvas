@@ -1,25 +1,32 @@
 /**
- * CLI agents available to the Chat panel: Claude Code, Codex CLI, Antigravity CLI.
+ * Agents available to the Chat panel: the CLIs Claude Code, Codex and Antigravity, and "API",
+ * which is no CLI: Mini Canvas works with an LLM service itself (lib/llm-agent.ts), with the key
+ * set in Settings.
  *
- * Each agent runs as a child process (see pages/api/chat.ts) with the same
- * canvas MCP server. What differs per agent is summarized here:
+ * Each CLI runs as a child process (see lib/chat-runner.ts) with the same
+ * canvas MCP server. What differs per CLI is summarized here:
  * - the command name and its arguments (including how to resume a conversation)
  * - how to allow the canvas tools without opening up other permissions
  * - the shape of its JSON output, which is translated into a uniform AgentEvent
  *
- * Authentication is entirely up to each CLI; no credentials are read or
+ * Authentication is entirely up to each CLI; no credentials of theirs are read or
  * stored here.
  */
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { isMainUser } from './context.ts';
+import { llmModels } from './llm-services.ts';
+import { guestsMayUseLlm, llmReady, llmService } from './llm-settings.ts';
 import { dataDir, dataPath, writeJsonAtomic } from './store.ts';
 import { uploadsDirectory } from './uploads.ts';
 import './env.ts';
 
-export const AGENT_IDS = ['claude', 'codex', 'antigravity'] as const;
+export const AGENT_IDS = ['claude', 'codex', 'antigravity', 'api'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
+/** The agents that are a program on this computer. */
+export type CliId = Exclude<AgentId, 'api'>;
 
 /** Uniform event sent to the browser for agents other than Claude Code. */
 export type AgentEvent =
@@ -78,8 +85,8 @@ export interface RunContext {
   root: string;
 }
 
-export interface AgentDef {
-  id: AgentId;
+export interface CliAgent {
+  id: CliId;
   label: string;
   /**
    * True = invited users cannot choose it: it can read any file in this folder, and there is no
@@ -123,7 +130,7 @@ function run(bin: string, args: string[]): Promise<string> {
  * could write to the wrong folder or design.
  */
 const MCP_COMMAND = 'node';
-const mcpArgs = (root: string, design: string[]) => [
+export const mcpArgs = (root: string, design: string[]) => [
   '--import', 'tsx',
   path.join(root, 'mcp-server/index.ts'),
   '--data-dir', dataDir(),
@@ -136,12 +143,12 @@ const mcpArgs = (root: string, design: string[]) => [
  */
 const privateFiles = (root: string) => [
   path.join(root, '.env*'),
-  ...['*.json', 'canvases/**', 'history/**', 'voice-scripts/**', 'templates/**'].map((name) => dataPath(name)),
+  ...['*.json', 'canvases/**', 'history/**', 'voice-scripts/**', 'templates/**', 'conversations/**'].map((name) => dataPath(name)),
 ];
 
 // ---------- Claude Code ----------
 
-const claude: AgentDef = {
+const claude: CliAgent = {
   id: 'claude',
   label: 'Claude Code',
   bin: process.env.CLAUDE_BIN ?? 'claude',
@@ -233,7 +240,7 @@ const toml = (value: unknown) => JSON.stringify(value);
 /** Codex features that are off: running commands, and what reaches beyond the canvas. */
 export const CODEX_LOCKED = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'browser_use', 'computer_use', 'in_app_browser', 'multi_agent'].flatMap((feature) => ['--disable', feature]);
 
-const codex: AgentDef = {
+const codex: CliAgent = {
   id: 'codex',
   label: 'Codex CLI',
   bin: process.env.CODEX_BIN ?? 'codex',
@@ -329,7 +336,7 @@ const AGY_RULES =
  */
 const agyDesignFile = () => dataPath('antigravity-design.txt');
 
-const antigravity: AgentDef = {
+const antigravity: CliAgent = {
   id: 'antigravity',
   label: 'Antigravity',
   mainUserOnly: true,
@@ -430,7 +437,28 @@ const antigravity: AgentDef = {
   },
 };
 
-export const AGENTS: Record<AgentId, AgentDef> = { claude, codex, antigravity };
+// ---------- LLM API ----------
+
+/** More than this is no list to choose from (OpenRouter has hundreds): then there is the model set in Settings. */
+const MAX_API_MODELS = 60;
+
+const api = {
+  id: 'api' as const,
+  label: 'API',
+  async models(): Promise<ModelInfo[]> {
+    const service = llmService();
+    if ('missing' in service) return [];
+    const models = (await llmModels(service)).filter(({ id }) => MODEL_RE.test(id));
+    return models.length <= MAX_API_MODELS ? models : [{ id: service.model, label: service.model }];
+  },
+};
+
+export type AgentDef = CliAgent | typeof api;
+
+export const AGENTS = { claude, codex, antigravity, api } satisfies Record<AgentId, AgentDef>;
+
+/** False = only the owner of this Mini Canvas can use it. */
+export const mayUseAgent = (id: AgentId): boolean => isMainUser() || (id === 'api' ? guestsMayUseLlm() : !(AGENTS[id] as CliAgent).mainUserOnly);
 
 // ---------- Availability detection ----------
 
@@ -461,7 +489,7 @@ const versionCache = new Map<string, { at: number; version: string }>();
  * Where an agent's CLI is on this computer and which version it is, for the Settings page.
  * `path` is null when it is not installed; `version` is '' when the CLI does not say.
  */
-export async function agentInstall(id: AgentId): Promise<{ path: string | null; version: string; envVar: string }> {
+export async function agentInstall(id: CliId): Promise<{ path: string | null; version: string; envVar: string }> {
   const envVar = { claude: 'CLAUDE_BIN', codex: 'CODEX_BIN', antigravity: 'AGY_BIN' }[id];
   const found = await findBin(AGENTS[id].bin);
   if (!found) return { path: null, version: '', envVar };
@@ -473,11 +501,14 @@ export async function agentInstall(id: AgentId): Promise<{ path: string | null; 
   return { path: found, version, envVar };
 }
 
-export const isAgentAvailable = (id: AgentId) => isInstalled(AGENTS[id].bin);
+/** Can it work: the CLI is installed, or the API is set up. */
+export const isAgentAvailable = async (id: AgentId): Promise<boolean> => (id === 'api' ? llmReady() : isInstalled(AGENTS[id].bin));
 
 /** The model list is cached briefly: fetching it means running the CLI (and sometimes the network). */
 const MODELS_TTL_MS = 10 * 60 * 1000;
 const modelCache = new Map<AgentId, { at: number; models: ModelInfo[] }>();
+/** The settings of the API changed: ask its service again. */
+export const forgetApiModels = (): void => void modelCache.delete('api');
 
 export async function listModels(id: AgentId): Promise<ModelInfo[]> {
   const cached = modelCache.get(id);
@@ -487,7 +518,7 @@ export async function listModels(id: AgentId): Promise<ModelInfo[]> {
   return models;
 }
 
-/** All agents: whether each is installed on this computer, and the models that can be chosen. */
+/** All agents: whether each can be used here, and the models that can be chosen. `command` is '' for the API. */
 export function listAgents(): Promise<
   { id: AgentId; label: string; command: string; available: boolean; models: ModelInfo[] }[]
 > {
@@ -497,7 +528,7 @@ export function listAgents(): Promise<
       return {
         id,
         label: AGENTS[id].label,
-        command: path.basename(AGENTS[id].bin),
+        command: id === 'api' ? '' : path.basename(AGENTS[id].bin),
         available,
         models: available ? await listModels(id) : [],
       };

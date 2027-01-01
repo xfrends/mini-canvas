@@ -1,6 +1,6 @@
 /**
  * A voice-over script written from the video itself: what every scene shows and for how long
- * goes to the design's agent CLI (Claude Code, Codex or Antigravity), which answers with the
+ * goes to the design's agent (Claude Code, Codex, Antigravity or the LLM API), which answers with the
  * words to speak. No tools are involved: one question, one text answer.
  *
  * The CLI runs in an empty folder, so the canvas instructions of this project (CLAUDE.md) and
@@ -10,10 +10,12 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, CODEX_LOCKED, isAgentAvailable, type AgentId } from './agents.ts';
+import { AGENTS, CODEX_LOCKED, isAgentAvailable, mayUseAgent, type AgentId } from './agents.ts';
 import type { CanvasState } from './canvas.ts';
 import { isMainUser } from './context.ts';
 import { DESIGN_ID_RE } from './designs.ts';
+import { LlmError, askLlm } from './llm-services.ts';
+import { llmService } from './llm-settings.ts';
 import { dataPath } from './store.ts';
 import { readTranscript } from './transcribe.ts';
 import { MAX_TTS_CHARS } from './tts.ts';
@@ -126,8 +128,13 @@ const jsonLines = (out: string): any[] =>
     }
   });
 
-/** Ask one agent CLI a question and return its text answer; no tools, no project context. */
+/** Ask one agent a question and return its text answer; no tools, no project context. */
 async function ask(agent: AgentId, model: string | null, question: string, cwd: string): Promise<string> {
+  if (agent === 'api') {
+    const service = llmService();
+    if ('missing' in service) throw new LlmError(service.missing);
+    return askLlm(service, question, model ?? undefined);
+  }
   const bin = AGENTS[agent].bin;
   if (agent === 'claude') {
     const out = await runCli(
@@ -168,8 +175,8 @@ function tidy(answer: string): string {
 }
 
 /**
- * Write a voice-over script for this video with the design's agent (or, if that CLI is not
- * installed, the first one that is). `hint` = extra wishes of the user (tone, length, language).
+ * Write a voice-over script for this video with the design's agent (or, if that one cannot be
+ * used, the first one that can). `hint` = extra wishes of the user (tone, length, language).
  */
 export async function writeVoiceScript(
   canvas: CanvasState,
@@ -183,13 +190,13 @@ export async function writeVoiceScript(
   const order: AgentId[] = [preferred.agent, ...(Object.keys(AGENTS) as AgentId[]).filter((id) => id !== preferred.agent)];
   let agent: AgentId | null = null;
   for (const id of order) {
-    if (AGENTS[id].mainUserOnly && !isMainUser()) continue;
+    if (!mayUseAgent(id)) continue;
     if (await isAgentAvailable(id)) {
       agent = id;
       break;
     }
   }
-  if (!agent) throw new VideoError('No AI agent is installed on this computer (Claude Code, Codex or Antigravity), so the script cannot be written for you.', 501);
+  if (!agent) throw new VideoError('There is no AI agent here (Claude Code, Codex, Antigravity, or an LLM API set up in Settings), so the script cannot be written for you.', 501);
 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'mini-canvas-script-'));
   try {
@@ -199,7 +206,8 @@ export async function writeVoiceScript(
     return { script, agent: AGENTS[agent].label };
   } catch (err) {
     if (err instanceof VideoError) throw err;
-    console.error('[voice script]', err);
+    console.error('[voice script]', err instanceof LlmError ? err.message : err);
+    if (err instanceof LlmError) throw new VideoError(err.message, 502);
     throw new VideoError(`${AGENTS[agent].label} could not write the script. Check that it is signed in (send a message in Chat), then try again.`, 502);
   } finally {
     await rm(dir, { recursive: true, force: true });

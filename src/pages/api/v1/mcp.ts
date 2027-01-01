@@ -101,7 +101,7 @@ function createServer(origin: string): McpServer {
 
   server.registerTool(
     'list_agents',
-    { description: 'List the agent CLIs generate can use, whether each is installed (`available`), and their models.', inputSchema: {}, annotations: { readOnlyHint: true } },
+    { description: 'List the agents generate can use (CLIs, and "api" = the LLM API set up in Settings), whether each is `available`, and their models.', inputSchema: {}, annotations: { readOnlyHint: true } },
     handle(async () => [text(await listAgents())]),
   );
 
@@ -209,7 +209,7 @@ function createServer(origin: string): McpServer {
       inputSchema: {
         designId,
         message: chatInputSchema.shape.message,
-        agent: z.enum(AGENT_IDS).optional().describe("Agent CLI to use; default: the design's; list_agents shows which are installed"),
+        agent: z.enum(AGENT_IDS).optional().describe("Agent to use; default: the design's; list_agents shows which are available"),
         model: chatInputSchema.shape.model.describe('Model id of that agent; leave out for the default'),
         images: z.array(z.string()).max(6).optional().describe('`src` values of images from import_image, draw_svg or upload_image'),
       },

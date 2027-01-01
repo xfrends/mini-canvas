@@ -13,7 +13,7 @@ export const GET: APIRoute = ({ request, url }) =>
     name: 'Mini Canvas API',
     version: 1,
     endpoints: {
-      'GET /api/v1/agents': 'Installed agent CLIs and their models',
+      'GET /api/v1/agents': 'The agents (CLIs, and the LLM API set up in Settings), which are available, and their models',
       'GET /api/v1/projects': 'List projects { projects: [{ id, name, designs, createdAt, updatedAt }] }',
       'POST /api/v1/projects': 'The project with this name, made if there is none { name } -> { project: { id, name }, created }',
       'GET /api/v1/designs': 'List designs',

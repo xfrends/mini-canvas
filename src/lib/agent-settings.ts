@@ -12,7 +12,7 @@ import { dataPath, writeJsonAtomic } from './store.ts';
 
 export const agentDefaultSchema = z.object({
   agent: z.enum(AGENT_IDS).default('claude'),
-  /** null = the CLI's own default model. */
+  /** null = the agent's own default model. */
   model: z.string().regex(MODEL_RE).nullable().default(null),
 });
 export type AgentDefault = z.infer<typeof agentDefaultSchema>;
