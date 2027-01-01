@@ -345,6 +345,13 @@ test('the connection can be tested, and the models listed', async () => {
   const models = ['gpt-6.3-astra', 'text-embedding-4', 'gpt-5.6-terra', 'gpt-5-image', 'o4-mini'].map((id, created) => ({ id, created, object: 'model' }));
   replies = [() => Response.json({ object: 'list', data: models })];
   assert.deepEqual((await call(GET, { query: '?models' })).body.models.map((m: { id: string }) => m.id), ['o4-mini', 'gpt-5.6-terra', 'gpt-6.3-astra']);
+
+  // Another service has no model of its own to start with: its list is there to choose from.
+  await saveLlm({ service: 'compatible', apiUrl: 'https://llm.example/v1', apiKey: 'k' });
+  const { body } = await call(GET);
+  assert.deepEqual([body.ready, body.reachable], [false, true]);
+  replies = [() => Response.json({ object: 'list', data: [{ id: 'acme', created: 1 }] })];
+  assert.deepEqual((await call(GET, { query: '?models' })).body.models, [{ id: 'acme', label: 'acme' }]);
 });
 
 test('the agent is there once it is set up, for invited users only if the owner allows it', async () => {

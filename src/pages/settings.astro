@@ -274,7 +274,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
           <h2>LLM API</h2>
           <p class="muted">Works in place of an agent program: with your own key, Mini Canvas asks the service directly. Choose the agent "API" in the Chat panel. It is paid per use: a design takes many steps, and the model looks at pictures of it.</p>
 
-          <form id="llm-form" class="card" data-defaults={JSON.stringify(LLM_SERVICES)} data-stored={llm.service} data-ready={llm.ready ? '' : undefined}>
+          <form id="llm-form" class="card" data-defaults={JSON.stringify(LLM_SERVICES)} data-stored={llm.service} data-reachable={llm.reachable ? '' : undefined}>
             <p class={llm.ready ? 'state ok' : 'state off'}>{llm.ready ? `Ready: ${LLM_SERVICES[llm.service].label}${llm.keyHint ? `, key ${llm.keyHint}` : ', without a key'}.` : `Off: ${llm.missing}`}</p>
             <label class="field">
               <span>Service</span>
@@ -645,7 +645,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
       llmService.addEventListener('change', () => showLlmService(true));
       showLlmService(false);
       // The models of the service, to choose from while typing.
-      if (llmForm.dataset.ready !== undefined) {
+      if (llmForm.dataset.reachable !== undefined) {
         void fetch('/api/llm?models')
           .then((res) => (res.ok ? (res.json() as Promise<{ models: { id: string; label: string }[] }>) : { models: [] }))
           .then(({ models }) => llmModels.replaceChildren(...models.map((m) => new Option(m.label, m.id))))

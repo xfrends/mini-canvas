@@ -73,16 +73,21 @@ export interface LlmService {
   searchKey: string;
 }
 
-/** The service as it is set up, or why it cannot be used yet. */
-export function llmService(): LlmService | { missing: string } {
+/** The service as it can be reached, if only to ask which models it has (`model` may be ''), or why it cannot be yet. */
+export function llmConnection(): LlmService | { missing: string } {
   const { service: id, apiKey, model, apiUrl, searchKey } = stored();
   const defaults = LLM_SERVICES[id];
   if (id === 'compatible') {
     // A service on the own network often needs no key.
     if (!apiUrl) return { missing: 'No service address yet.' };
-    if (!model) return { missing: 'No model yet.' };
   } else if (!apiKey) return { missing: 'No API key yet.' };
   return { id, label: defaults.label, apiKey, url: (apiUrl || defaults.url).replace(/\/+$/, ''), model: model || defaults.model, official: id !== 'compatible' && !apiUrl, searchKey };
+}
+
+/** The service as it is set up, or why it cannot be used yet. */
+export function llmService(): LlmService | { missing: string } {
+  const service = llmConnection();
+  return 'missing' in service || service.model ? service : { missing: 'No model yet. Choose one under Model and save.' };
 }
 
 export const llmReady = (): boolean => !('missing' in llmService());
@@ -95,5 +100,5 @@ const hint = (value: string) => (value ? `…${value.slice(-4)}` : '');
 export function publicLlm() {
   const { service, apiKey, model, apiUrl, guests, searchKey } = stored();
   const now = llmService();
-  return { service, model, apiUrl, guests, keyHint: hint(apiKey), searchKeyHint: hint(searchKey), ready: llmReady(), missing: 'missing' in now ? now.missing : '' };
+  return { service, model, apiUrl, guests, keyHint: hint(apiKey), searchKeyHint: hint(searchKey), reachable: !('missing' in llmConnection()), ready: llmReady(), missing: 'missing' in now ? now.missing : '' };
 }

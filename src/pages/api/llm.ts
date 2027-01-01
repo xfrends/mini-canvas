@@ -1,7 +1,7 @@
 /**
  * The LLM API behind the agent "API" (the Settings page; lib/llm-settings.ts). Owner only.
  *
- * GET  /api/llm -> { service, model, apiUrl, guests, keyHint, searchKeyHint, ready, missing }; a key
+ * GET  /api/llm -> { service, model, apiUrl, guests, keyHint, searchKeyHint, reachable, ready, missing }; a key
  *      itself is never sent back, only its last characters
  * GET  /api/llm?models -> { models: [{ id, label }] }, asked from the service
  * POST /api/llm { service?, apiKey?, model?, apiUrl?, guests?, searchKey? } -> as GET. A key left out is kept, "" forgets it.
@@ -15,15 +15,14 @@ import { requireMainUser } from '../../lib/context.ts';
 import { forgetModels } from '../../lib/designs.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 import { LlmError, askLlm, llmModels } from '../../lib/llm-services.ts';
-import { llmChangeSchema, llmService, publicLlm, saveLlm } from '../../lib/llm-settings.ts';
+import { llmChangeSchema, llmConnection, llmService, publicLlm, saveLlm, type LlmService } from '../../lib/llm-settings.ts';
 
 export const prerender = false;
 
 const testSchema = z.object({ action: z.literal('test') });
 
 /** Ask the service something; its failure is an answer for the page, not a crash. */
-async function ask<T extends object>(task: (service: Exclude<ReturnType<typeof llmService>, { missing: string }>) => Promise<T>): Promise<Response> {
-  const service = llmService();
+async function ask<T extends object>(task: (service: LlmService) => Promise<T>, service = llmService()): Promise<Response> {
   if ('missing' in service) return json({ error: service.missing }, 400);
   try {
     return json(await task(service));
@@ -35,7 +34,7 @@ async function ask<T extends object>(task: (service: Exclude<ReturnType<typeof l
 
 export const GET: APIRoute = ({ url }) => {
   requireMainUser();
-  return url.searchParams.has('models') ? ask(async (service) => ({ models: await llmModels(service) })) : json(publicLlm());
+  return url.searchParams.has('models') ? ask(async (service) => ({ models: await llmModels(service) }), llmConnection()) : json(publicLlm());
 };
 
 export const POST: APIRoute = async ({ request }) => {
