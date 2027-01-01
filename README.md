@@ -1,8 +1,8 @@
 # Mini Canvas + Chat Agent
 
 A local web app: a chat panel on the left, a canvas on the right. Chat is forwarded to the
-**Claude Code CLI** (`claude`) that is already installed and signed in on this laptop, and
-the agent edits the canvas through a small MCP server in this repo. A design can be a single
+**Claude Code CLI** (`claude`), Codex or Antigravity that is already installed and signed in on this
+laptop, or to an LLM API with your own key, and the agent edits the canvas through a small MCP server in this repo. A design can be a single
 image, a carousel, a slide deck, or a short video for YouTube, Reels and Shorts with animated
 elements, a camera, clips, subtitles, a voice-over read from a script and background music made
 for the video. Slides and videos each get their own editor: a slide strip for slides, a
@@ -63,7 +63,8 @@ recordings and music to use, and generates new ones.
 ## Prerequisites
 
 - Node.js 22 or newer
-- Claude Code CLI installed, on `PATH`, and signed in (`claude` runs in the terminal)
+- Claude Code CLI installed, on `PATH`, and signed in (`claude` runs in the terminal); or Codex or
+  Antigravity; or no CLI and the key of an LLM API (see "An LLM API instead of a CLI")
 - Optional, for video: `ffmpeg` and `ffprobe` on `PATH` (uploading clips and exporting MP4)
 - Optional, for subtitles and automatic cuts: speech-to-text. Either run
   `scripts/install-whisper.sh` once (builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
@@ -439,7 +440,7 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
   Claude Code, Codex and Antigravity it shows whether the CLI is installed, its version and where it
   is, with the steps to install it and sign in (signing in stays in the CLI: Mini Canvas stores no
   agent accounts or keys), and **Agent for new designs** sets the agent and model a new design
-  starts with (`data/agents.json`; existing designs keep theirs). Below that it holds the settings of the two sound
+  starts with (`data/agents.json`; existing designs keep theirs). *LLM API* sets up the agent that needs no CLI. Below that it holds the settings of the two sound
   generators. Settings and Integrate open in place on the start page, beside the menu
   (the address gets `#settings` / `#integrations`); `/settings` and `/integrations` still work as pages. *Voice-over generator*: the dialect, the voice on this computer and the paid API
   service (key, voice, model). Every project uses these settings; a project can only pick a
@@ -568,7 +569,7 @@ open/closed state are remembered per browser.
 ### Choosing an agent
 
 In the Chat panel header there is a small pill (e.g. "Claude Code · Haiku"); click it to choose the **Agent**: Claude Code (`claude`), Codex CLI (`codex`), or
-Antigravity (`agy`). Only CLIs installed on this computer's PATH can be chosen; the rest
+Antigravity (`agy`), or **API** (see "An LLM API instead of a CLI"). Only CLIs installed on this computer's PATH can be chosen; the rest
 are shown as "not installed". Each CLI uses its own sign-in, so sign in once in the
 terminal first (e.g. run `agy`, `codex`, or `claude`).
 The list is checked again each time the pill is opened, so a CLI installed while the page is
@@ -593,6 +594,29 @@ which CLIs it can use, with a **Check again** button, and does not send messages
 - Tool steps (`get_canvas`, `add_element`, ...) are shown as a single status line whose contents
   change while the agent works, not one bubble per step.
 
+### An LLM API instead of a CLI
+
+Without any CLI, Mini Canvas can work with an LLM service directly. The owner sets it up in
+**Settings**, under **LLM API**; the agent **API** can then be chosen in the Chat panel, writes
+voice-over scripts, and is `agent: "api"` for `/api/v1` and its MCP server.
+
+- **Service**: *Claude (Anthropic)*, *OpenAI*, or *Other service (OpenAI-compatible)*: anything that
+  speaks Chat Completions, such as OpenRouter, Gemini, or Ollama on your own network (address and
+  model are required there, the key is not). The model must be able to use tools and look at pictures.
+  **Test the saved settings** asks it one short question.
+- **It is paid per use**, not by subscription: a design takes many steps, each sends the whole
+  conversation with pictures of the slides. What is the same every time is cached by the service
+  where it can be. The server's log has one line per message with the tokens it took.
+- **Tools**: the canvas tools of the CLIs (the same MCP server), `view_image`, `read_web_page` (public
+  addresses only) and web search. Claude and OpenAI search by themselves, billed by them; for another
+  service, or another address, enter a key of Tavily. At most about 10 searches per message.
+- **Limits**: 150 steps per message. A conversation that gets long is replaced by a short record of
+  what was said; the canvas itself is always read again.
+- **Invited users** cannot use it, unless the owner ticks **Allow invited users**.
+- The key and settings are in `data/llm.json`, readable only by the account the server runs as. The browser gets only
+  the last characters. A key belongs to its service and address: changing either forgets it. Keys in
+  `.env` are not used for this.
+
 ### Several users
 
 With sign-in turned on, more people can use one Mini Canvas:
@@ -610,7 +634,7 @@ With sign-in turned on, more people can use one Mini Canvas:
 - Settings and Integrate are for the owner of the Mini Canvas. Everyone's chats, voice-overs and
   music run on the agents and paid services set up there, so they count toward the owner's accounts.
   Invited users can choose Claude Code and Codex, not Antigravity (it cannot be kept from reading
-  the server's own files).
+  the server's own files), and the LLM API only if the owner allows it in Settings.
 - Two people can have the same design open and see each other's changes within a second; when both
   change the same element at once, the last change counts. Chat messages are kept in each browser.
 
@@ -660,7 +684,7 @@ another origin are allowed (CORS) as long as they carry the key.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/v1` | Endpoint summary |
-| `GET /api/v1/agents` | Installed agent CLIs and their models |
+| `GET /api/v1/agents` | The agents (CLIs, and `api` = the LLM API set up in Settings), which are available, and their models |
 | `GET /api/v1/projects` | The projects: `{ projects: [{ id, name, designs, createdAt, updatedAt }] }` |
 | `POST /api/v1/projects` | The project called `{ name }`, made if there is none (capitals and spaces around the name do not count) → `{ project: { id, name }, created }`, `201` if it was made, `200` if it was there |
 | `GET /api/v1/designs` | List of designs |
@@ -795,7 +819,7 @@ AI Agent. Its tools work on whole designs:
 
 | Tool | What it does |
 | --- | --- |
-| `list_projects`, `list_designs`, `list_agents` | What there is: projects, designs, installed agent CLIs and their models |
+| `list_projects`, `list_designs`, `list_agents` | What there is: projects, designs, agents and their models |
 | `create_design` | An empty design, in `projectId` if you like |
 | `search_images`, `import_image`, `draw_svg`, `upload_image` | Pictures for `generate`; the last three take a `projectId` too |
 | `upload_media` | A video clip, music or voice recording for a design, as base64, up to 25 MB; larger files go to `/videos` and `/audio` |
@@ -1065,7 +1089,7 @@ src/lib/design-*.ts     design system schema + extraction from a website
 src/lib/library.ts      upload library: folders of uploaded images and clips
 src/lib/videos.ts       video clips: upload, ffprobe check, conversion, poster, range serving
 src/lib/audio.ts        background music: upload, conversion to AAC, range serving
-src/lib/voice-script.ts the script for a voice-over, written by the agent CLI from the scenes
+src/lib/voice-script.ts the script for a voice-over, written by the agent from the scenes
 src/lib/tts.ts          voice-over from a script: local engine (Piper) or a paid API, settings per project
 src/lib/voice-over.ts   a voice-over recorded and placed scene by scene (API)
 src/lib/music.ts        background music for a video: composed here or by a paid API; its settings
@@ -1073,6 +1097,10 @@ src/lib/music-track.ts  music made for a design and put on it in one go (API)
 src/lib/music/          the composer: styles, arrangement, synth, drums, sound effects, mastering
 src/lib/cues.ts         what happens when in a video (scenes, entrances, clicks), for its sound
 src/lib/agent-settings.ts  the agent and model new designs start with
+src/lib/llm-agent.ts    the agent "API": the loop of model and tools, and the conversations it keeps
+src/lib/llm-services.ts the three formats it speaks: Claude, OpenAI, Chat Completions
+src/lib/llm-settings.ts its service, key and model, from the Settings page
+src/lib/web.ts          reading web pages and searching the web, for that agent
 src/lib/transcribe.ts   speech to text for clips (local whisper.cpp or an API), stored per clip
 src/lib/auto-edit.ts    cutting a clip into scenes at the speaker's pauses
 src/scripts/morph.ts    the morph transition: a scene that begins with what is left of the one before
@@ -1089,7 +1117,7 @@ src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
 src/pages/api/          chat.ts, canvas.ts, designs.ts, projects.ts, upload.ts, library.ts, uploads/[name].ts
 src/pages/index.astro   the start page: projects and designs
-src/pages/settings.astro  Settings: AI agents, voice-over, music, subtitles, stock photos
+src/pages/settings.astro  Settings: AI agents, LLM API, voice-over, music, subtitles, stock photos
 src/pages/project/[id].astro  the editor, for the designs of one project
 src/scripts/            browser scripts (left menu, chat, canvas + slide strip, timeline, editor, toolbar, Layers panel, download)
 data/                   designs.json, users.json, canvases/, history/, uploads/, videos/, audio/ (created automatically)
@@ -1115,7 +1143,8 @@ data/                   designs.json, users.json, canvases/, history/, uploads/,
 - Exception: `/api/v1` may be called from other origins, but requires the API key
   (`data/api-key.json`, not tracked by git). Anyone holding that key can run the agent
   on this computer, so treat it like a password.
-- This app never reads or stores the credentials/tokens of any agent CLI.
+- This app never reads or stores the credentials/tokens of any agent CLI. (The key of an LLM API is one
+  you enter yourself; see "An LLM API instead of a CLI".)
   Authentication is handled entirely by each CLI; only the conversation id and its title are stored.
 - The agent is only allowed to use the canvas tools, read the web, and view attached images. Terminal
   commands and file edits are denied, and so is reading `.env` and the JSON files in `data/` (except by

@@ -15,7 +15,7 @@ Di semua contoh, ganti `canvas.example.com` dengan domain Anda.
 - VPS x86_64. Sebagai patokan awal: 2 vCPU, RAM 4 GB, disk 20 GB. Render video dan transkripsi
   berat di CPU; tambah vCPU kalau sering membuat video.
 - Domain dengan DNS record `A` ke IP VPS.
-- Akun untuk minimal satu agent CLI (Claude Code, Codex, atau Antigravity).
+- Akun untuk minimal satu agent CLI (Claude Code, Codex, atau Antigravity), atau API key sebuah layanan LLM.
 
 ## 2. Paket sistem
 
@@ -75,6 +75,9 @@ curl -fsSL https://claude.ai/install.sh | bash
 
 Perintah terakhir harus membalas. Kalau tidak, generate di Mini Canvas juga tidak akan jalan.
 Codex dan Antigravity caranya sama: pasang, login sekali, lalu coba.
+
+Tanpa CLI pun bisa: lewati langkah ini, lalu setelah aplikasi berjalan isi API key di **Settings**,
+bagian **LLM API** (berbayar per pemakaian).
 
 ## 5. Konfigurasi `.env`
 
