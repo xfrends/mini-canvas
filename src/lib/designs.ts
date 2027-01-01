@@ -387,21 +387,26 @@ function copyTitle(title: string): string {
 }
 
 /**
- * Duplicate design `id`: a new design with the same canvas (slides + design system), agent and
+ * Copy design `id`: a new design with the same canvas (slides + design system), agent and
  * model. The conversation and the share link are not copied, so the copy starts a new
- * conversation and is not shared. The copy becomes the active design right away.
+ * conversation and is not shared. It goes into the same project unless `projectId` names another
+ * (NoProjectError if this user has no such project), and is called "Title (copy)" unless given a `title`.
+ * `open` = it becomes the active design right away. Null if this user has no such design.
  */
-export function duplicateDesign(id: string): Promise<DesignStore | null> {
+export function copyDesign(id: string, options: { title?: string; projectId?: string; open?: boolean } = {}): Promise<Design | null> {
   return serial(async () => {
     const store = await load();
     const source = designFor(store, id);
     if (!source) return null;
-    const copy: Design = { ...blankDesign(source.projectId), title: copyTitle(source.title), agent: source.agent, model: source.model };
+    const projectId = options.projectId ?? source.projectId;
+    if (!projectFor(store, projectId)) throw new NoProjectError();
+    const title = cleanTitle(options.title ?? '') || copyTitle(source.title);
+    const copy: Design = { ...blankDesign(projectId), title, agent: source.agent, model: source.model };
     store.designs.push(copy);
     await resetCanvas(copy.id, await readCanvas(id));
-    open(store, copy.id);
+    if (options.open) open(store, copy.id);
     await save(store);
-    return viewOf(store, currentUserId());
+    return copy;
   });
 }
 
@@ -423,14 +428,30 @@ export function switchDesign(id: string): Promise<DesignStore | null> {
   });
 }
 
-export function renameDesign(id: string, title: string): Promise<DesignStore | null> {
+/**
+ * Rename a design and/or move it to another project, as one change: nothing is saved if either
+ * cannot be done. Moving is for the owner of the project it is in (AccessError), to a project this
+ * user can open (NoProjectError); it then belongs to that project's owner. With `stayInProject`
+ * whoever has it open stays in the old project, on another design (openNextFor); otherwise it
+ * stays the design they have open. Null if this user has no such design.
+ */
+export function changeDesign(id: string, change: { title?: string; projectId?: string }, stayInProject = false): Promise<Design | null> {
   return serial(async () => {
     const store = await load();
     const design = designFor(store, id);
     if (!design) return null;
-    design.title = title.replace(/\s+/g, ' ').trim().slice(0, 80) || UNTITLED;
+    const from = design.projectId;
+    if (change.projectId !== undefined) {
+      if (!projectFor(store, change.projectId)) throw new NoProjectError();
+      if (change.projectId !== from) {
+        requireOwner(projectFor(store, from)!);
+        design.projectId = change.projectId;
+        if (stayInProject) await openNextFor(store, id, from);
+      }
+    }
+    if (change.title !== undefined) design.title = cleanTitle(change.title) || UNTITLED;
     await save(store);
-    return viewOf(store, currentUserId());
+    return design;
   });
 }
 
@@ -551,7 +572,8 @@ export function deleteProject(id: string): Promise<ProjectList | null> {
     if (!project) return null;
     requireOwner(project);
     const removed = store.designs.filter((s) => s.projectId === id);
-    if (removed.some((s) => isChatRunning(s.id))) throw new ProjectError(BUSY);
+    const working = removed.find((s) => isChatRunning(s.id));
+    if (working) throw new ProjectError(busyReason(working.id));
     store.designs = store.designs.filter((s) => s.projectId !== id);
     store.projects = store.projects.filter((p) => p !== project);
     await save(store);
@@ -584,26 +606,6 @@ export function openProject(id: string, designId?: string): Promise<Project | nu
       await save(store);
     }
     return project;
-  });
-}
-
-/**
- * Move a design to another project this user can open (the owner of the project it is in only; it
- * then belongs to the other project's owner). Returns what the editor lists afterwards.
- */
-export function moveDesign(id: string, projectId: string): Promise<(DesignStore & { project: Project }) | null> {
-  return serial(async () => {
-    const store = await load();
-    const design = designFor(store, id);
-    if (!design || !projectFor(store, projectId)) return null;
-    const from = design.projectId;
-    if (from !== projectId) {
-      requireOwner(projectFor(store, from)!);
-      design.projectId = projectId;
-      await openNextFor(store, id, from);
-      await save(store);
-    }
-    return inProject(store);
   });
 }
 
@@ -740,19 +742,24 @@ export async function readSharedDesign(
 // ---------- Running-chat marker ----------
 
 /**
- * The designs an agent is working on, with which agent. One agent at a time per design: two would
- * overwrite each other's changes. A design cannot be deleted or moved meanwhile.
+ * The designs something is working on: an agent (which one), or the API making a voice-over or
+ * music (`sound`). One at a time per design: two would overwrite each other's changes. A design
+ * cannot be deleted or moved meanwhile.
  * Stored on globalThis so all modules share one value (including during dev/HMR).
  */
-const runtime = globalThis as typeof globalThis & { __miniCanvasChats?: Map<string, AgentId> };
+type Worker = AgentId | 'sound';
+const runtime = globalThis as typeof globalThis & { __miniCanvasChats?: Map<string, Worker> };
 const chats = (runtime.__miniCanvasChats ??= new Map());
 
-export const BUSY = 'The agent is still working. Wait for it to finish or press Stop first.';
+const BUSY = 'The agent is still working. Wait for it to finish or press Stop first.';
+const BUSY_SOUND = 'A voice-over or music is still being made for this design. Wait for it to finish.';
+/** Why nothing else can work on a design now, in words for the user. */
+export const busyReason = (designId: string): string => (chats.get(designId) === 'sound' ? BUSY_SOUND : BUSY);
 
-/** Reserve a design for an agent; false if one is working on it already. */
-export function chatStarted(designId: string, agent: AgentId): boolean {
+/** Reserve a design for an agent (or for making sound); false if something is working on it already. */
+export function chatStarted(designId: string, worker: Worker): boolean {
   if (chats.has(designId)) return false;
-  chats.set(designId, agent);
+  chats.set(designId, worker);
   return true;
 }
 export function chatFinished(designId: string): void {

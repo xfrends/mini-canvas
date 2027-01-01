@@ -1,11 +1,12 @@
 /** Shared data shapes and helpers for the /api/v1 endpoints (API for other applications). */
 import type { CanvasState } from './canvas.ts';
 import { json } from './http.ts';
-import { DESIGN_ID_RE, getDesigns, type Design } from './designs.ts';
+import { DESIGN_ID_RE, busyReason, getDesigns, type Design } from './designs.ts';
 import './env.ts';
 
 export const notFound = () => json({ error: 'Design not found.' }, 404);
-export const busy = () => json({ error: 'The agent is still working. Try again once it finishes.' }, 409);
+/** Something is working on design `id` (isChatRunning in designs.ts). */
+export const busy = (id: string) => json({ error: busyReason(id) }, 409);
 
 /** A design as the API client sees it (the conversation id in the CLI is left out). */
 export function designView(design: Design, activeId: string) {

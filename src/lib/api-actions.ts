@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import { createClaudeTranslator, type AgentEvent } from './agents.ts';
-import { canvasView, designView } from './api-v1.ts';
+import { canvasView, designView, findDesign } from './api-v1.ts';
 import { emptyCanvas, presetSchema, readCanvas } from './canvas.ts';
 import { ChatRejected, prepareChat, runChat, type ChatEventName, type ChatInput, type PreparedChat } from './chat-runner.ts';
 import { ExtractError, extractDesignSystem } from './design-extract.ts';
@@ -17,13 +17,18 @@ import {
   MAX_PROJECT_NAME,
   PROJECT_ID_RE,
   ProjectError,
+  busyReason,
   canOpenDesign,
   canOpenProject,
+  changeDesign,
+  copyDesign,
   createDesign,
   ensureProject,
   getDesigns,
   getProjects,
+  isChatRunning,
   readDesignCanvas,
+  type Design,
 } from './designs.ts';
 import { json } from './http.ts';
 import { exportStatus, startExport } from './video-jobs.ts';
@@ -117,6 +122,36 @@ export async function createFromApi(input: z.infer<typeof createDesignSchema>, o
   const store = await refusals(() => createDesign(designSystem, { title: input.title, preset: input.preset, projectId: input.projectId }));
   const design = store.designs.find((s) => s.id === store.activeId)!;
   return { design: designView(design, store.activeId), canvas: canvasView(origin, design.id, await readCanvas()) };
+}
+
+const title = z.string().trim().min(1).max(200).optional();
+export const copyDesignSchema = z.object({ title, projectId: z.string().max(100).optional() });
+export const changeDesignSchema = copyDesignSchema.refine((body) => body.title !== undefined || body.projectId !== undefined, { message: 'Send title, projectId or both.' });
+
+/** The design `id`, as long as nothing is working on it. */
+async function idleDesign(id: string): Promise<{ design: Design; activeId: string }> {
+  const found = await findDesign(id);
+  if (!found) throw new ApiError(NO_DESIGN, 404);
+  if (isChatRunning(id)) throw new ApiError(busyReason(id), 409);
+  return found;
+}
+
+/** Rename a design and/or move it to another project. */
+export async function changeFromApi(id: string, input: z.infer<typeof changeDesignSchema>) {
+  const { activeId } = await idleDesign(id);
+  if (input.projectId !== undefined) await requireProject(input.projectId);
+  const design = await refusals(() => changeDesign(id, input));
+  if (!design) throw new ApiError(NO_DESIGN, 404);
+  return { design: designView(design, activeId) };
+}
+
+/** Copy a design, into its own project or another. The design the user has open stays open. */
+export async function duplicateFromApi(id: string, input: z.infer<typeof copyDesignSchema>, origin: string) {
+  const { activeId } = await idleDesign(id);
+  if (input.projectId !== undefined) await requireProject(input.projectId);
+  const design = await refusals(() => copyDesign(id, input));
+  if (!design) throw new ApiError(NO_DESIGN, 404);
+  return { design: designView(design, activeId), canvas: canvasView(origin, design.id, await readCanvas(design.id)) };
 }
 
 // ---------- Chat ----------

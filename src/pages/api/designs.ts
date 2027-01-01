@@ -23,16 +23,15 @@ import { currentUserId } from '../../lib/context.ts';
 import { designSystemSchema } from '../../lib/design-system.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 import {
-  BUSY,
   DESIGN_ID_RE,
+  PROJECT_ID_RE,
+  busyReason,
+  changeDesign,
+  copyDesign,
   createDesign,
   deleteDesign,
-  duplicateDesign,
   getProjectDesigns,
-  moveDesign,
-  PROJECT_ID_RE,
   isChatRunning,
-  renameDesign,
   switchDesign,
 } from '../../lib/designs.ts';
 
@@ -47,7 +46,7 @@ const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('move'), id: designId, projectId: z.string().regex(PROJECT_ID_RE) }),
 ]);
 
-const busy = () => json({ error: BUSY }, 409);
+const busy = (id: string) => json({ error: busyReason(id) }, 409);
 const notFound = () => json({ error: 'Design not found.' }, 404);
 
 /** What the editor shows: this project's designs, and the names of all projects (to move a design). */
@@ -66,27 +65,27 @@ export const POST: APIRoute = async ({ request }) => {
   const body = parsed.data;
 
   if (body.action === 'rename') {
-    const renamed = await renameDesign(body.id, body.title);
+    const renamed = await changeDesign(body.id, { title: body.title });
     return renamed ? listing() : notFound();
   }
-  if (body.action === 'move' && isChatRunning(body.id)) return busy();
+  if (body.action === 'move' && isChatRunning(body.id)) return busy(body.id);
   if (body.action === 'new') {
     await createDesign(body.designSystem, { preset: body.preset });
     return listing();
   }
-  const store =
+  const done =
     body.action === 'duplicate'
-      ? await duplicateDesign(body.id)
+      ? await copyDesign(body.id, { open: true })
       : body.action === 'move'
-        ? await moveDesign(body.id, body.projectId)
+        ? await changeDesign(body.id, { projectId: body.projectId }, true)
         : await switchDesign(body.id);
-  return store ? listing() : notFound();
+  return done ? listing() : notFound();
 };
 
 export const DELETE: APIRoute = async ({ url }) => {
   const id = url.searchParams.get('id') ?? '';
   if (!DESIGN_ID_RE.test(id)) return json({ error: 'invalid id' }, 400);
-  if (isChatRunning(id)) return busy();
+  if (isChatRunning(id)) return busy(id);
   const store = await deleteDesign(id);
   return store ? listing() : notFound();
 };

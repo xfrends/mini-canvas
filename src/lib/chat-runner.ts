@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { AGENTS, AGENT_IDS, MODEL_RE, isAgentAvailable, type AgentDef, type RunContext } from './agents.ts';
 import { currentUserId, isMainUser } from './context.ts';
 import {
-  BUSY,
+  busyReason,
   chatFinished,
   chatStarted,
   forgetClaudeSession,
@@ -185,7 +185,7 @@ export async function prepareChat(input: ChatInput): Promise<PreparedChat> {
   if (agentId === 'antigravity' && isAgentRunning(agentId)) {
     throw new ChatRejected('Antigravity is working on another design, and does one at a time. Wait for it, or choose another agent.', 409);
   }
-  if (!chatStarted(design.id, agentId)) throw new ChatRejected(BUSY, 409);
+  if (!chatStarted(design.id, agentId)) throw new ChatRejected(busyReason(design.id), 409);
   try {
     return await prepare(design, input);
   } catch (err) {
