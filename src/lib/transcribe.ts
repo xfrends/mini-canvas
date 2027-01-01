@@ -2,13 +2,12 @@
  * Speech to text for video clips and sound files (the voice-over): the words spoken, each with
  * its time. Wherever a `video` path is taken below, the path of a sound file works too.
  *
- * Two engines, chosen with TRANSCRIBE_ENGINE (`local` or `api`); by default the local one is
- * used when it is installed, otherwise the API when a key is set.
+ * Two engines, chosen in the Settings page or with TRANSCRIBE_ENGINE (`local` or `api`); by default the
+ * local one is used when it is installed, otherwise the API when a key is set.
  * - local: whisper.cpp (`whisper-cli`) with a model file, both installed by
  *   scripts/install-whisper.sh into ~/.local/share/mini-canvas/whisper/ (WHISPER_BIN and
  *   WHISPER_MODEL override the locations). Nothing leaves this computer.
- * - api: an OpenAI-compatible transcription endpoint (TRANSCRIBE_API_KEY, optionally
- *   TRANSCRIBE_API_URL and TRANSCRIBE_API_MODEL). The clip's sound is uploaded to that service.
+ * - api: an OpenAI-compatible transcription endpoint (key, address and model: lib/service-settings.ts). The clip's sound is uploaded to that service.
  *
  * A transcript is stored next to the clip as <clip>.words.json and can be corrected by the user
  * or the agent. Transcribing runs in the background, one clip at a time.
@@ -20,6 +19,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { Word } from '../scripts/captions.ts';
 import './env.ts';
+import { transcribeService, wantedTranscribeEngine } from './service-settings.ts';
 import { alignWords, type Silence } from './speech.ts';
 import { audioFileOf, audioSeconds } from './audio.ts';
 import { AUDIO_SRC_RE } from './canvas.ts';
@@ -53,23 +53,26 @@ export interface TranscriptStatus {
 const whisperDir = () => process.env.WHISPER_DIR ?? path.join(os.homedir(), '.local', 'share', 'mini-canvas', 'whisper');
 const whisperBin = () => process.env.WHISPER_BIN ?? path.join(whisperDir(), 'whisper-cli');
 const whisperModel = () => process.env.WHISPER_MODEL ?? path.join(whisperDir(), 'model.bin');
-const apiKey = () => process.env.TRANSCRIBE_API_KEY ?? '';
 /** Spoken language as a two-letter code, or "auto" to let the engine detect it. */
 const language = () => (process.env.TRANSCRIBE_LANGUAGE ?? 'auto').trim().toLowerCase() || 'auto';
 
 const exists = (file: string) => access(file).then(() => true, () => false);
 
+/** True if whisper.cpp and its model are installed here. */
+export const whisperInstalled = async () => (await exists(whisperBin())) && (await exists(whisperModel()));
+
 /** The engine that will be used, or null if none is set up. */
 export async function transcribeEngine(): Promise<'local' | 'api' | null> {
-  const wanted = (process.env.TRANSCRIBE_ENGINE ?? '').trim().toLowerCase();
-  const local = (await exists(whisperBin())) && (await exists(whisperModel()));
+  const wanted = wantedTranscribeEngine();
+  const local = await whisperInstalled();
+  const hasKey = transcribeService().key !== '';
   if (wanted === 'local') return local ? 'local' : null;
-  if (wanted === 'api') return apiKey() ? 'api' : null;
-  return local ? 'local' : apiKey() ? 'api' : null;
+  if (wanted === 'api') return hasKey ? 'api' : null;
+  return local ? 'local' : hasKey ? 'api' : null;
 }
 
 const NOT_SET_UP =
-  'Speech-to-text is not set up. Run scripts/install-whisper.sh (local, free) or set TRANSCRIBE_API_KEY in .env, then restart Mini Canvas.';
+  'Speech-to-text is not set up. The owner can add the key of a transcription service in Settings, under Subtitles, or run scripts/install-whisper.sh (local, free).';
 
 const transcriptFile = (videoFile: string) => `${videoFile}.words.json`;
 
@@ -224,14 +227,14 @@ async function transcribeLocal(wav: string, dir: string, onProgress: (fraction: 
 }
 
 async function transcribeApi(audio: string): Promise<Heard> {
-  const url = process.env.TRANSCRIBE_API_URL ?? 'https://api.openai.com/v1/audio/transcriptions';
+  const { key, url, model } = transcribeService();
   const form = new FormData();
   form.append('file', new Blob([await readFile(audio)], { type: 'audio/mp4' }), 'audio.m4a');
-  form.append('model', process.env.TRANSCRIBE_API_MODEL ?? 'whisper-1');
+  form.append('model', model);
   form.append('response_format', 'verbose_json');
   form.append('timestamp_granularities[]', 'word');
   if (language() !== 'auto') form.append('language', language());
-  const res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${apiKey()}` }, body: form, signal: AbortSignal.timeout(15 * 60 * 1000) });
+  const res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(15 * 60 * 1000) });
   const body = (await res.json().catch(() => null)) as {
     language?: string;
     words?: { word?: string; start?: number; end?: number }[];

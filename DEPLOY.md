@@ -103,7 +103,7 @@ Akun ini adalah pemilik Mini Canvas. Untuk mengajak orang lain, jangan bagikan p
 **Users** di halaman awal, lalu buat link undangan. Tautannya memakai alamat di `CANVAS_PUBLIC_URL`.
 Chat semua user memakai akun agent dan layanan berbayar di server ini.
 
-Opsional: `PEXELS_API_KEY` atau `UNSPLASH_ACCESS_KEY` untuk foto stok.
+Opsional: key gratis Pexels atau Unsplash untuk foto stok, diisi di halaman **Settings** setelah aplikasi berjalan.
 
 ### Opsional: transkripsi (subtitle dan potong otomatis video mentah)
 
@@ -117,7 +117,7 @@ Pilih salah satu:
   sudo -iu canvas
   cd ~/mini-canvas && scripts/install-whisper.sh small
   ```
-- **Lewat API berbayar.** Isi `TRANSCRIBE_API_KEY` di `.env` (audio klip dikirim ke layanan itu).
+- **Lewat API berbayar.** Isi key-nya di halaman **Settings**, bagian Subtitles (audio klip dikirim ke layanan itu).
 
 ### Opsional: voice-over lokal
 

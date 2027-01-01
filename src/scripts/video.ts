@@ -259,7 +259,7 @@ function speechRow(el: Pick<CanvasElement, 'id' | 'video'>): HTMLElement {
       }),
     );
   } else if (!status.engine) {
-    row.textContent = 'Subtitles and automatic cuts need speech-to-text: see "Video" in the README to set it up.';
+    row.textContent = 'Subtitles and automatic cuts need speech-to-text. The owner of this Mini Canvas can set it up in Settings, under Subtitles.';
   } else {
     if (status.status === 'error') row.append(status.error ?? 'The clip could not be transcribed.');
     row.append(

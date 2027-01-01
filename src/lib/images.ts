@@ -12,6 +12,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { DOMParser } from 'linkedom';
 import { rasterizeSvg } from './render-png.ts';
+import { stockKeys } from './service-settings.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadSrc } from './uploads.ts';
 import './env.ts';
 
@@ -251,14 +252,9 @@ export interface StockPhoto {
   provider: 'pexels' | 'unsplash';
 }
 
-const keys = () => ({
-  pexels: process.env.PEXELS_API_KEY?.trim() || '',
-  unsplash: process.env.UNSPLASH_ACCESS_KEY?.trim() || '',
-});
-
 /** Which stock providers are configured. */
 export const stockProviders = () =>
-  (Object.entries(keys()) as [StockPhoto['provider'], string][]).filter(([, key]) => key).map(([name]) => name);
+  (Object.entries(stockKeys()) as [StockPhoto['provider'], string][]).filter(([, key]) => key).map(([name]) => name);
 
 async function getJson(url: string, headers: Record<string, string>, provider: string): Promise<any> {
   let res: Response;
@@ -310,14 +306,14 @@ async function searchUnsplash(key: string, query: string, orientation: Orientati
 }
 
 /**
- * Search stock photos on every configured provider. Needs PEXELS_API_KEY and/or
- * UNSPLASH_ACCESS_KEY (free keys from pexels.com/api and unsplash.com/developers).
+ * Search stock photos on every configured provider. Needs a key of Pexels and/or
+ * Unsplash, set in the Settings page or .env (lib/service-settings.ts).
  */
 export async function searchStock(query: string, options: { orientation?: Orientation; count?: number } = {}): Promise<StockPhoto[]> {
-  const { pexels, unsplash } = keys();
+  const { pexels, unsplash } = stockKeys();
   if (!pexels && !unsplash) {
     throw new ImageError(
-      'Stock photo search is not set up on this server (no PEXELS_API_KEY or UNSPLASH_ACCESS_KEY). ' +
+      'Stock photo search is not set up on this server: the owner can add a free Pexels or Unsplash key in Settings, under Stock photos. ' +
         'An image can still be imported from a direct URL, or drawn as SVG.',
       501,
     );

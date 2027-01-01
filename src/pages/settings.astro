@@ -1,7 +1,7 @@
 ---
 /**
  * Settings of the chat agents (which CLIs are installed, how to install and sign in to each, and
- * the agent a new design starts with) and of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
+ * the agent a new design starts with), of speech to text and stock photos (lib/service-settings.ts), and of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
  * music made on this computer (lib/music.ts). Opened from "Settings" in the menu of the start page.
  *
  * The voice settings here are used by every project. A project can only choose its own voice
@@ -9,13 +9,15 @@
  * back on the voice chosen here.
  *
  * Saving goes through POST /api/tts { action: "settings", scope: "general" } and
- * POST /api/music { action: "settings" }. The API key is never sent to this page.
+ * POST /api/music { action: "settings" }, and POST /api/services. An API key is never sent to this page.
  */
 import { readAgentDefault } from '../lib/agent-settings.ts';
 import { agentInstall, listAgents } from '../lib/agents.ts';
 import { isMainUser } from '../lib/context.ts';
 import { getProjects } from '../lib/designs.ts';
 import { MOODS, MOOD_HINTS, MOOD_IDS, MUSIC_PROVIDERS, publicMusicSettings, readMusicSettings } from '../lib/music.ts';
+import { TRANSCRIBE_DEFAULT, publicServices, wantedTranscribeEngine } from '../lib/service-settings.ts';
+import { transcribeEngine, whisperInstalled } from '../lib/transcribe.ts';
 import { GENERAL, PROVIDERS, apiStatus, localStatus, projectsWithOwnSettings, readSettings } from '../lib/tts.ts';
 
 export const prerender = false;
@@ -31,6 +33,15 @@ const api = apiStatus(voice);
 const localVoice = local.voices.includes(voice.localVoice) ? voice.localVoice : (local.voices[0] ?? '');
 const ownProjects = projects.filter((p) => own.includes(p.id));
 const moodHint = MOOD_HINTS;
+const { pexels, unsplash, transcribe } = publicServices();
+const whisper = await whisperInstalled();
+// Without a choice: what is used now, else what can be set up on this page.
+const speechEngine = wantedTranscribeEngine() || ((await transcribeEngine()) ?? 'api');
+
+type KeyState = { from: 'settings' | 'env' | null; hint: string };
+const keyState = ({ from, hint }: KeyState) => (from ? `Ready: key ${hint}${from === 'env' ? ', from the .env file' : ''}.` : 'Off: No API key yet.');
+const keyPlaceholder = ({ from, hint }: KeyState) =>
+  from === 'settings' ? `Stored (${hint}): leave empty to keep it` : from === 'env' ? `From .env (${hint}): a key pasted here is used instead` : 'Paste the key';
 
 // How to get the key of each paid service: the page where it is made, and the steps.
 // A step is text, or [text, link] for a page to open.
@@ -87,6 +98,32 @@ const musicGuides: Record<string, Guide> = {
     ],
   },
 };
+const speechGuide: Guide = {
+  keyUrl: 'https://platform.openai.com/api-keys',
+  steps: [
+    ['Sign in to the OpenAI platform (this is not the same as a ChatGPT subscription).', 'https://platform.openai.com/'],
+    ['Add a payment method and some credit: the API is billed per minute of sound.', 'https://platform.openai.com/settings/organization/billing/overview'],
+    ['Open API keys, press "Create new secret key" and copy it: it is shown only once.', 'https://platform.openai.com/api-keys'],
+    'Paste it here as the API key. Model and address can stay empty. An OpenAI key you made for the voice-over works here too.',
+  ],
+};
+const stockServices: { id: 'pexels' | 'unsplash'; label: string; state: KeyState; guide: Guide }[] = [
+  {
+    id: 'pexels',
+    label: 'Pexels',
+    state: pexels,
+    guide: { keyUrl: 'https://www.pexels.com/api/', steps: [['Sign in to Pexels (a free account) and open the API page.', 'https://www.pexels.com/api/'], 'Ask for a key, say in a sentence what it is for, and copy it.', 'Paste it here.'] },
+  },
+  {
+    id: 'unsplash',
+    label: 'Unsplash',
+    state: unsplash,
+    guide: {
+      keyUrl: 'https://unsplash.com/oauth/applications',
+      steps: [['Sign in to Unsplash, register as a developer and make a new application.', 'https://unsplash.com/oauth/applications'], 'On the page of the application, copy the "Access Key" (not the Secret key).', 'Paste it here.'],
+    },
+  },
+];
 
 // The chat agents: what is installed here, and how to get each one working. Signing in is done
 // in the CLI itself; Mini Canvas never sees or stores those credentials.
@@ -144,11 +181,13 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
         <a href="#agents">AI agents</a>
         <a href="#voice">Voice-over generator</a>
         <a href="#music">Music generator</a>
+        <a href="#subtitles">Subtitles</a>
+        <a href="#stock">Stock photos</a>
       </nav>
 
       <main>
         <h1>Settings</h1>
-        <p class="lead">The AI agents behind the Chat panel, and how Mini Canvas makes the sound of a video: the voice that reads a script, and the background music.</p>
+        <p class="lead">The AI agents behind the Chat panel, and how Mini Canvas makes the sound of a video: the voice that reads a script, and the background music. Below that: subtitles and stock photos.</p>
 
         <section id="agents">
           <h2>AI agents</h2>
@@ -369,6 +408,86 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
             </div>
           </form>
         </section>
+
+        <section id="subtitles">
+          <h2>Subtitles</h2>
+          <p class="muted">Speech to text: turns what is said in a clip or a voice-over into words with their times, for subtitles and for cutting a talking video.</p>
+
+          <form id="speech-form" class="card">
+            <fieldset class="choice">
+              <legend>Turn speech into text</legend>
+              <label><input type="radio" name="engine" value="local" checked={speechEngine === 'local'} /> <span><strong>On this computer</strong> (free)</span></label>
+              <label><input type="radio" name="engine" value="api" checked={speechEngine === 'api'} /> <span><strong>With the API service</strong> (paid)</span></label>
+            </fieldset>
+
+            <fieldset data-engine="local" hidden={speechEngine !== 'local'}>
+              <legend>On this computer (free)</legend>
+              <p class={whisper ? 'state ok' : 'state off'}>{whisper ? 'Ready.' : 'Off: whisper.cpp is not installed.'}</p>
+              {!whisper && <p class="muted small">Run <code>scripts/install-whisper.sh</code> once on the computer Mini Canvas runs on (<code>scripts/install-whisper.sh small</code> on a small server).</p>}
+            </fieldset>
+
+            <fieldset data-engine="api" hidden={speechEngine !== 'api'}>
+              <legend>API (paid)</legend>
+              <p class={transcribe.from ? 'state ok' : 'state off'}>{keyState(transcribe)}</p>
+              <p class="muted small">The sound of the clip is sent to this service and billed to your account there.</p>
+              <details class="guide">
+                <summary>How to get the API key of OpenAI</summary>
+                <ol>
+                  {speechGuide.steps.map((step) => <li>{typeof step === 'string' ? step : <>{step[0]} <a href={step[1]} target="_blank" rel="noopener noreferrer">Open the page</a></>}</li>)}
+                </ol>
+                <a class="keylink" href={speechGuide.keyUrl} target="_blank" rel="noopener noreferrer">Create the API key</a>
+              </details>
+              <label class="field">
+                <span>API key</span>
+                <input name="transcribeKey" type="password" autocomplete="off" spellcheck="false" placeholder={keyPlaceholder(transcribe)} />
+              </label>
+              <label class="field"><span>Model</span><input name="transcribeModel" type="text" maxlength="120" autocomplete="off" spellcheck="false" value={transcribe.model} placeholder={`Default: ${TRANSCRIBE_DEFAULT.model}`} /></label>
+              <label class="field">
+                <span>Service address (only for a compatible service)</span>
+                <input name="transcribeUrl" type="text" maxlength="400" autocomplete="off" spellcheck="false" value={transcribe.url} placeholder={`Default: ${TRANSCRIBE_DEFAULT.url}`} />
+                <small>Model and address belong to the key pasted here. With another address, paste the key again.</small>
+              </label>
+              {transcribe.from === 'settings' && <button type="button" class="link" data-remove-key="transcribeKey">Remove the stored key</button>}
+            </fieldset>
+
+            <div class="actions">
+              <button type="submit" class="primary">Save subtitle settings</button>
+              <span class="note" role="status"></span>
+            </div>
+          </form>
+        </section>
+
+        <section id="stock">
+          <h2>Stock photos</h2>
+          <p class="muted">Lets the chat agent and other apps search free photos. One of the two is enough; with both, both are searched. The keys are free, with a limit on searches per hour.</p>
+
+          <form id="stock-form" class="card">
+            {
+              stockServices.map(({ id, label, state, guide }) => (
+                <fieldset>
+                  <legend>{label}</legend>
+                  <p class={state.from ? 'state ok' : 'state off'}>{keyState(state)}</p>
+                  <details class="guide">
+                    <summary>How to get the key of {label}</summary>
+                    <ol>
+                      {guide.steps.map((step) => <li>{typeof step === 'string' ? step : <>{step[0]} <a href={step[1]} target="_blank" rel="noopener noreferrer">Open the page</a></>}</li>)}
+                    </ol>
+                    <a class="keylink" href={guide.keyUrl} target="_blank" rel="noopener noreferrer">Create the key</a>
+                  </details>
+                  <label class="field">
+                    <span>{label} key</span>
+                    <input name={`${id}Key`} type="password" autocomplete="off" spellcheck="false" placeholder={keyPlaceholder(state)} />
+                  </label>
+                  {state.from === 'settings' && <button type="button" class="link" data-remove-key={`${id}Key`}>Remove the stored key</button>}
+                </fieldset>
+              ))
+            }
+            <div class="actions">
+              <button type="submit" class="primary">Save stock photo keys</button>
+              <span class="note" role="status"></span>
+            </div>
+          </form>
+        </section>
       </main>
     </div>
 
@@ -522,6 +641,24 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
         if (!window.confirm('Remove the stored API key?')) return;
         if ((await post('/api/music', { action: 'settings', apiKey: '' })).ok) location.reload();
       });
+
+      // ---------- Subtitles and stock photos ----------
+      /** The fields of a form; a key left empty is not sent, so the stored one is kept. */
+      const filled = (form: HTMLFormElement): Record<string, string> =>
+        Object.fromEntries(
+          [...form.querySelectorAll<HTMLInputElement>('input[name]:not([type=radio])')].map((input) => [input.name, input.value.trim()] as const).filter(([name, value]) => value || !name.endsWith('Key')),
+        );
+      const speechForm = document.querySelector<HTMLFormElement>('#speech-form')!;
+      showEngine(speechForm);
+      wire(speechForm, () => post('/api/services', { transcribeEngine: speechForm.querySelector<HTMLInputElement>('[name=engine]:checked')?.value ?? '', ...filled(speechForm) }), true);
+      const stockForm = document.querySelector<HTMLFormElement>('#stock-form')!;
+      wire(stockForm, () => post('/api/services', filled(stockForm)), true);
+      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-remove-key]')) {
+        button.addEventListener('click', async () => {
+          if (!window.confirm('Remove the stored API key?')) return;
+          if ((await post('/api/services', { [button.dataset.removeKey!]: '' })).ok) location.reload();
+        });
+      }
     </script>
   </body>
 </html>

@@ -606,8 +606,7 @@ CANVAS_API_KEY=a-long-random-string`;
             <li><code>/images/import</code> only fetches public http(s) addresses; private and local network addresses are refused.</li>
             <li><code>/images/svg</code> removes scripts and outside references, then renders the drawing to PNG.</li>
             <li>
-              <code>/images/search</code> needs a stock provider key on the server (<code>PEXELS_API_KEY</code> or
-              <code>UNSPLASH_ACCESS_KEY</code>). On this server: {stock.length ? stock.join(', ') : 'not set up (the endpoint answers 501)'}.
+              <code>/images/search</code> needs a free Pexels or Unsplash key, set in <a href="/settings#stock">Settings</a>. On this server: {stock.length ? stock.join(', ') : 'not set up (the endpoint answers 501)'}.
             </li>
             <li>The agent has the same abilities as tools, so you can also just ask: "find a stock photo of a white SUV and use it".</li>
           </ul>

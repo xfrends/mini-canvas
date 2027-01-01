@@ -68,8 +68,8 @@ recordings and music to use, and generates new ones.
 - Optional, for subtitles and automatic cuts: speech-to-text. Either run
   `scripts/install-whisper.sh` once (builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
   and downloads a ~570 MB model into `~/.local/share/mini-canvas/whisper/`; free, nothing leaves
-  the computer, but on a laptop without a GPU it takes longer than the clip itself), or set
-  `TRANSCRIBE_API_KEY` in `.env` to use an OpenAI-compatible transcription service
+  the computer, but on a laptop without a GPU it takes longer than the clip itself), or add
+  the key of an OpenAI-compatible transcription service in Settings
 - Optional, for a voice-over made on this computer: run `scripts/install-piper.sh` once
   ([Piper](https://github.com/rhasspy/piper)); or use a paid voice service, set up in Settings.
   Background music needs nothing installed
@@ -445,6 +445,9 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
   service (key, voice, model). Every project uses these settings; a project can only pick a
   different voice in the editor (Sound, then Voice for this project), and the page lists the
   projects that did, with a button to put them back on the general voice.
+  *Subtitles*: speech to text on this computer or with a paid service (key, model, address).
+  *Stock photos*: the free keys of Pexels and Unsplash. These two are kept in `data/services.json` and count
+  at once, without a restart; keys in `.env` still work, and one saved in Settings wins.
   *Music generator*: the mood to start from, the volume of newly made music, and an optional paid
   service (ElevenLabs Music, up to 10 minutes, or Stability AI Stable Audio, up to 3:10): its API
   key, model and extra style words. **Make the voice-over** and **Make the music**
@@ -672,7 +675,7 @@ another origin are allowed (CORS) as long as they carry the key.
 | `POST /api/v1/audio` | Upload music or a voice recording, the same way → `{ src, duration, name, folder }` |
 | `POST /api/v1/images/import` | Download an image from a public URL into the uploads: `{ url, projectId? }` → `{ src, width, height }` (SVG becomes PNG) |
 | `POST /api/v1/images/svg` | Draw SVG markup into a PNG in the uploads: `{ svg, width?, projectId? }` → `{ src, width, height }` |
-| `GET /api/v1/images/search` | Stock photos: `?query=&orientation=&count=` → `{ providers, photos }`; needs `PEXELS_API_KEY` or `UNSPLASH_ACCESS_KEY` |
+| `GET /api/v1/images/search` | Stock photos: `?query=&orientation=&count=` → `{ providers, photos }`; needs a Pexels or Unsplash key (Settings) |
 | `GET /api/v1/designs/:id/slides/:n.png` | Download one slide as PNG (`:n.svg` for SVG) |
 | `GET /api/v1/designs/:id/download` | Download all slides as a ZIP of PNGs |
 | `GET /api/v1/designs/:id/pptx` | Download all slides as one editable PowerPoint file (`.pptx`) |
@@ -1086,7 +1089,7 @@ src/lib/store.ts        atomic JSON read/write
 src/middleware.ts       only accepts local Host/Origin; requires sign-in when an account is set in env
 src/pages/api/          chat.ts, canvas.ts, designs.ts, projects.ts, upload.ts, library.ts, uploads/[name].ts
 src/pages/index.astro   the start page: projects and designs
-src/pages/settings.astro  Settings: AI agents, voice-over generator, music generator
+src/pages/settings.astro  Settings: AI agents, voice-over, music, subtitles, stock photos
 src/pages/project/[id].astro  the editor, for the designs of one project
 src/scripts/            browser scripts (left menu, chat, canvas + slide strip, timeline, editor, toolbar, Layers panel, download)
 data/                   designs.json, users.json, canvases/, history/, uploads/, videos/, audio/ (created automatically)

@@ -35,7 +35,7 @@ export const GET: APIRoute = ({ request, url }) =>
       'POST /api/v1/uploads': 'Upload an image (raw body or multipart "file" field) ?project= (shared in that project only) -> { src }',
       'POST /api/v1/images/import': 'Download an image from a public URL into the uploads { url, projectId? } -> { src, width, height }',
       'POST /api/v1/images/svg': 'Draw SVG markup into a PNG in the uploads { svg, width?, projectId? } -> { src, width, height }',
-      'GET /api/v1/images/search': 'Stock photo search ?query=&orientation=&count= (needs PEXELS_API_KEY or UNSPLASH_ACCESS_KEY)',
+      'GET /api/v1/images/search': 'Stock photo search ?query=&orientation=&count= (needs a Pexels or Unsplash key in Settings)',
       'GET /api/v1/designs/:id/slides/:n.png': 'Download one slide as PNG (or .svg)',
       'GET /api/v1/designs/:id/download': 'Download all slides as a ZIP of PNGs',
       'GET /api/v1/designs/:id/pptx': 'Download all slides as one editable PowerPoint file (.pptx)',

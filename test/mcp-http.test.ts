@@ -86,7 +86,7 @@ test('pictures go into the project that is named and no other', async () => {
 test('stock search says so when it is not set up', async () => {
   delete process.env.PEXELS_API_KEY;
   delete process.env.UNSPLASH_ACCESS_KEY;
-  assert.match(await refused('search_images', { query: 'coffee' }), /PEXELS_API_KEY/);
+  assert.match(await refused('search_images', { query: 'coffee' }), /Settings, under Stock photos/);
 });
 
 test('clips and sound go to the design that is named', async () => {

@@ -29,10 +29,11 @@ export async function readJson(file: string): Promise<unknown> {
 /**
  * Write JSON atomically (write to a temp file, then rename), so
  * other readers (browser polling, MCP server) never see a half-written file.
+ * `mode` = who may read it (0o600 = only this user, for keys).
  */
-export async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
+export async function writeJsonAtomic(file: string, value: unknown, mode?: number): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8');
+  await writeFile(tmp, JSON.stringify(value, null, 2) + '\n', { encoding: 'utf8', mode });
   await rename(tmp, file);
 }
