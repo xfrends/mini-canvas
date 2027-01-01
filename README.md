@@ -137,7 +137,7 @@ The top bar, from left to right: the project (click to go back to the projects),
 size (click to change the size), the design's design system, then on the right the slide status
 and zoom, the button that opens/closes the right panel, and **Share**. Behind that button are the
 downloads (a PNG of the slide on screen, a ZIP of all slides when there is more than one, or an
-editable PowerPoint file) and
+editable PowerPoint file), **Post to social media** and
 the **Share link**.
 
 - **Chat**: type a request to the agent, e.g. *"Make an article thumbnail with a big title and a
@@ -317,6 +317,15 @@ the **Share link**.
   bubbles are placed as transparent pictures, drawn by the same renderer as the canvas, so they
   look the same. Fonts map to Arial, Georgia and Consolas. Text the canvas squeezes to fit its box
   gets a smaller font instead, since PowerPoint cannot squeeze letters.
+- **Share → Post to social media** posts the design to Instagram, Threads, Facebook, TikTok, LinkedIn
+  and YouTube, now or at a later time. It goes through [KontenRutin](https://app.kontenrutin.web.id),
+  a paid service by the maker of Mini Canvas; nothing else here needs it. To connect, create a token in
+  KontenRutin (your brand, Integrations, "Create token") and paste it in the dialog. Every user connects
+  with their own token, for one brand. Slide and IG Feed sizes are posted as pictures (a carousel when there are
+  several), video sizes as an MP4. The server renders and uploads, so the page may be closed meanwhile.
+  Only the finished pictures or video, and what you type in the dialog, are sent. The tokens are in
+  `data/kontenrutin.json`, readable only by the account the server runs as, and never reach the browser.
+  Agents and `/api/v1` cannot post.
 - **Import PowerPoint** (on the start page, inside a project) turns a `.pptx` into a design that can be
   edited (`src/lib/pptx/`); Google Slides and Keynote can save one too. Texts, shapes, lines, pictures,
   tables, simple charts and SmartArt drawings land where they were, with the colors of the theme and

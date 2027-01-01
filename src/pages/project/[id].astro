@@ -97,7 +97,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
 
         <!-- Share: PNG/ZIP/PPTX download and the share link, all in its popover. -->
         <div class="split">
-          <button id="share" type="button" class="split-main" popovertarget="pop-share" title="Download or share with a link">
+          <button id="share" type="button" class="split-main" popovertarget="pop-share" title="Download, post, or share with a link">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"></path></svg>
             <span class="split-label">Share</span>
           </button>
@@ -121,6 +121,10 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <button id="download-video" type="button" class="menu-item with-icon" title="Each slide is a scene; set lengths, transitions and clips in the Video tab">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="M16 10.5l5-3v9l-5-3z"></path></svg>
           Download as video (MP4)
+        </button>
+        <button id="post-social" type="button" class="menu-item with-icon" aria-haspopup="dialog" title="Instagram, Threads, Facebook, TikTok, LinkedIn and YouTube, through KontenRutin">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"></path></svg>
+          Post to social media
         </button>
         <hr class="pop-sep" />
         <!-- Share link of the active design (share.ts). -->
@@ -1376,6 +1380,81 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
         <div class="dialog-actions">
           <button type="submit" value="cancel" class="btn" formnovalidate>Cancel</button>
           <button id="transcript-save" type="button" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Post to social media through KontenRutin (scripts/social.ts): connect, compose, or how it is going. -->
+    <dialog id="post-dialog" class="dialog wide post" aria-labelledby="post-heading">
+      <form id="post-form" novalidate>
+        <h2 id="post-heading">Post to social media</h2>
+
+        <p id="post-load" class="muted">Loading…</p>
+
+        <div id="post-connect" class="post-part" hidden>
+          <p class="muted">Posts this design to Instagram, Threads, Facebook, TikTok, LinkedIn and YouTube, now or at a time you choose. It goes through KontenRutin, a paid service by the maker of Mini Canvas. Everything else in Mini Canvas works without it.</p>
+          <ol>
+            <li>Choose a plan at <a data-post-link="offer" target="_blank" rel="noopener noreferrer">KontenRutin</a> and connect your social accounts there.</li>
+            <li>In <a data-post-link="service" target="_blank" rel="noopener noreferrer">your brand</a>, open Integrations and press "Create token".</li>
+            <li>Paste the token here. It is kept on this Mini Canvas server.</li>
+          </ol>
+          <label class="post-field"><span class="post-label">Token</span><input id="post-token" type="password" autocomplete="off" spellcheck="false" placeholder="kr_…" /></label>
+        </div>
+
+        <div id="post-compose" class="post-part" hidden>
+          <p class="muted"><span id="post-media"></span><br />Brand: <strong id="post-brand"></strong> · <button id="post-disconnect" type="button" class="btn-link">Disconnect</button></p>
+
+          <fieldset class="choices">
+            <legend>Post to</legend>
+            <div id="post-platforms" class="post-platforms"></div>
+            <a id="post-accounts" class="btn-link" target="_blank" rel="noopener noreferrer">Manage accounts</a>
+          </fieldset>
+
+          <div id="post-captions" class="post-part"></div>
+          <label id="post-split-row" class="check"><input id="post-split" type="checkbox" /><span>A different caption for each platform</span></label>
+          <label id="post-alt-row" class="post-field"><span class="post-label">What the picture shows, for people who cannot see it (optional)</span><input id="post-alt" type="text" maxlength="1000" autocomplete="off" /></label>
+
+          <fieldset id="post-youtube" class="post-part" hidden>
+            <legend>YouTube</legend>
+            <label class="post-field"><span class="post-label">Title</span><input id="post-title" type="text" maxlength="100" autocomplete="off" /></label>
+            <div class="post-row" role="radiogroup" aria-labelledby="post-kids-label">
+              <span id="post-kids-label">Is this video made for kids?</span>
+              <label><input type="radio" name="post-kids" value="yes" /> Yes</label>
+              <label><input type="radio" name="post-kids" value="no" /> No</label>
+            </div>
+          </fieldset>
+
+          <fieldset id="post-tiktok" class="post-part" hidden>
+            <legend>TikTok</legend>
+            <label id="post-privacy-row" class="post-field"><span class="post-label">Who can see it</span><select id="post-privacy"></select></label>
+            <label class="check"><input id="post-comments" type="checkbox" /><span>Allow comments</span></label>
+            <label class="check"><input id="post-promotion" type="checkbox" /><span>This post promotes a brand</span></label>
+          </fieldset>
+
+          <fieldset class="post-part">
+            <legend>When</legend>
+            <div class="post-row">
+              <label><input type="radio" name="post-when" value="now" checked /> Now</label>
+              <label><input id="post-later" type="radio" name="post-when" value="later" /> Later</label>
+            </div>
+            <label id="post-time-row" class="post-field" hidden><span class="post-label">Date and time on this device</span><input id="post-time" type="datetime-local" /><small class="muted">Rounded up to the next 10 minutes.</small></label>
+          </fieldset>
+        </div>
+
+        <div id="post-progress" class="post-part" hidden>
+          <p id="post-step" role="status"></p>
+          <progress id="post-bar" max="1" value="0" aria-labelledby="post-step"></progress>
+          <ul id="post-results" class="post-results"></ul>
+          <p id="post-closing" class="muted">You can close this window: it goes on by itself.</p>
+          <a id="post-open" class="btn-link" target="_blank" rel="noopener noreferrer">Open in KontenRutin</a>
+        </div>
+
+        <p id="post-error" class="tts-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn" data-post-close>Close</button>
+          <button id="post-again" type="button" class="btn" hidden>New post</button>
+          <button id="post-connect-button" type="submit" class="btn primary" hidden>Connect</button>
+          <button id="post-send" type="submit" class="btn primary" hidden>Post now</button>
         </div>
       </form>
     </dialog>

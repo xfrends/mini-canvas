@@ -16,6 +16,7 @@ import { isHttps, loginEnabled, sessionCookie } from '../../lib/auth.ts';
 import { currentUserId, requireMainUser } from '../../lib/context.ts';
 import { handOverProjects } from '../../lib/designs.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
+import { forgetToken } from '../../lib/kontenrutin.ts';
 import { USER_ID_RE, UserError, changePassword, createInvite, listInvites, listUsers, removeUser, revokeInvite } from '../../lib/users.ts';
 
 export const prerender = false;
@@ -57,6 +58,7 @@ export const POST: APIRoute = async ({ request, url }) => {
       // The projects first: if this stops halfway, nothing belongs to a user who is gone.
       await handOverProjects(body.userId);
       await removeUser(body.userId);
+      await forgetToken(body.userId);
     }
     return json({ ok: true });
   } catch (err) {

@@ -80,6 +80,9 @@ export function exportName(id: string): string {
   return `${title || 'mini-canvas'}.mp4`;
 }
 
+/** Where the finished file of a job is; null if it is not done. */
+export const exportFilePath = (id: string): string | null => jobs.get(id)?.file ?? null;
+
 /** The finished file of a job as a download; null if the job doesn't exist or isn't done. */
 export async function exportFile(id: string): Promise<Response | null> {
   const job = jobs.get(id);
