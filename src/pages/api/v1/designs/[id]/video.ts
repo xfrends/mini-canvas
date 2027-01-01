@@ -6,14 +6,16 @@
  *
  * POST /api/v1/designs/:id/video -> render it as a job instead: 202 { job } at once; when
  * GET /api/v1/jobs/:id says "done", the MP4 is at the job's `file` address.
+ *   { loudness? }  the sound is brought to -14 LUFS, peaks at most -1 dBTP, unless this is false.
+ *                  The body may be empty
  */
 import type { APIRoute } from 'astro';
 import { rm } from 'node:fs/promises';
-import { errorResponse, jobView, startVideoJob } from '../../../../../lib/api-actions.ts';
+import { errorResponse, jobView, startVideoJob, videoOptionsSchema } from '../../../../../lib/api-actions.ts';
 import { findDesign, notFound, originOf } from '../../../../../lib/api-v1.ts';
 import { readDesignCanvas } from '../../../../../lib/designs.ts';
 import { renderVideo } from '../../../../../lib/export-video.ts';
-import { json } from '../../../../../lib/http.ts';
+import { json, readJsonBody } from '../../../../../lib/http.ts';
 import { fileResponse } from '../../../../../lib/video-jobs.ts';
 import { VideoError } from '../../../../../lib/videos.ts';
 
@@ -38,8 +40,10 @@ export const GET: APIRoute = async ({ params }) => {
 };
 
 export const POST: APIRoute = async ({ params, request, url }) => {
+  const parsed = videoOptionsSchema.safeParse((await readJsonBody(request)) ?? {});
+  if (!parsed.success) return json({ error: 'Invalid body.', details: parsed.error.issues }, 400);
   try {
-    return json({ job: jobView(await startVideoJob(params.id ?? ''), originOf(request, url)) }, 202);
+    return json({ job: jobView(await startVideoJob(params.id ?? '', parsed.data), originOf(request, url)) }, 202);
   } catch (err) {
     return errorResponse(err);
   }

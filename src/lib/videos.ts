@@ -71,6 +71,16 @@ export function runTool(bin: string, args: string[], timeoutMs = 10 * 60 * 1000)
   });
 }
 
+/** Run a tool whose findings are in its log (ffmpeg's measuring filters); resolves with its stderr. */
+export function toolLog(bin: string, args: string[], timeoutMs = 10 * 60 * 1000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (err, _stdout, stderr) => {
+      if (err) reject(new Error(`${path.basename(bin)} failed: ${stderr.trim().split('\n').slice(-3).join(' | ')}`));
+      else resolve(stderr);
+    });
+  });
+}
+
 /** True if ffmpeg can be run (video upload and export need it). */
 export async function videoToolsAvailable(): Promise<boolean> {
   try {

@@ -9,7 +9,7 @@ import { createReadStream } from 'node:fs';
 import { rm, stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import type { CanvasState } from './canvas.ts';
-import { renderVideo } from './export-video.ts';
+import { renderVideo, type VideoOptions } from './export-video.ts';
 import { attachment } from './http.ts';
 import { VideoError } from './videos.ts';
 
@@ -47,12 +47,12 @@ function sweep(): void {
 export const isExportRunning = () => [...jobs.values()].some((job) => job.status === 'running');
 
 /** Start rendering `state`; throws VideoError (409) if another export is still running. */
-export function startExport(state: CanvasState, title: string, designId: string): string {
+export function startExport(state: CanvasState, title: string, designId: string, options: VideoOptions = {}): string {
   sweep();
   if (isExportRunning()) throw new VideoError('Another video is still being rendered. Wait for it to finish.', 409);
   const job: Job = { id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, title, designId, status: 'running', progress: 0 };
   jobs.set(job.id, job);
-  renderVideo(state, (fraction) => (job.progress = fraction))
+  renderVideo(state, (fraction) => (job.progress = fraction), options)
     .then(({ file, dir, seconds }) => Object.assign(job, { status: 'done', progress: 1, file, dir, seconds }))
     .catch((err: unknown) => {
       job.status = 'error';

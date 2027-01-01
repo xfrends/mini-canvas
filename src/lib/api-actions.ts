@@ -367,15 +367,17 @@ export function startMusicJob(id: string, input: MusicTrackInput): Promise<strin
   });
 }
 
+export const videoOptionsSchema = z.object({ loudness: z.boolean().optional() });
+
 /** Render design `id` to MP4 as a job; returns its id. */
-export async function startVideoJob(id: string): Promise<string> {
+export async function startVideoJob(id: string, options: z.infer<typeof videoOptionsSchema> = {}): Promise<string> {
   const store = await getDesigns();
   const design = store.designs.find((s) => s.id === id);
   const canvas = design && (await readDesignCanvas(id));
   if (!design || !canvas) throw new ApiError(NO_DESIGN, 404);
   if (!(await videoToolsAvailable())) throw new ApiError('ffmpeg is not installed on this server; it is needed to export video.', 501);
   try {
-    return startExport(canvas, design.title, design.id);
+    return startExport(canvas, design.title, design.id, options);
   } catch (err) {
     if (err instanceof VideoError) throw new ApiError(err.message, err.status);
     throw err;

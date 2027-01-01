@@ -22,6 +22,9 @@
  * voice-over, and laid over each scene as such timed elements. Background music (`music`) and the voice-over (`voice`) are mixed
  * into the finished video.
  *
+ * The sound of the whole video is brought to one loudness (-14 LUFS, as the video platforms play it)
+ * with ffmpeg's loudnorm in two passes: measured first, then corrected (`loudness` in VideoOptions).
+ *
  * Scene files carry uncompressed sound, which is encoded once at the very end: joining many
  * short scenes then leaves no gaps or clicks at the cuts.
  *
@@ -44,7 +47,7 @@ import { audioFileOf, audioSeconds } from './audio.ts';
 import { BASE_EFFECTS, TRANSITION_SECONDS, type CanvasState } from './canvas.ts';
 import { createMotionRenderer, createTextMeasure, renderLayerPng, slideBackgroundHex } from './render-png.ts';
 import { readTranscript } from './transcribe.ts';
-import { VideoError, ffmpegBin, runTool, videoFileOf, videoInfo } from './videos.ts';
+import { VideoError, ffmpegBin, runTool, toolLog, videoFileOf, videoInfo } from './videos.ts';
 
 type Slide = CanvasState['slides'][number];
 type Element = Slide['elements'][number];
@@ -360,6 +363,73 @@ async function renderScene(state: CanvasState, slide: Slide, captions: Element[]
 /** Seconds over which the music fades out at the end of the video, unless it says otherwise. */
 const MUSIC_FADE_SECONDS = 1;
 
+/** Loudness of the finished video, in LUFS, and the highest its true peaks may be, in dBTP. */
+const TARGET_LUFS = -14;
+const MAX_TRUE_PEAK = -1;
+/** As far from the target loudness as is not worth correcting, and how often it is tried. */
+const CLOSE_LU = 0.5;
+const LOUDNESS_TRIES = 3;
+/** Quieter than this is silence or the noise of a microphone: there is nothing to make louder. */
+const SILENT_LUFS = -60;
+
+interface Loudness {
+  input_i: string;
+  input_tp: string;
+  input_lra: string;
+  input_thresh: string;
+  target_offset: string;
+}
+
+const loudnorm = (lufs: number, peak: number, range: number) => `loudnorm=I=${lufs.toFixed(2)}:TP=${peak.toFixed(2)}:LRA=${range}`;
+
+/** loudnorm's first pass: how loud the sound of a file is. Null if it is silent. */
+async function measureLoudness(file: string): Promise<Loudness | null> {
+  const log = await toolLog(ffmpegBin(), ['-hide_banner', '-nostats', '-i', file, '-map', '0:a', '-af', `${loudnorm(TARGET_LUFS, MAX_TRUE_PEAK, 11)}:print_format=json`, '-f', 'null', '-']);
+  const found = log.match(/\{[^{}]*"input_i"[^{}]*\}/)?.[0];
+  if (!found) throw new Error(`loudnorm measured nothing: ${log.slice(-300)}`);
+  const heard = JSON.parse(found) as Loudness;
+  // Silence is "-inf".
+  return Number(heard.input_i) > SILENT_LUFS && Number.isFinite(Number(heard.input_tp)) ? heard : null;
+}
+
+/**
+ * loudnorm's second pass: the filter that brings a sound measured as `heard` to this loudness. With a
+ * range at least that of the sound itself it only turns the volume up or down (no compression)
+ * whenever the peaks allow it; 20 is the most that older versions of ffmpeg take. It works at
+ * 192 kHz inside: back to 48.
+ */
+function loudnessFilter(heard: Loudness, lufs: number, peak: number): string {
+  const range = Math.min(20, Math.max(11, Math.ceil(Number(heard.input_lra))));
+  return (
+    `${loudnorm(lufs, peak, range)}:measured_I=${heard.input_i}:measured_TP=${heard.input_tp}:measured_LRA=${heard.input_lra}:` +
+    `measured_thresh=${heard.input_thresh}:offset=${heard.target_offset}:linear=true,aresample=48000`
+  );
+}
+
+/**
+ * Write the finished video with `encode` (given the filter for its sound, '' = none), so that its
+ * sound, which is `file` before encoding, has the loudness of the video. AAC moves the peaks, by up
+ * to 1 dB, and loudnorm is not exact where it has to hold peaks down, so the result is measured too
+ * and made again with that corrected.
+ */
+async function writeNormalized(file: string, output: string, encode: (filter: string) => Promise<unknown>): Promise<void> {
+  const heard = await measureLoudness(file);
+  if (!heard) return void (await encode(''));
+  let lufs = TARGET_LUFS;
+  let peak = MAX_TRUE_PEAK - 0.5;
+  for (let left = LOUDNESS_TRIES; ; left--) {
+    await encode(loudnessFilter(heard, lufs, peak));
+    if (left === 1) return;
+    const got = await measureLoudness(output);
+    if (!got) return;
+    const over = Number(got.input_tp) - MAX_TRUE_PEAK;
+    const short = TARGET_LUFS - Number(got.input_i);
+    if (over <= 0 && Math.abs(short) <= CLOSE_LU) return;
+    if (over > 0) peak -= over + 0.2;
+    if (Math.abs(short) > CLOSE_LU) lufs += Math.max(-2, Math.min(2, short));
+  }
+}
+
 /** Index of the input just added to `inputs` (the joined scenes are input 0). */
 const inputIndex = (inputs: string[]) => inputs.filter((arg) => arg === '-i').length;
 
@@ -369,7 +439,7 @@ const inputIndex = (inputs: string[]) => inputs.filter((arg) => arg === '-i').le
  * file (again from the start of the file if it loops), with its fades, and the music is turned
  * down while a voice-over clip that ducks it plays. The same rules as the preview (scripts/audio-mix.ts).
  */
-async function finish(state: CanvasState, total: number, joined: string, output: string) {
+async function finish(state: CanvasState, total: number, joined: string, output: string, loudness: boolean) {
   // Clips whose file is gone are left out.
   const found = async <C extends { src: string }>(clips: C[]) =>
     (await Promise.all(clips.map(async (clip) => ({ clip, file: await audioFileOf(clip.src) })))).filter((m): m is { clip: C; file: string } => m.file !== null);
@@ -430,13 +500,17 @@ async function finish(state: CanvasState, total: number, joined: string, output:
   voiceClips.forEach((v, i) => place(`voice${i}`, v, 0));
   if (mixed.length > 1) graph.push(`${mixed.join('')}amix=inputs=${mixed.length}:normalize=0:duration=first[a]`);
 
-  await runTool(ffmpegBin(), [
-    '-v', 'error', '-y', '-i', joined,
-    ...inputs,
-    ...(graph.length > 0 ? ['-filter_complex', graph.join(';'), '-map', '0:v', '-map', '[a]'] : []),
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
-    '-movflags', '+faststart', output,
-  ]);
+  const mix = graph.length > 0 ? ['-filter_complex', graph.join(';')] : [];
+  const track = graph.length > 0 ? '[a]' : '0:a';
+  const encoded = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', output];
+  if (!loudness) {
+    await runTool(ffmpegBin(), ['-v', 'error', '-y', '-i', joined, ...inputs, ...mix, '-map', '0:v', '-map', track, ...encoded]);
+    return;
+  }
+  // Mixed once, as floating point: where the tracks together are too loud nothing is cut off yet.
+  const sound = path.join(path.dirname(output), 'sound.wav');
+  await runTool(ffmpegBin(), ['-v', 'error', '-y', '-i', joined, ...inputs, ...mix, '-map', track, '-c:a', 'pcm_f32le', '-rf64', 'auto', sound]);
+  await writeNormalized(sound, output, (filter) => runTool(ffmpegBin(), ['-v', 'error', '-y', '-i', joined, '-i', sound, '-map', '0:v', '-map', '1:a', ...(filter ? ['-af', filter] : []), ...encoded]));
 }
 
 /** Join the scene files with the transitions between them. */
@@ -517,6 +591,11 @@ async function removeStaleFolders(): Promise<void> {
   }
 }
 
+export interface VideoOptions {
+  /** Bring the sound to the loudness videos are played at (default true); false = as it was mixed. */
+  loudness?: boolean;
+}
+
 /**
  * Render the design to an MP4 file in a new temporary folder. The caller removes the folder
  * (`dir`) when done with the file. `onProgress` gets 0..1 as scenes finish.
@@ -524,6 +603,7 @@ async function removeStaleFolders(): Promise<void> {
 export async function renderVideo(
   state: CanvasState,
   onProgress: (fraction: number) => void = () => undefined,
+  { loudness = true }: VideoOptions = {},
 ): Promise<{ file: string; dir: string; seconds: number }> {
   const total = videoLength(state);
   if (total > MAX_EXPORT_SECONDS) {
@@ -558,7 +638,7 @@ export async function renderVideo(
     // Each transition plays over the tail of the scene before it, so that tail is counted once.
     const overlaps = state.slides.filter((_, i) => transitionInto(state, i)).length;
     const length = lengths.reduce((sum, n) => sum + n, 0) - overlaps * TRANSITION_SECONDS;
-    await finish(state, length, joined, file);
+    await finish(state, length, joined, file, loudness);
     onProgress(1);
     return { file, dir, seconds: total };
   } catch (err) {
