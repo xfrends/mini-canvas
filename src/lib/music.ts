@@ -27,6 +27,7 @@ import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { saveAudio, type AudioInfo } from './audio.ts';
 import type { CanvasState } from './canvas.ts';
+import { changesOf } from './changes.ts';
 import { cuesOf, gesturesOf } from './cues.ts';
 import { arrange, type Role } from './music/arrange.ts';
 import { renderMusic, type MusicPlan } from './music/compose.ts';
@@ -59,7 +60,7 @@ const settingsSchema = z.object({
 });
 export type MusicSettings = z.infer<typeof settingsSchema>;
 /** `apiKey` left out = keep the stored key; '' = forget it. */
-export const musicSettingsChangeSchema = settingsSchema.partial();
+export const musicSettingsChangeSchema = changesOf(settingsSchema);
 
 /** The paid services: where they are, their default model, and the lengths (seconds) they make. */
 export const MUSIC_PROVIDERS = {
