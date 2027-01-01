@@ -8,11 +8,11 @@
 import { z } from 'zod';
 import { createClaudeTranslator, type AgentEvent } from './agents.ts';
 import { canvasView, designView, findDesign } from './api-v1.ts';
-import { emptyCanvas, presetSchema, readCanvas } from './canvas.ts';
+import { emptyCanvas, presetSchema, readCanvas, type CanvasState } from './canvas.ts';
 import { ChatRejected, prepareChat, runChat, type ChatEventName, type ChatInput, type PreparedChat } from './chat-runner.ts';
 import { ExtractError, extractDesignSystem } from './design-extract.ts';
 import { DEFAULT_COLORS, designSystemSchema, type DesignSystem } from './design-system.ts';
-import { AccessError, setCurrentDesign } from './context.ts';
+import { AccessError, currentUserId, runAs, setCurrentDesign } from './context.ts';
 import {
   MAX_PROJECT_NAME,
   PROJECT_ID_RE,
@@ -21,6 +21,8 @@ import {
   canOpenDesign,
   canOpenProject,
   changeDesign,
+  chatFinished,
+  chatStarted,
   copyDesign,
   createDesign,
   ensureProject,
@@ -31,8 +33,10 @@ import {
   type Design,
 } from './designs.ts';
 import { json } from './http.ts';
+import { voiceSettings } from './tts.ts';
 import { exportStatus, startExport } from './video-jobs.ts';
 import { VideoError, videoToolsAvailable } from './videos.ts';
+import { makeVoiceOver, type VoiceOverInput } from './voice-over.ts';
 
 /** A refused request; `status` = the HTTP code, the message is safe to show. */
 export class ApiError extends Error {
@@ -280,6 +284,79 @@ export async function startChatJob(id: string, input: ChatInput, origin: string)
   });
 }
 
+interface SoundJob {
+  id: string;
+  type: 'voice-over' | 'music';
+  designId: string;
+  status: 'running' | 'done' | 'error';
+  /** 0..1 */
+  progress: number;
+  result?: unknown;
+  error?: string;
+  finishedAt?: number;
+}
+const soundJobs = new Map<string, SoundJob>();
+
+/** Recordings and music are made one after another: each keeps the processor busy. Others wait their turn. */
+let soundQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Start making sound for design `id` as a job; returns its id. `prepare` checks what can be known
+ * beforehand (its refusals are the answer to the request) and returns the work. The design is
+ * reserved until the work is done, so no agent changes the canvas meanwhile.
+ */
+async function startSoundJob(
+  type: SoundJob['type'],
+  id: string,
+  prepare: (design: Design, canvas: CanvasState) => Promise<(onProgress: (fraction: number) => void) => Promise<unknown>>,
+): Promise<string> {
+  for (const job of soundJobs.values()) {
+    if (job.finishedAt && Date.now() - job.finishedAt > KEEP_MS) soundJobs.delete(job.id);
+  }
+  const { design } = await idleDesign(id);
+  if (!chatStarted(id, 'sound')) throw new ApiError(busyReason(id), 409);
+  let work: Awaited<ReturnType<typeof prepare>>;
+  try {
+    if (!(await videoToolsAvailable())) throw new ApiError('ffmpeg is not installed on this server; it is needed to make sound.', 501);
+    work = await refusals(async () => prepare(design, await readCanvas(id)));
+  } catch (err) {
+    chatFinished(id);
+    throw err;
+  }
+  const job: SoundJob = { id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, type, designId: id, status: 'running', progress: 0 };
+  soundJobs.set(job.id, job);
+  // The work outlives this request, and is for this design whatever is opened meanwhile.
+  const user = currentUserId();
+  const run = () => runAs(user, id, () => work((fraction) => (job.progress = fraction)));
+  soundQueue = soundQueue
+    .then(run)
+    .then((result) => Object.assign(job, { status: 'done', progress: 1, result }))
+    .catch((err: unknown) => {
+      job.status = 'error';
+      // Only messages written for the user are passed on; anything else is logged.
+      job.error = err instanceof VideoError ? err.message : `The ${type} could not be made.`;
+      if (!(err instanceof VideoError)) console.error(`[${type} job]`, err);
+    })
+    .finally(() => {
+      job.finishedAt = Date.now();
+      chatFinished(id);
+    });
+  return job.id;
+}
+
+/** Record a voice-over for design `id`, scene by scene, as a job; returns its id. */
+export function startVoiceOverJob(id: string, input: VoiceOverInput): Promise<string> {
+  return startSoundJob('voice-over', id, async (design, canvas) => {
+    const slides = input.scenes.map((scene) => scene.slide);
+    const twice = slides.find((slide, i) => slides.indexOf(slide) !== i);
+    if (twice) throw new ApiError(`Slide ${twice} is in \`scenes\` more than once. Put everything that is said there in one \`text\`.`, 400);
+    const missing = slides.find((slide) => slide > canvas.slides.length);
+    if (missing) throw new ApiError(`Slide ${missing} does not exist (slide count: ${canvas.slides.length}).`, 404);
+    const settings = await voiceSettings(design.projectId, input);
+    return (onProgress) => makeVoiceOver(canvas, input, settings, onProgress);
+  });
+}
+
 /** Render design `id` to MP4 as a job; returns its id. */
 export async function startVideoJob(id: string): Promise<string> {
   const store = await getDesigns();
@@ -303,6 +380,11 @@ export function jobView(id: string, origin: string) {
     const { designId, status, steps, error, result } = chat;
     return { id, type: 'chat' as const, designId, status, steps, error, result, url: self };
   }
+  const sound = soundJobs.get(id);
+  if (sound) {
+    const { type, designId, status, progress, error, result } = sound;
+    return { id, type, designId, status, progress, error, result, url: self };
+  }
   const video = exportStatus(id);
   if (!video) return null;
   const { designId, status, progress, seconds, error } = video;
@@ -314,6 +396,7 @@ export function cancelJob(id: string): void {
   const job = chatJobs.get(id);
   if (!job) {
     if (exportStatus(id)) throw new ApiError('A video render cannot be canceled.', 409);
+    if (soundJobs.has(id)) throw new ApiError('Making a voice-over or music cannot be canceled.', 409);
     throw new ApiError('No such job (it may have expired).', 404);
   }
   if (job.status === 'running') job.abort.abort();

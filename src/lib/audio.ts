@@ -73,6 +73,13 @@ export async function saveAudio(body: ReadableStream<Uint8Array>, name = ''): Pr
   }
 }
 
+/** Remove a stored sound file that turned out not to be needed. */
+export async function removeAudio(src: string): Promise<void> {
+  const name = src.slice(src.lastIndexOf('/') + 1);
+  if (!NAME_RE.test(name)) return;
+  await Promise.all([rm(path.join(audioDir(), name), { force: true }), rm(metaFile(name), { force: true })]);
+}
+
 /** Length of a sound file in seconds (0 if it cannot be read). */
 export async function audioSeconds(file: string): Promise<number> {
   try {

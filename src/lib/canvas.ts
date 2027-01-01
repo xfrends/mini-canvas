@@ -1387,6 +1387,19 @@ export function deleteSlide(slide: number): Promise<{ slideCount: number; active
   });
 }
 
+/**
+ * Several changes saved as one step: `change` edits the canvas as it is at that moment. If it
+ * throws, nothing is saved.
+ */
+export function changeCanvas<T>(change: (canvas: CanvasState) => T): Promise<T> {
+  return serial(async () => {
+    const canvas = await readCanvas();
+    const result = change(canvas);
+    await writeCanvas(canvas);
+    return result;
+  });
+}
+
 /** Select the slide shown in the UI (which also becomes the default tool target). */
 export function setActiveSlide(slide: number): Promise<{ activeSlide: number }> {
   return serial(async () => {

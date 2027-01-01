@@ -19,10 +19,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { saveAudio, type AudioInfo } from './audio.ts';
+import { audioSeconds, saveAudio, type AudioInfo } from './audio.ts';
 import './env.ts';
 import { dataPath } from './store.ts';
-import { VideoError } from './videos.ts';
+import { VideoError, ffmpegBin, runTool } from './videos.ts';
 
 /** Longest script for one voice-over (the services cut off around here too). */
 export const MAX_TTS_CHARS = 4000;
@@ -323,9 +323,35 @@ function runPiper(model: string, script: string, output: string): Promise<void> 
   });
 }
 
-async function speakLocal(settings: TtsSettings, script: string, output: string): Promise<void> {
+/**
+ * The settings `speak` works with: the project's own voice, else the general one, or `voice` (a
+ * Piper voice for the local engine, a voice name or id for the service). Throws a VideoError if the
+ * engine cannot speak with them, before anything is made.
+ */
+export async function voiceSettings(projectId: string, wanted: { engine?: 'local' | 'api'; voice?: string } = {}): Promise<TtsSettings> {
+  const settings = await readSettings(projectId);
+  const engine = wanted.engine ?? settings.engine;
+  const next = { ...settings, engine, ...(wanted.voice ? (engine === 'local' ? { localVoice: wanted.voice } : { voice: wanted.voice }) : {}) };
+  if (engine === 'local') {
+    const { voices } = await requireLocal();
+    if (wanted.voice && !voices.includes(wanted.voice)) throw new VideoError(`The voice "${wanted.voice}" is not installed here. Installed: ${voices.join(', ')}.`, 422);
+  } else requireApi(next);
+  return next;
+}
+
+async function requireLocal(): Promise<LocalStatus> {
   const status = await localStatus();
   if (!status.available) throw new VideoError(status.reason, status.blocked === 'device' ? 422 : 501);
+  return status;
+}
+
+function requireApi(settings: TtsSettings): void {
+  const status = apiStatus(settings);
+  if (!status.ready) throw new VideoError(status.reason, 422);
+}
+
+async function speakLocal(settings: TtsSettings, script: string, output: string): Promise<void> {
+  const status = await requireLocal();
   const voice = status.voices.includes(settings.localVoice) ? settings.localVoice : status.voices[0]!;
   try {
     await runPiper(path.join(voicesDir(), `${voice}.onnx`), script, output);
@@ -336,8 +362,7 @@ async function speakLocal(settings: TtsSettings, script: string, output: string)
 }
 
 async function speakApi(settings: TtsSettings, script: string, output: string): Promise<void> {
-  const status = apiStatus(settings);
-  if (!status.ready) throw new VideoError(status.reason, 422);
+  requireApi(settings);
   const provider = PROVIDERS[settings.provider];
   const model = settings.model || provider.model;
   const base = (settings.apiUrl || provider.url).replace(/\/+$/, '');
@@ -405,21 +430,46 @@ async function speakApi(settings: TtsSettings, script: string, output: string): 
   await writeFile(output, bytes);
 }
 
+/** Sound quieter than this is silence; the services' MP3s are not quite silent in their pauses. */
+const SILENCE = '-50dB';
+/** What is kept of the silence, so that a soft first or last sound is not cut off. */
+const SILENCE_KEPT_SECONDS = 0.05;
+
+/** A copy of a recording without the silence at its start and end; pauses inside it stay. */
+async function trimSilence(file: string, output: string): Promise<void> {
+  const cut = `silenceremove=start_periods=1:start_duration=0.02:start_threshold=${SILENCE}:start_silence=${SILENCE_KEPT_SECONDS}:detection=peak`;
+  await runTool(ffmpegBin(), ['-v', 'error', '-y', '-i', file, '-af', `${cut},areverse,${cut},areverse`, output]);
+  if ((await audioSeconds(output)) <= SILENCE_KEPT_SECONDS * 2) throw new VideoError('The voice made a recording with nothing in it. Change the text and try again.', 502);
+}
+
 /**
  * Speak a script with one of the project's engines and store the result as a sound file
  * (not placed in a folder yet: the caller does that).
  */
 export async function speak(projectId: string, engine: 'local' | 'api', script: string): Promise<AudioInfo> {
+  return speakWith({ ...(await readSettings(projectId)), engine }, script);
+}
+
+/**
+ * Speak a script with these settings (voiceSettings). `trim` cuts the silence off both ends;
+ * `title` = what the file is named after, if not the words that are said.
+ */
+export async function speakWith(settings: TtsSettings, script: string, options: { trim?: boolean; title?: string } = {}): Promise<AudioInfo> {
   const said = clean(script);
   if (!said) throw new VideoError('Write what the voice should say first.');
   if (said.length > MAX_TTS_CHARS) throw new VideoError(`The script is too long (${said.length} characters; the most is ${MAX_TTS_CHARS}). Split it in two.`);
-  const settings = await readSettings(projectId);
+  const { engine } = settings;
   const dir = await mkdtemp(path.join(os.tmpdir(), 'mini-canvas-tts-'));
   try {
-    const output = path.join(dir, engine === 'local' ? 'voice.wav' : 'voice.mp3');
+    let output = path.join(dir, engine === 'local' ? 'voice.wav' : 'voice.mp3');
     if (engine === 'local') await speakLocal(settings, said, output);
     else await speakApi(settings, said, output);
-    const words = said.split(' ').slice(0, 6).join(' ');
+    if (options.trim) {
+      const trimmed = path.join(dir, 'trimmed.wav');
+      await trimSilence(output, trimmed);
+      output = trimmed;
+    }
+    const words = (clean(options.title ?? '') || said).split(' ').slice(0, 6).join(' ');
     const name = `Voice-over: ${words.length > 48 ? `${words.slice(0, 48)}…` : words}`;
     return await saveAudio(Readable.toWeb(createReadStream(output)) as ReadableStream<Uint8Array>, name);
   } finally {
