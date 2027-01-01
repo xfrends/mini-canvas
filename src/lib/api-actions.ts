@@ -33,6 +33,8 @@ import {
   type Design,
 } from './designs.ts';
 import { json } from './http.ts';
+import { makeMusicTrack, type MusicTrackInput } from './music-track.ts';
+import { requireMusic } from './music.ts';
 import { voiceSettings } from './tts.ts';
 import { exportStatus, startExport } from './video-jobs.ts';
 import { VideoError, videoToolsAvailable } from './videos.ts';
@@ -354,6 +356,14 @@ export function startVoiceOverJob(id: string, input: VoiceOverInput): Promise<st
     if (missing) throw new ApiError(`Slide ${missing} does not exist (slide count: ${canvas.slides.length}).`, 404);
     const settings = await voiceSettings(design.projectId, input);
     return (onProgress) => makeVoiceOver(canvas, input, settings, onProgress);
+  });
+}
+
+/** Make music as long as the video of design `id` and put it on the music track, as a job; returns its id. */
+export function startMusicJob(id: string, input: MusicTrackInput): Promise<string> {
+  return startSoundJob('music', id, async (_design, canvas) => {
+    await requireMusic(canvas, input);
+    return () => makeMusicTrack(input);
   });
 }
 

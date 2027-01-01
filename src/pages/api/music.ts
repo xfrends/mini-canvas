@@ -23,7 +23,7 @@ import { requireMainUser } from '../../lib/context.ts';
 import { readCanvas } from '../../lib/canvas.ts';
 import { json, readJsonBody } from '../../lib/http.ts';
 import { placeUpload } from '../../lib/library.ts';
-import { MOODS, MOOD_IDS, generateEffects, generateMusic, generateMusicApi, previewMusic, musicSettingsChangeSchema, publicMusicSettings, readMusicSettings, saveMusicSettings } from '../../lib/music.ts';
+import { MOODS, MOOD_IDS, makeMusic, previewMusic, musicSettingsChangeSchema, publicMusicSettings, readMusicSettings, saveMusicSettings } from '../../lib/music.ts';
 import { VideoError } from '../../lib/videos.ts';
 
 export const prerender = false;
@@ -61,23 +61,17 @@ export const POST: APIRoute = async ({ request }) => {
   if (busy) return json({ error: 'Music is already being made. Wait for it to finish.' }, 409);
   busy = true;
   try {
-    const settings = await readMusicSettings();
-    const mood = body.mood ?? settings.mood;
-    // Motion music follows the canvas move by move: only this computer can make it.
-    const engine = mood === 'motion' ? 'local' : (body.engine ?? settings.engine);
     const state = await readCanvas();
-    const { seed, energy, bpm, sfx, preview } = body;
+    const { preview, ...wanted } = body;
     if (preview) {
+      const { mood = (await readMusicSettings()).mood, seed, energy, bpm, sfx } = wanted;
       const { mp3, plan } = await previewMusic(state, { mood, seed, energy, bpm, sfx });
       return new Response(new Uint8Array(mp3), { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'x-music-seed': String(plan.seed) } });
     }
-    const made =
-      engine === 'api' && mood !== 'motion'
-        ? { ...(await generateMusicApi(state, mood)), effects: sfx ? await generateEffects(state, seed) : null }
-        : await generateMusic(state, { mood, seed, energy, bpm, sfx }).then(({ plan, ...rest }) => ({ ...rest, seed: plan.seed, bpm: plan.bpm }));
-    const folder = await placeUpload(made.src, 'asset');
-    if (made.effects) await placeUpload(made.effects.src, 'asset');
-    return json({ ...made, folder, volume: settings.volume, engine }, 201);
+    const { audio, effects, plan, prompt, volume, engine } = await makeMusic(state, wanted);
+    const folder = await placeUpload(audio.src, 'asset');
+    if (effects) await placeUpload(effects.src, 'asset');
+    return json({ ...audio, ...(plan ? { seed: plan.seed, bpm: plan.bpm } : { prompt }), effects, folder, volume, engine }, 201);
   } catch (err) {
     if (err instanceof VideoError) return json({ error: err.message }, err.status);
     throw err;

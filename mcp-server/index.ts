@@ -65,7 +65,7 @@ import { readTranscript, startTranscript, transcriptStatus, writeTranscript } fr
 import { VideoError, videoFileOf, videoInfo } from '../src/lib/videos.ts';
 import { frameTimes, sampleFrames, sceneCuts } from '../src/lib/watch.ts';
 import { listLibrary, placeUpload } from '../src/lib/library.ts';
-import { MOOD_IDS, generateEffects, generateMusic, generateMusicApi, readMusicSettings } from '../src/lib/music.ts';
+import { MOOD_IDS, makeMusic } from '../src/lib/music.ts';
 import { ImageError, drawSvg, importImage, searchStock, stockProviders } from '../src/lib/images.ts';
 import { shownSlide } from '../src/scripts/morph.ts';
 import { BACKDROP_FROM, EFFECT_ROLES, MAX_CLICKS, addCursor, addEffect, removeEffect, type BackdropFrom, type EffectRole } from '../src/lib/effects.ts';
@@ -638,23 +638,21 @@ server.registerTool(
   },
   handle(async ({ mood: wanted, volume, engine, sfx = true, energy, bpm, seed }: { mood?: (typeof MOOD_IDS)[number]; volume?: number; engine?: 'local' | 'api'; sfx?: boolean; energy?: number; bpm?: number; seed?: number }) => {
     const c = await readCanvas();
-    const settings = await readMusicSettings();
-    const mood = wanted ?? settings.mood;
-    const using = mood === 'motion' ? 'local' : (engine ?? settings.engine);
-    const made = using === 'api' && mood !== 'motion' ? { ...(await generateMusicApi(c, mood)), plan: undefined, effects: sfx ? await generateEffects(c, seed) : null } : await generateMusic(c, { mood, seed, energy, bpm, sfx });
-    await placeUpload(made.src, 'asset');
+    const made = await makeMusic(c, { mood: wanted, engine, seed, energy, bpm, sfx });
+    const { mood } = made;
+    await placeUpload(made.audio.src, 'asset');
     if (made.effects) await placeUpload(made.effects.src, 'asset');
     // A new tune for the whole video takes the place of all the music, keeping how the first clip came in and went out.
     const first = c.music[0];
-    const loud = volume ?? first?.volume ?? settings.volume;
-    const music = { fadeIn: first?.fadeIn ?? 0, fadeOut: first?.fadeOut ?? 1, src: made.src, name: made.name, duration: made.duration, volume: loud };
+    const loud = volume ?? first?.volume ?? made.volume;
+    const music = { fadeIn: first?.fadeIn ?? 0, fadeOut: first?.fadeOut ?? 1, src: made.audio.src, name: made.audio.name, duration: made.audio.duration, volume: loud };
     const effects = made.effects && { fadeIn: 0, fadeOut: 0, src: made.effects.src, name: made.effects.name, duration: made.effects.duration, volume: loud };
     await setMusic(effects ? [music, effects] : [music]);
     return {
       music,
       soundEffects: made.effects ? { clip: 2, sounds: made.effects.count } : mood === 'motion' ? 'the music itself is made of the movements' : sfx ? 'none: nothing in the video moves or changes in a way that has a sound' : 'not asked for',
       mood,
-      engine: using,
+      engine: made.engine,
       ...(made.plan ? { ...(made.plan.bpm ? { beatsPerMinute: made.plan.bpm } : {}), seed: made.plan.seed, parts: made.plan.sections.map((s) => ({ ...s, from: Math.round(s.from * 100) / 100, until: Math.round(s.until * 100) / 100 })) } : {}),
     };
   }),

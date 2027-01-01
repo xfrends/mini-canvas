@@ -173,6 +173,52 @@ export async function generateMusic(state: CanvasState, options: MusicOptions): 
   return { ...audio, plan, effects: effects && { ...(await store(effects.sound, `${EFFECTS_NAME} (${clock(plan.seconds)}, made here)`)), count: effects.count } };
 }
 
+export interface MusicMade {
+  mood: Mood;
+  engine: 'local' | 'api';
+  /** The one in the settings, for a video that has no music yet. */
+  volume: number;
+  audio: AudioInfo;
+  effects: (AudioInfo & { count: number }) | null;
+  /** Made here: its tempo, seed and parts. */
+  plan?: MusicPlan;
+  /** Made by the service: what it was asked for. */
+  prompt?: string;
+}
+
+export type MusicRequest = Omit<MusicOptions, 'mood'> & { mood?: Mood; engine?: 'local' | 'api' };
+
+/** Who makes the music that is asked for: what is left out comes from the settings. */
+async function choose(wanted: Pick<MusicRequest, 'mood' | 'engine'>) {
+  const settings = await readMusicSettings();
+  const mood = wanted.mood ?? settings.mood;
+  // Motion music follows the canvas move by move: only this computer can make it.
+  return { settings, mood, engine: mood === 'motion' ? ('local' as const) : (wanted.engine ?? settings.engine) };
+}
+
+/** Throws a VideoError when it is clear beforehand that this music cannot be made. */
+export async function requireMusic(state: CanvasState, wanted: Pick<MusicRequest, 'mood' | 'engine'>): Promise<void> {
+  videoSeconds(state);
+  const { settings, engine } = await choose(wanted);
+  if (engine === 'api') requireKey(settings);
+}
+
+/**
+ * Make the music that is asked for, here or with the paid service, and its sound effects if `sfx`,
+ * and store them (the caller puts them in a folder and on the video).
+ */
+export async function makeMusic(state: CanvasState, wanted: MusicRequest): Promise<MusicMade> {
+  const { settings, mood, engine } = await choose(wanted);
+  const { seed, energy, bpm, sfx } = wanted;
+  const by = { mood, engine, volume: settings.volume };
+  if (engine === 'api' && mood !== 'motion') {
+    const { prompt, ...audio } = await generateMusicApi(state, mood);
+    return { ...by, audio, effects: sfx ? await generateEffects(state, seed) : null, prompt };
+  }
+  const { plan, effects, ...audio } = await generateMusic(state, { mood, seed, energy, bpm, sfx });
+  return { ...by, audio, effects, plan };
+}
+
 /** The same music with its effects mixed in, as MP3 bytes to listen to: nothing is stored. */
 export async function previewMusic(state: CanvasState, options: MusicOptions): Promise<{ mp3: Buffer; plan: MusicPlan }> {
   const { music, effects, plan } = await compose(state, options);
@@ -248,6 +294,10 @@ export function musicPrompt(mood: TunedMood, style: string, seconds: number): st
   return `Instrumental background music for a short video, ${Math.round(seconds)} seconds long: ${MOOD_PROMPTS[mood]}.${style ? ` Style: ${style}.` : ''} No vocals, no lyrics, no spoken words. It sits under a voice-over, so keep the melody unobtrusive. Start right away and come to a clear ending.`;
 }
 
+function requireKey(settings: MusicSettings): void {
+  if (!settings.apiKey) throw new VideoError('No API key for the music service yet. Add it in Settings (start page), under Music generator.', 422);
+}
+
 /**
  * Make music for this video with the paid service of the settings, cut it to the length of the
  * video (with a fade-out) and store it as a sound file.
@@ -256,7 +306,7 @@ export async function generateMusicApi(state: CanvasState, mood: TunedMood): Pro
   const seconds = videoSeconds(state);
   const settings = await readMusicSettings();
   const provider = MUSIC_PROVIDERS[settings.provider];
-  if (!settings.apiKey) throw new VideoError('No API key for the music service yet. Add it in Settings (start page), under Music generator.', 422);
+  requireKey(settings);
   if (seconds > provider.max) {
     throw new VideoError(`${provider.label} makes at most ${clock(provider.max)} of music and this video is ${clock(seconds)} long. Make the music on this computer, or shorten the video.`, 422);
   }
