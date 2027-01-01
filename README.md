@@ -788,9 +788,19 @@ curl -s -H "Authorization: Bearer $KEY" -o tip-1.mp4 "$VIDEO"
 ### MCP over HTTP
 
 `/api/v1/mcp` is an MCP server (Streamable HTTP, same API key) for agents such as Hermes or n8n's
-AI Agent. Its tools work on whole designs: `list_projects`, `create_design` (with `projectId` if you like), `list_designs`,
-`generate`, `add_voice_over` and `add_music` (each returns a job), `get_status`, `export` (`png`, `zip`, `pptx`, `mp4`). Video and audio files are uploaded through the REST
-endpoints above. (The stdio server in `mcp-server/` is another one: it edits single elements of
+AI Agent. Its tools work on whole designs:
+
+| Tool | What it does |
+| --- | --- |
+| `list_projects`, `list_designs`, `list_agents` | What there is: projects, designs, installed agent CLIs and their models |
+| `create_design` | An empty design, in `projectId` if you like |
+| `search_images`, `import_image`, `draw_svg`, `upload_image` | Pictures for `generate`; the last three take a `projectId` too |
+| `upload_media` | A video clip, music or voice recording for a design, as base64, up to 25 MB; larger files go to `/videos` and `/audio` |
+| `generate`, `add_voice_over`, `add_music` | Each returns a job |
+| `get_status`, `cancel_job` | The state of a job; stop a running `generate` |
+| `export` | `png`, `zip`, `pptx` or `mp4` (a job; `loudness: false` as in the API) |
+
+Making projects, and renaming, moving, copying or deleting designs, is only in the REST API. (The stdio server in `mcp-server/` is another one: it edits single elements of
 the active design and is meant for the agent CLIs this app starts.)
 
 - **Hermes** (`~/.hermes/config.yaml`):

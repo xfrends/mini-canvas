@@ -12,10 +12,9 @@
  * Only PNG, JPEG, GIF, and WebP (detected from the file contents), maximum 10 MB.
  */
 import type { APIRoute } from 'astro';
-import { errorResponse, requireProject } from '../../../lib/api-actions.ts';
+import { errorResponse, uploadImage } from '../../../lib/api-actions.ts';
 import { json } from '../../../lib/http.ts';
-import { shareInProject } from '../../../lib/library.ts';
-import { MAX_UPLOAD_BYTES, saveUpload, uploadSrc } from '../../../lib/uploads.ts';
+import { MAX_UPLOAD_BYTES } from '../../../lib/uploads.ts';
 
 export const prerender = false;
 
@@ -39,17 +38,9 @@ export const POST: APIRoute = async ({ request, url }) => {
     bytes = new Uint8Array(await request.arrayBuffer());
   }
 
-  if (bytes.length === 0) return json({ error: 'Empty file.' }, 400);
-  if (bytes.length > MAX_UPLOAD_BYTES) return tooBig();
-  const project = url.searchParams.get('project');
   try {
-    if (project !== null) await requireProject(project);
+    return json(await uploadImage(bytes, url.searchParams.get('project') ?? undefined), 201);
   } catch (err) {
     return errorResponse(err);
   }
-  const name = await saveUpload(bytes);
-  if (!name) return json({ error: 'Unsupported format. Use PNG, JPEG, GIF, or WebP.' }, 415);
-  const src = uploadSrc(name);
-  if (project !== null) await shareInProject(src, project);
-  return json({ src }, 201);
 };

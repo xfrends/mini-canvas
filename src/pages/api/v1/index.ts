@@ -29,7 +29,7 @@ export const GET: APIRoute = ({ request, url }) =>
       'GET /api/v1/jobs/:id': 'State of a chat, voice-over, music or video job, with its result once it is done',
       'DELETE /api/v1/jobs/:id': 'Stop a running chat job',
       'GET /api/v1/jobs/:id/file': 'Download the MP4 of a finished video job',
-      'POST /api/v1/mcp': 'MCP server (Streamable HTTP): list_projects, create_design, list_designs, generate, add_voice_over, add_music, get_status, export',
+      'POST /api/v1/mcp': 'MCP server (Streamable HTTP): list_projects, list_agents, create_design, list_designs, search_images, import_image, draw_svg, upload_image, upload_media, generate, add_voice_over, add_music, get_status, cancel_job, export',
       'POST /api/v1/videos': 'Upload a video clip (raw body or multipart "file" field) ?design=&name=&folder=raw|asset|reference&shared=1',
       'POST /api/v1/audio': 'Upload music or a voice recording, same way as a video clip',
       'POST /api/v1/uploads': 'Upload an image (raw body or multipart "file" field) ?project= (shared in that project only) -> { src }',

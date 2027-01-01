@@ -1,24 +1,12 @@
 /** The file in an upload request of /api/v1, sent as the raw body or as multipart field "file". */
 import type { APIContext } from 'astro';
-import { ApiError } from './api-actions.ts';
+import { ApiError, type MediaFile } from './api-actions.ts';
 import { findDesign } from './api-v1.ts';
 
 /** A multipart body is held in memory while it is read, so it has a lower limit than a raw one. */
 const MAX_MULTIPART_BYTES = 100 * 1024 * 1024;
 
-export interface MediaUpload {
-  body: ReadableStream<Uint8Array>;
-  /** The file's own name (`?name=`, else the multipart file name). */
-  name: string;
-  /** Folder of the upload library (`?folder=`); null = the default for this kind of file. */
-  folder: string | null;
-  /** `?shared=1`: every design of the project sees it. */
-  shared: boolean;
-  /** The design it is for (`?design=`); undefined = the active one. */
-  designId: string | undefined;
-}
-
-export async function readMediaUpload({ request, url }: Pick<APIContext, 'request' | 'url'>, maxBytes: number): Promise<MediaUpload> {
+export async function readMediaUpload({ request, url }: Pick<APIContext, 'request' | 'url'>, maxBytes: number): Promise<MediaFile> {
   const query = url.searchParams;
   const designId = query.get('design') || undefined;
   if (designId && !(await findDesign(designId))) throw new ApiError('Design not found.', 404);

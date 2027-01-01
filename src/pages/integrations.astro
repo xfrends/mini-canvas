@@ -132,8 +132,9 @@ change, attach images, add a voice-over and music, and download the finished sli
                                  The agent of that design finds the clip by itself: just ask for the edit in a chat.
 - POST /audio                    music or a voice recording, up to 100 MB, same query -> 201 { src, duration, name, folder }
                                  Ask in a chat to use it as the music or the voice-over.
-- POST /mcp                      an MCP server (Streamable HTTP, same key) with the tools list_projects, create_design,
-                                 list_designs, generate, add_voice_over, add_music, get_status and export, for AI agents that speak MCP
+- POST /mcp                      an MCP server (Streamable HTTP, same key) for AI agents that speak MCP, with the tools
+                                 list_projects, list_agents, create_design, list_designs, search_images, import_image, draw_svg,
+                                 upload_image, upload_media, generate, add_voice_over, add_music, get_status, cancel_job, export
 - POST /uploads                  raw image body (Content-Type: image/png etc.), or multipart/form-data
                                  with a field named "file" -> 201 { src }
                                  ?project=<id> (optional): shared in that project only; other projects do not see it.
@@ -689,7 +690,8 @@ CANVAS_API_KEY=a-long-random-string`;
           <h3>MCP (Hermes, n8n AI Agent and other agents)</h3>
           <p>
             Address <code>{api}/mcp</code>, transport <em>HTTP Streamable</em>, header <code>Authorization: Bearer &lt;key&gt;</code>.
-            Tools: <code>list_projects</code>, <code>create_design</code>, <code>list_designs</code>, <code>generate</code>, <code>add_voice_over</code>, <code>add_music</code>, <code>get_status</code>, <code>export</code>.
+            Tools: <code>list_projects</code>, <code>list_agents</code>, <code>create_design</code>, <code>list_designs</code>, <code>search_images</code>, <code>import_image</code>, <code>draw_svg</code>, <code>upload_image</code>, <code>upload_media</code>, <code>generate</code>, <code>add_voice_over</code>, <code>add_music</code>, <code>get_status</code>, <code>cancel_job</code>, <code>export</code>.
+            Files are sent to <code>upload_image</code> and <code>upload_media</code> as base64; clips and recordings over 25 MB go to <code>/videos</code> and <code>/audio</code>.
             For Hermes, in <code>~/.hermes/config.yaml</code>:
           </p>
           <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{hermesExample}</code></pre></div>

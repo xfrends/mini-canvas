@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { createClaudeTranslator, type AgentEvent } from './agents.ts';
 import { canvasView, designView, findDesign } from './api-v1.ts';
+import { saveAudio } from './audio.ts';
 import { emptyCanvas, presetSchema, readCanvas, type CanvasState } from './canvas.ts';
 import { ChatRejected, prepareChat, runChat, type ChatEventName, type ChatInput, type PreparedChat } from './chat-runner.ts';
 import { ExtractError, extractDesignSystem } from './design-extract.ts';
@@ -33,11 +34,14 @@ import {
   type Design,
 } from './designs.ts';
 import { json } from './http.ts';
+import { ImageError, drawSvg, importImage, searchStock, stockProviders } from './images.ts';
+import { placeUpload, shareInProject } from './library.ts';
 import { makeMusicTrack, type MusicTrackInput } from './music-track.ts';
 import { requireMusic } from './music.ts';
 import { voiceSettings } from './tts.ts';
+import { MAX_UPLOAD_BYTES, saveUpload, uploadSrc } from './uploads.ts';
 import { exportStatus, startExport } from './video-jobs.ts';
-import { VideoError, videoToolsAvailable } from './videos.ts';
+import { VideoError, saveVideo, videoToolsAvailable } from './videos.ts';
 import { makeVoiceOver, type VoiceOverInput } from './voice-over.ts';
 
 /** A refused request; `status` = the HTTP code, the message is safe to show. */
@@ -55,7 +59,7 @@ async function refusals<T>(task: () => Promise<T>): Promise<T> {
   try {
     return await task();
   } catch (err) {
-    if (err instanceof VideoError || err instanceof AccessError) throw new ApiError(err.message, err.status);
+    if (err instanceof VideoError || err instanceof ImageError || err instanceof AccessError) throw new ApiError(err.message, err.status);
     if (err instanceof ProjectError) throw new ApiError(err.message, 400);
     throw err;
   }
@@ -93,6 +97,63 @@ export async function projectByName(name: string) {
 /** Refuse an id that is not one of this user's projects (404), before anything is stored for it. */
 export async function requireProject(id: string): Promise<void> {
   if (!PROJECT_ID_RE.test(id) || !(await canOpenProject(id))) throw new ApiError('Project not found.', 404);
+}
+
+// ---------- Images ----------
+
+const projectId = z.string().max(100).optional();
+export const importImageSchema = z.object({ url: z.string().trim().min(1).max(2000), projectId });
+export const drawSvgSchema = z.object({ svg: z.string().min(1), width: z.number().finite().positive().optional(), projectId });
+export const searchImagesSchema = z.object({
+  query: z.string().trim().min(1).max(200),
+  orientation: z.enum(['landscape', 'portrait', 'square']).optional(),
+  count: z.coerce.number().int().min(1).max(15).optional(),
+});
+
+/** Store the image `make` gives. With a project it is shared in that one only; nothing is made if there is no such project. */
+async function storeImage<T extends { src: string }>(project: string | undefined, make: () => Promise<T>): Promise<T> {
+  if (project !== undefined) await requireProject(project);
+  const image = await refusals(make);
+  if (project !== undefined) await shareInProject(image.src, project);
+  return image;
+}
+
+export const importFromApi = (input: z.infer<typeof importImageSchema>) => storeImage(input.projectId, () => importImage(input.url));
+
+export const drawFromApi = (input: z.infer<typeof drawSvgSchema>) => storeImage(input.projectId, () => drawSvg(input.svg, input.width));
+
+export async function searchFromApi({ query, ...options }: z.infer<typeof searchImagesSchema>) {
+  return { providers: stockProviders(), photos: await refusals(() => searchStock(query, options)) };
+}
+
+export async function uploadImage(bytes: Uint8Array, project?: string): Promise<{ src: string }> {
+  if (bytes.length === 0) throw new ApiError('Empty file.', 400);
+  if (bytes.length > MAX_UPLOAD_BYTES) throw new ApiError('Maximum image size is 10 MB.', 413);
+  return storeImage(project, async () => {
+    const name = await saveUpload(bytes);
+    if (!name) throw new ApiError('Unsupported format. Use PNG, JPEG, GIF, or WebP.', 415);
+    return { src: uploadSrc(name) };
+  });
+}
+
+// ---------- Video clips and sound ----------
+
+export interface MediaFile {
+  body: ReadableStream<Uint8Array>;
+  name: string;
+  /** Folder of the upload library; null = the default for this kind of file. */
+  folder: string | null;
+  shared: boolean;
+  /** undefined = the active design. */
+  designId: string | undefined;
+}
+
+/** Store a clip or sound for a design; the caller has checked the design. */
+export async function uploadMedia(kind: 'video' | 'audio', { body, name, folder, shared, designId }: MediaFile) {
+  return refusals(async () => {
+    const saved = await (kind === 'video' ? saveVideo(body, name) : saveAudio(body, name));
+    return { ...saved, folder: await placeUpload('video' in saved ? saved.video : saved.src, folder, shared, designId) };
+  });
 }
 
 // ---------- Designs ----------
