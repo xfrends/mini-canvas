@@ -11,12 +11,15 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { AGENT_IDS } from '../../../lib/agents.ts';
-import { ApiError, createDesignSchema, createFromApi, jobView, startChatJob, startVideoJob } from '../../../lib/api-actions.ts';
+import { ApiError, createDesignSchema, createFromApi, jobView, listProjects, startChatJob, startMusicJob, startVideoJob, startVoiceOverJob } from '../../../lib/api-actions.ts';
 import { canvasView, designView, originOf } from '../../../lib/api-v1.ts';
 import { PRESETS } from '../../../lib/canvas.ts';
 import { chatInputSchema } from '../../../lib/chat-runner.ts';
 import { getDesigns, readDesignCanvas } from '../../../lib/designs.ts';
+import { musicRequestSchema } from '../../../lib/music-track.ts';
+import { MOODS, MOOD_HINTS, MOOD_IDS } from '../../../lib/music.ts';
 import { renderSlidePng } from '../../../lib/render-png.ts';
+import { voiceOverSchema } from '../../../lib/voice-over.ts';
 
 export const prerender = false;
 
@@ -49,10 +52,18 @@ function createServer(origin: string): McpServer {
     {
       instructions:
         'Makes slides, carousels, feed posts, reels and videos. Flow: create_design, then generate with a clear brief ' +
-        '(returns a job), then get_status until the job is no longer "running", then export. One generate runs at a time ' +
-        `on the whole server. Links in the answers need the header "Authorization: Bearer <API key>". Footage, music and ` +
+        '(returns a job), then get_status until the job is no longer "running", then export. For a video: after generate ' +
+        'add_voice_over (it sets the length of the scenes), then add_music (it is as long as the video), then export mp4; each ' +
+        'is a job too. One job works on a design at a time. ' +
+        `Links in the answers need the header "Authorization: Bearer <API key>". Footage, music and ` +
         `voice recordings are uploaded over HTTP, not here: POST ${origin}/api/v1/videos?design=<id> or /api/v1/audio?design=<id>.`,
     },
+  );
+
+  server.registerTool(
+    'list_projects',
+    { description: 'List the projects (groups of designs) with their ids, most recently worked on first.', inputSchema: {}, annotations: { readOnlyHint: true } },
+    handle(async () => [text((await listProjects()).projects)]),
   );
 
   server.registerTool(
@@ -61,6 +72,7 @@ function createServer(origin: string): McpServer {
       description: `Create an empty design. preset = canvas size: ${sizes}. Use generate to fill it.`,
       inputSchema: {
         title: createDesignSchema.shape.title,
+        projectId: createDesignSchema.shape.projectId.describe('Project to put it in, from list_projects; default: that of the design open in the app'),
         preset: createDesignSchema.shape.preset.describe('Canvas size; default "thumbnail"'),
         designSystemUrl: createDesignSchema.shape.designSystemUrl.describe('Website to take the colors and fonts from'),
         designSystem: createDesignSchema.shape.designSystem.describe('Colors and font given directly; wins over designSystemUrl'),
@@ -101,11 +113,53 @@ function createServer(origin: string): McpServer {
   );
 
   server.registerTool(
+    'add_voice_over',
+    {
+      description:
+        'Record a voice-over for a video, one recording per scene, and put it on the video in place of the voice-over it has. ' +
+        'Each recording starts 0.2 s into its scene, and by default the scenes are made as long as what is said in them. ' +
+        'Returns a job at once. If a recording fails the design is not changed.',
+      inputSchema: {
+        designId,
+        scenes: voiceOverSchema.shape.scenes.describe(
+          '`slide` = its number (from 1), `text` = what is said there, `say` = the same spelled as it is pronounced, only when the voice would read `text` wrongly ("toko dot co dot id")',
+        ),
+        engine: voiceOverSchema.shape.engine.describe('"local" = a voice on the server, "api" = the paid service; leave it out for the one in the settings'),
+        voice: voiceOverSchema.shape.voice.describe("Voice name or id; leave it out for the project's voice"),
+        fitScenes: voiceOverSchema.shape.fitScenes.describe('false = keep the length of the scenes; a recording too long for its scene is then cut off'),
+      },
+    },
+    handle(async ({ designId: id, ...input }) => [text(jobView(await startVoiceOverJob(id, input), origin))]),
+  );
+
+  server.registerTool(
+    'add_music',
+    {
+      description:
+        'Make background music exactly as long as the video and put it on the video in place of the music it has. Do this last: ' +
+        'after the scenes, their animation and the voice-over are final. Returns a job at once.',
+      inputSchema: {
+        designId,
+        ...musicRequestSchema.shape,
+        mood: musicRequestSchema.shape.mood.describe(MOOD_IDS.map((id) => `"${id}" = ${MOODS[id]}: ${MOOD_HINTS[id]}`).join('; ')),
+        energy: musicRequestSchema.shape.energy.describe('0 (held back) .. 1 (as full as it gets)'),
+        bpm: musicRequestSchema.shape.bpm.describe('Leave it out: the tempo is then chosen to fit the scenes'),
+        seed: musicRequestSchema.shape.seed.describe('The same seed on the same video gives the same music'),
+        sfx: musicRequestSchema.shape.sfx.describe('true = also sound effects for what moves'),
+        volume: musicRequestSchema.shape.volume.describe('0..1; default: the one in the settings'),
+        lowerUnderVoice: musicRequestSchema.shape.lowerUnderVoice.describe('Turn the music down while the voice-over plays'),
+        engine: musicRequestSchema.shape.engine.describe('"local" = composed on the server, "api" = the paid service; leave it out for the one in the settings'),
+      },
+    },
+    handle(async ({ designId: id, ...input }) => [text(jobView(await startMusicJob(id, input), origin))]),
+  );
+
+  server.registerTool(
     'get_status',
     {
       description:
-        'State of a job from generate or export (mp4): "running", "done", "error" or "canceled". A finished generate has the ' +
-        "agent's reply and the slide links in `result`; a finished mp4 its download address in `file`.",
+        'State of a job from generate, add_voice_over, add_music or export (mp4): "running", "done", "error" or "canceled". A finished ' +
+        "generate has the agent's reply and the slide links in `result`, a voice-over or music what was made; a finished mp4 its download address in `file`.",
       inputSchema: {
         jobId: z.string(),
         waitSeconds: z.number().int().min(0).max(50).default(25).describe('Wait up to this long for the job to finish before answering'),

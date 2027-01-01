@@ -34,6 +34,7 @@ const sections = [
   ['reference', 'Endpoint reference'],
   ['chat', 'Sending a chat'],
   ['images', 'Images'],
+  ['sound', 'Voice-over and music'],
   ['results', 'Getting the results'],
   ['share', 'Share links'],
   ['recipes', 'Recipes'],
@@ -63,7 +64,7 @@ curl -s -H "Authorization: Bearer $KEY" -o deck.pptx   $API/designs/$ID/pptx`;
 // it needs to integrate with this server. Values are this server's; the key is filled in on copy.
 const aiPrompt = `You are integrating an application with Mini Canvas, a design tool with an AI design agent.
 Through its HTTP API you can create a design, tell the agent in plain language what to make or
-change, attach images, and download the finished slides as PNG. Use only what is described here.
+change, attach images, add a voice-over and music, and download the finished slides as PNG or as an MP4 video. Use only what is described here.
 
 ## Connection
 - Base URL: ${api}
@@ -78,15 +79,22 @@ change, attach images, and download the finished slides as PNG. Use only what is
 ## Endpoints (relative to the base URL)
 - GET /                          -> { name, version, endpoints, docs }: a summary of the endpoints
 - GET /agents                    -> [{ id, label, command, available, models: [{ id, label }] }]
-- GET /designs                   -> { activeId, designs: [{ id, title, agent, model, active, createdAt, updatedAt }] }
-- POST /designs                  body (all optional, may be empty): { title, preset, designSystem | designSystemUrl }
+- GET /projects                  -> { projects: [{ id, name, designs, createdAt, updatedAt }] }; a project is a group of designs
+- POST /projects                 { name } (1 to 60 characters) -> { project: { id, name }, created }: the project with that
+                                 name, made if there is none (201 if made, 200 if it was there; capitals and spaces
+                                 around the name do not count). Safe to call at the start of every run.
+- GET /designs                   -> { activeId, designs: [{ id, projectId, title, agent, model, active, createdAt, updatedAt }] }
+- POST /designs                  body (all optional, may be empty): { title, projectId, preset, designSystem | designSystemUrl }
+                                 projectId: the project it goes into (404 if there is none); default: that of the active design.
                                  title: up to 200 characters; designSystemUrl: up to 500 characters.
                                  If both designSystem and designSystemUrl are sent, designSystem wins.
                                  -> 201 { design, canvas }; the new design becomes the active one.
 - GET /designs/:id               -> { design, canvas, designSystem, elements }
                                  elements = [{ slide, elements: [{ id, type, x, y, width, height, fill, text, ... }] }]
                                  (read-only: positions in px from the top-left corner of the canvas)
+- PATCH /designs/:id             { title?, projectId? } -> { design }: rename it and/or move it to another project
 - DELETE /designs/:id            -> { deleted: id }
+- POST /designs/:id/duplicate    { title?, projectId? } -> 201 { design, canvas }: a copy, in the same project or another
 - POST /designs/:id/chat         body: { message, agent?, model?, attachments?, stream?, async? }  (see "Chat")
 - GET /designs/:id/slides/:n.png -> slide n (from 1) as PNG at canvas size; ":n.svg" for SVG
 - GET /designs/:id/download      -> ZIP of all slides (slide-01.png, slide-02.png, ...)
@@ -96,8 +104,26 @@ change, attach images, and download the finished slides as PNG. Use only what is
                                     seconds with its "transition" (the agent sets both when asked for a video).
                                     The request waits while the video renders (about as long as the video): use
                                     a timeout of several minutes
-- POST /designs/:id/video        -> 202 { job }: the same render as a job (see "Jobs"); prefer this to the GET
-- GET /jobs/:id                  -> { job } (see "Jobs"); DELETE /jobs/:id stops a running chat job
+- POST /designs/:id/video        { loudness? } (may be empty) -> 202 { job }: the same render as a job (see "Jobs"); prefer
+                                 this to the GET. The sound is brought to -14 LUFS, true peaks at most -1 dBTP; loudness: false
+                                 leaves it as it was mixed.
+- POST /designs/:id/voice-over   { scenes: [{ slide, text, say? }], engine?, voice?, fitScenes? } -> 202 { job }
+                                 One recording per scene: text = the script, say = the same spelled as it is pronounced
+                                 (only for what the voice would read wrongly, such as a web address). Up to 50 scenes, 4000
+                                 characters each. engine: "local" | "api", voice: a voice of it; leave both out for the
+                                 project's voice. Replaces the whole voice-over; each recording starts 0.2 s into its scene.
+                                 fitScenes (default true): each of these scenes becomes as long as its recording + 0.6 s,
+                                 rounded up to 0.5 s, at least 2.5 s (slide 1) or 4.5 s (others). false: scenes keep their
+                                 length and a recording that is too long is cut off ("cut" = seconds lost).
+                                 Job result: { total, scenes: [{ slide, src, duration, start, sceneDuration, cut? }] }.
+                                 If one recording fails the job is "error" and the design is unchanged.
+- POST /designs/:id/music        { mood, energy?, bpm?, seed?, sfx?, volume?, lowerUnderVoice?, fadeIn?, fadeOut?, engine? }
+                                 -> 202 { job }. mood: "motion" | "calm" | "upbeat" | "corporate" | "cinematic" | "product" |
+                                 "lofi" | "house" | "trap". energy 0..1, bpm 50..180 (leave out: chosen to fit), volume 0..1,
+                                 fadeIn and fadeOut 0..10 seconds (default 0 and 1), sfx (default false) = also sound effects,
+                                 lowerUnderVoice (default true). As long as the video; replaces the music that is there.
+                                 Job result: { total, src, duration, volume, mood, engine, seed?, bpm?, effects }.
+- GET /jobs/:id                  -> { job } (see "Jobs"); DELETE /jobs/:id stops a running chat job (not the other kinds)
 - GET /jobs/:id/file             -> the MP4 of a finished video job (kept for 30 minutes)
 - POST /videos                   a video clip as the raw body (up to 500 MB) or multipart field "file" (up to 100 MB)
                                  ?design=<id> (default: the active design) &name=<file name>
@@ -106,14 +132,15 @@ change, attach images, and download the finished slides as PNG. Use only what is
                                  The agent of that design finds the clip by itself: just ask for the edit in a chat.
 - POST /audio                    music or a voice recording, up to 100 MB, same query -> 201 { src, duration, name, folder }
                                  Ask in a chat to use it as the music or the voice-over.
-- POST /mcp                      an MCP server (Streamable HTTP, same key) with the tools create_design, list_designs,
-                                 generate, get_status and export, for AI agents that speak MCP
+- POST /mcp                      an MCP server (Streamable HTTP, same key) with the tools list_projects, create_design,
+                                 list_designs, generate, add_voice_over, add_music, get_status and export, for AI agents that speak MCP
 - POST /uploads                  raw image body (Content-Type: image/png etc.), or multipart/form-data
                                  with a field named "file" -> 201 { src }
-- POST /images/import            { url } -> 201 { src, width, height }
+                                 ?project=<id> (optional): shared in that project only; other projects do not see it.
+- POST /images/import            { url, projectId? } -> 201 { src, width, height }
                                  url: direct address of a public http(s) image file (not a web page), up to
                                  2000 characters; SVG files are converted to PNG.
-- POST /images/svg               { svg, width? } -> 201 { src, width, height }
+- POST /images/svg               { svg, width?, projectId? } -> 201 { src, width, height }
                                  svg: one <svg> element with a viewBox, up to 200,000 characters; scripts and
                                  outside references are removed. width: PNG width in px, default 1200, max 2400.
 - GET /images/search             ?query= (required, up to 200 characters)
@@ -122,7 +149,7 @@ change, attach images, and download the finished slides as PNG. Use only what is
                                  Pass a photo's url to /images/import. 501 if no stock provider is configured.
 
 There are no other endpoints. In particular the API cannot edit single elements, list or delete
-uploads, change the canvas size of an existing design, or rename a design: changes to a design go
+uploads, or change the canvas size of an existing design: changes to what is on a design go
 through chat ("make the title shorter", "convert this to IG Reels size").
 
 ## Share links (no API key)
@@ -170,15 +197,16 @@ the language of the message.
 - To refine, send another chat to the same design id; the agent remembers the conversation.
 
 ## Jobs (long work without an open connection)
-Add "async": true to a chat, or POST /designs/:id/video. The reply is 202 { job: { id, type, designId,
+Add "async": true to a chat, or POST to /designs/:id/voice-over, /music or /video. The reply is 202 { job: { id, type, designId,
 status, url } }. GET the job's "url" every 10 seconds until "status" is not "running": "done", "error"
-(see "error") or "canceled". A finished chat has the normal chat reply in "result"; a finished video
-has the address of the MP4 in "file". Jobs are lost when the server restarts (404). One video render
+(see "error") or "canceled". A finished chat has the normal chat reply in "result", a
+voice-over or music job its own result; a finished video has the address of the MP4 in "file". Jobs are lost when the server restarts (404). One video render
 runs at a time (409). Without "async", closing the connection stops the agent.
 
 ## Rules you must design around
 - One chat at a time per design. A chat sent to a design an agent is working on returns 409:
-  wait a few seconds and retry (up to several minutes). DELETE /designs/:id also returns 409 then.
+  wait a few seconds and retry (up to several minutes). PATCH, DELETE, duplicate, voice-over and music
+  on that design also return 409 then, and so does a chat while a voice-over or music job runs on it.
   Chats on different designs can run at the same time, but each one loads the server.
 - The API key belongs to the owner of this Mini Canvas: it reaches the projects they own or are a
   member of, not the other users' projects.
@@ -186,18 +214,22 @@ runs at a time (409). Without "async", closing the connection stops the agent.
 - At most 60 slides per design.
 - Errors are JSON { "error": "message" }; a 400 for an invalid body also has "details" listing the
   fields that were wrong. Status codes: 400 invalid body, 401 bad key,
-  403 host not allowed or private image address, 404 design or slide not found, 409 agent busy,
-  411 multipart without Content-Length, 413 file too large, 415 unsupported file, 422 design system site unreadable,
-  501 stock search or ffmpeg not available, 502 a remote site could not be reached.
+  403 host not allowed or private image address, 404 project, design or slide not found, 409 design busy,
+  411 multipart without Content-Length, 413 file too large, 415 unsupported file, 422 design system site unreadable, or
+  voice/music service not set up, 501 stock search, ffmpeg or the local voice not available, 502 a remote site could not be reached.
   Surface the "error" text to the user instead of failing silently.
 
 ## Typical flow
+0. (optional) POST /projects { "name": "..." } -> send project.id as "projectId" in the next steps
 1. POST /designs { "title": "...", "preset": "ig-feed", "designSystemUrl": "brand-site.com" } -> keep design.id
 2. (optional) POST /uploads or /images/import for a logo or photo -> keep src
 3. POST /designs/{id}/chat { "message": "<brief>", "attachments": ["<src>"] } -> wait for the reply
 4. For each item in canvas.slides: GET its "png" URL with the Authorization header and save or
    forward the file; or GET canvas.zip for everything.
 5. (optional) POST another chat to the same id to adjust the result, then download again.
+For a video (preset "ig-reels" or "youtube"), replace step 4 by these jobs, each after the one before is "done":
+POST /designs/{id}/voice-over (it sets the scene lengths), POST /designs/{id}/music (it is as long as the
+video), POST /designs/{id}/video, then GET the job's "file".
 
 ## If you are building an n8n workflow
 Use HTTP Request nodes:
@@ -205,7 +237,7 @@ Use HTTP Request nodes:
 - Create design: POST ${api}/designs, Send Body = JSON.
 - Chat: POST ${api}/designs/{{ $json.design.id }}/chat, Send Body = JSON,
   Options -> Timeout = 600000. Retry on 409 with a Wait node (10 seconds) in a loop.
-  For long work (video, big carousels) add "async": true and loop Wait (10 seconds) -> GET {{ $json.job.url }}
+  For long work (voice-over, music, video, big carousels) use the jobs: for a chat add "async": true and loop Wait (10 seconds) -> GET {{ $json.job.url }}
   until job.status is not "running".
 - Upload raw video: POST ${api}/videos?design=<id>&name=clip.mp4, Body Content Type = n8n Binary File.
 - Upload a binary: POST ${api}/uploads, Body Content Type = Form-Data, parameter "file" of type
@@ -288,6 +320,19 @@ SRC=$(curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json
 curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
   -d "{\\"message\\":\\"Put this photo on the right half\\",\\"attachments\\":[\\"$SRC\\"]}" \\
   $API/designs/$ID/chat`;
+
+const soundExample = `# What is said in each scene
+curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
+  -d '{"scenes":[{"slide":1,"text":"Three tips for better coffee."},
+                 {"slide":2,"text":"More on kopi.id","say":"More on kopi dot i d"}]}' \\
+  $API/designs/$ID/voice-over      # 202 { job }: GET job.url until it is done
+
+# Music as long as the video, lower while someone speaks
+curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \\
+  -d '{"mood":"calm","volume":0.5}' $API/designs/$ID/music
+
+# The MP4, at the job's "file" address once it is done
+curl -s -X POST -H "Authorization: Bearer $KEY" $API/designs/$ID/video`;
 
 const caddyExample = `canvas.example.com {
 	@api path /api/v1 /api/v1/* /s/*
@@ -423,24 +468,30 @@ CANVAS_API_KEY=a-long-random-string`;
             <tbody>
               <tr><td><code>GET /</code></td><td>Summary of the endpoints.</td></tr>
               <tr><td><code>GET /agents</code></td><td>Agent CLIs on this server and their models: <code>[{'{ id, label, command, available, models }'}]</code>.</td></tr>
+              <tr><td><code>GET /projects</code></td><td>The projects (groups of designs): <code>{'{ projects: [{ id, name, designs, createdAt, updatedAt }] }'}</code>.</td></tr>
+              <tr><td><code>POST /projects</code></td><td>The project called <code>name</code>, made if there is none; capitals and spaces around the name do not count. Replies <code>{'{ project: { id, name }, created }'}</code>, <code>201</code> if it was made and <code>200</code> if it was there.</td></tr>
               <tr><td><code>GET /designs</code></td><td>All designs: <code>{'{ activeId, designs }'}</code>.</td></tr>
-              <tr><td><code>POST /designs</code></td><td>Create a design. Body (all optional): <code>title</code>, <code>preset</code>, <code>designSystem</code> or <code>designSystemUrl</code>. Replies <code>201 {'{ design, canvas }'}</code>.</td></tr>
+              <tr><td><code>POST /designs</code></td><td>Create a design. Body (all optional): <code>title</code>, <code>projectId</code> (default: the project of the active design), <code>preset</code>, <code>designSystem</code> or <code>designSystemUrl</code>. Replies <code>201 {'{ design, canvas }'}</code>.</td></tr>
               <tr><td><code>GET /designs/:id</code></td><td>One design with its canvas, elements and download links: <code>{'{ design, canvas, designSystem, elements }'}</code>.</td></tr>
+              <tr><td><code>PATCH /designs/:id</code></td><td>Rename a design and/or move it to another project. Body: <code>title</code>, <code>projectId</code> (at least one).</td></tr>
               <tr><td><code>DELETE /designs/:id</code></td><td>Delete a design and its canvas.</td></tr>
+              <tr><td><code>POST /designs/:id/duplicate</code></td><td>Copy a design. Body (optional): <code>title</code>, <code>projectId</code>. Replies <code>201 {'{ design, canvas }'}</code>.</td></tr>
               <tr><td><code>POST /designs/:id/chat</code></td><td>Send a message to the agent. Body: <code>message</code>, optional <code>agent</code>, <code>model</code>, <code>attachments</code>, <code>stream</code>, <code>async</code>. See <a href="#chat">Sending a chat</a>.</td></tr>
               <tr><td><code>GET /designs/:id/slides/:n.png</code></td><td>Slide <code>n</code> (from 1) as a PNG at canvas size. Use <code>:n.svg</code> for SVG.</td></tr>
               <tr><td><code>GET /designs/:id/download</code></td><td>Every slide as PNG in one ZIP.</td></tr>
               <tr><td><code>GET /designs/:id/video</code></td><td>The design as an MP4 video: every slide is a scene with its own length and transition. Waits until the video is rendered, so give it a timeout of several minutes.</td></tr>
-              <tr><td><code>POST /designs/:id/video</code></td><td>The same video as a job: replies <code>202 {'{ job }'}</code> at once. See <a href="#jobs">Jobs</a>.</td></tr>
+              <tr><td><code>POST /designs/:id/voice-over</code></td><td>Record a voice-over, scene by scene, as a job. Body: <code>scenes: [{'{ slide, text, say? }'}]</code>, optional <code>engine</code>, <code>voice</code>, <code>fitScenes</code>. See <a href="#sound">Voice-over and music</a>.</td></tr>
+              <tr><td><code>POST /designs/:id/music</code></td><td>Make music as long as the video, as a job. Body: <code>mood</code>, optional <code>energy</code>, <code>bpm</code>, <code>seed</code>, <code>sfx</code>, <code>volume</code>, <code>lowerUnderVoice</code>, <code>fadeIn</code>, <code>fadeOut</code>, <code>engine</code>.</td></tr>
+              <tr><td><code>POST /designs/:id/video</code></td><td>The same video as a job: replies <code>202 {'{ job }'}</code> at once. Its sound is brought to -14 LUFS; <code>loudness: false</code> leaves it as it was mixed. See <a href="#jobs">Jobs</a>.</td></tr>
               <tr><td><code>GET /jobs/:id</code></td><td>State of a job, with its result once it is done. <code>DELETE</code> stops a running chat job.</td></tr>
               <tr><td><code>GET /jobs/:id/file</code></td><td>The MP4 of a finished video job, kept for 30 minutes.</td></tr>
               <tr><td><code>POST /videos</code></td><td>Upload a video clip: raw body (up to 500 MB) or multipart field <code>file</code> (up to 100 MB). Optional <code>?design=&amp;name=&amp;folder=raw|asset|reference&amp;shared=1</code>. The agent of that design finds it by itself.</td></tr>
               <tr><td><code>POST /audio</code></td><td>Upload music or a voice recording the same way (up to 100 MB), then ask in a chat to use it.</td></tr>
               <tr><td><code>POST /mcp</code></td><td>MCP server for AI agents. See <a href="#recipes">Recipes</a>.</td></tr>
               <tr><td><code>GET /designs/:id/pptx</code></td><td>Every slide in one editable PowerPoint file (.pptx). Text, shapes, lines, tables and pictures stay editable; charts and diagrams are placed as pictures.</td></tr>
-              <tr><td><code>POST /uploads</code></td><td>Upload an image: raw body, or multipart field <code>file</code>. Replies <code>201 {'{ src }'}</code>.</td></tr>
-              <tr><td><code>POST /images/import</code></td><td>Download an image from a public URL into the uploads. Body <code>{'{ url }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
-              <tr><td><code>POST /images/svg</code></td><td>Draw SVG markup into a PNG in the uploads. Body <code>{'{ svg, width? }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
+              <tr><td><code>POST /uploads</code></td><td>Upload an image: raw body, or multipart field <code>file</code>. <code>?project=&lt;id&gt;</code> shares it in that project only. Replies <code>201 {'{ src }'}</code>.</td></tr>
+              <tr><td><code>POST /images/import</code></td><td>Download an image from a public URL into the uploads. Body <code>{'{ url, projectId? }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
+              <tr><td><code>POST /images/svg</code></td><td>Draw SVG markup into a PNG in the uploads. Body <code>{'{ svg, width?, projectId? }'}</code>; replies <code>201 {'{ src, width, height }'}</code>.</td></tr>
               <tr><td><code>GET /images/search</code></td><td>Stock photos: <code>?query=&amp;orientation=&amp;count=</code>. Replies <code>{'{ providers, photos }'}</code>.</td></tr>
             </tbody>
           </table>
@@ -561,11 +612,32 @@ CANVAS_API_KEY=a-long-random-string`;
           </ul>
         </section>
 
+        <section id="sound">
+          <h2>Voice-over and music</h2>
+          <p>
+            With these a whole video can be made without opening the app. Each call answers with a <a href="#jobs">job</a>; wait
+            until it is done before the next one. Keep this order: the voice-over sets the length of the scenes, and the
+            music is as long as the video.
+          </p>
+          <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{soundExample}</code></pre></div>
+          <ul>
+            <li><code>text</code> is the script; <code>say</code> is the same spelled as it is pronounced, for what the voice would read wrongly.</li>
+            <li>The voice is the project's own, else the general one in Settings, unless you send <code>engine</code> (<code>local</code> or <code>api</code>) or <code>voice</code>.</li>
+            <li>
+              Each scene becomes as long as its recording + 0.6 s, rounded up to half a second, and at least 2.5 s (the first) or
+              4.5 s (the others). With <code>fitScenes: false</code> scenes keep their length, and a recording that is too long is cut off.
+            </li>
+            <li>The recordings replace the whole voice-over. If one of them fails, the design stays exactly as it was.</li>
+            <li>The music replaces the music that is there. <code>sfx: true</code> adds sound effects; <code>lowerUnderVoice: false</code> keeps it at full volume under the voice.</li>
+          </ul>
+        </section>
+
         <section id="results">
           <h2>Getting the results</h2>
           <ul>
             <li>One slide: <code>GET /designs/:id/slides/1.png</code> (or <code>.svg</code>). The chat reply lists these links in <code>canvas.slides</code>.</li>
             <li>All slides: <code>GET /designs/:id/download</code> returns a ZIP with <code>slide-01.png</code>, <code>slide-02.png</code>, …</li>
+            <li>A video: <code>POST /designs/:id/video</code>, then the MP4 at the job's <code>file</code> address.</li>
             <li>The raw elements (positions, text, colors): <code>GET /designs/:id</code>, field <code>elements</code>.</li>
           </ul>
           <p>
@@ -602,7 +674,8 @@ CANVAS_API_KEY=a-long-random-string`;
             <thead><tr><th>Task</th><th>Node settings</th></tr></thead>
             <tbody>
               <tr><td>All requests</td><td>Header <code>Authorization</code> = <code>Bearer &lt;key&gt;</code>; save it as a <em>Header Auth</em> credential.</td></tr>
-              <tr><td>Create a design</td><td><code>POST {api}/designs</code>, JSON body <code>{'{ "title": "...", "preset": "ig-feed" }'}</code>.</td></tr>
+              <tr><td>Get a project</td><td><code>POST {api}/projects</code>, JSON body <code>{'{ "name": "..." }'}</code>; safe to repeat in every run.</td></tr>
+              <tr><td>Create a design</td><td><code>POST {api}/designs</code>, JSON body <code>{'{ "title": "...", "preset": "ig-feed", "projectId": "{{ $json.project.id }}" }'}</code>.</td></tr>
               <tr><td>Send a chat</td><td><code>POST …/designs/{'{{ $json.design.id }}'}/chat</code>, JSON body <code>{'{ "message": "..." }'}</code>; raise <strong>Options → Timeout</strong> to 600000 ms.</td></tr>
               <tr><td>Attach an image</td><td><code>POST …/uploads</code>, Body Content Type <em>Form-Data</em>, field <code>file</code> of type <em>n8n Binary File</em>; put the returned <code>src</code> in <code>attachments</code>.</td></tr>
               <tr><td>Download the result</td><td><code>GET</code> the address in <code>canvas.slides[0].png</code> from the chat reply, <strong>Response Format</strong> = <em>File</em>.</td></tr>
@@ -616,7 +689,7 @@ CANVAS_API_KEY=a-long-random-string`;
           <h3>MCP (Hermes, n8n AI Agent and other agents)</h3>
           <p>
             Address <code>{api}/mcp</code>, transport <em>HTTP Streamable</em>, header <code>Authorization: Bearer &lt;key&gt;</code>.
-            Tools: <code>create_design</code>, <code>list_designs</code>, <code>generate</code>, <code>get_status</code>, <code>export</code>.
+            Tools: <code>list_projects</code>, <code>create_design</code>, <code>list_designs</code>, <code>generate</code>, <code>add_voice_over</code>, <code>add_music</code>, <code>get_status</code>, <code>export</code>.
             For Hermes, in <code>~/.hermes/config.yaml</code>:
           </p>
           <div class="code"><button type="button" class="copy" data-copy-code>Copy</button><pre><code>{hermesExample}</code></pre></div>
@@ -665,11 +738,11 @@ CANVAS_API_KEY=a-long-random-string`;
               <tr><td><code>400</code></td><td>The body or query is not valid.</td></tr>
               <tr><td><code>401</code></td><td>The API key is missing or wrong.</td></tr>
               <tr><td><code>403</code></td><td>The host is not allowed, or an image address points to a private network.</td></tr>
-              <tr><td><code>404</code></td><td>The design, slide or job does not exist.</td></tr>
-              <tr><td><code>409</code></td><td>An agent is still working on this design, or another video is being rendered. Retry later.</td></tr>
+              <tr><td><code>404</code></td><td>The project, design, slide or job does not exist.</td></tr>
+              <tr><td><code>409</code></td><td>An agent, a voice-over or music job is still working on this design, or another video is being rendered. Retry later.</td></tr>
               <tr><td><code>413</code> / <code>415</code></td><td>The file is too large (images: 10 MB) / not a supported format.</td></tr>
-              <tr><td><code>422</code></td><td>The website given as <code>designSystemUrl</code> could not be read.</td></tr>
-              <tr><td><code>501</code></td><td>Stock photo search or ffmpeg is not available on this server.</td></tr>
+              <tr><td><code>422</code></td><td>The website given as <code>designSystemUrl</code> could not be read, or the voice or music service is not set up.</td></tr>
+              <tr><td><code>501</code></td><td>Stock photo search, ffmpeg or the local voice is not available on this server.</td></tr>
               <tr><td><code>502</code></td><td>A remote site (image address, stock provider) could not be reached.</td></tr>
             </tbody>
           </table>

@@ -527,6 +527,9 @@ A video is a design whose slides are scenes. Choose **Reels / Shorts** or **YouT
 - **Download MP4** (also in **Share**) renders the file on the server with ffmpeg: H.264 + AAC,
   30 fps, at the canvas size (1920 × 1080 for YouTube, 1080 × 1920 for Reels and Shorts), up to
   15 minutes. Rendering takes about as long as the video itself; the button shows the progress.
+  The sound of the file is brought to one loudness, -14 LUFS with true peaks of at most -1 dBTP (as YouTube,
+  Instagram and TikTok play it), so it can be louder or softer than the preview; the balance between voice, music
+  and clips stays. Sound that is mostly silence with a few short peaks may stay softer.
 - **Editing a raw video with the agent** (experimental): upload the raw clip (and attach any screenshots or
   photos in the chat), then ask, for example, "edit this into a short with subtitles and a
   title". The agent reads the transcript, cuts out pauses and bad takes, adds subtitles, a title
@@ -655,22 +658,28 @@ another origin are allowed (CORS) as long as they carry the key.
 | --- | --- |
 | `GET /api/v1` | Endpoint summary |
 | `GET /api/v1/agents` | Installed agent CLIs and their models |
+| `GET /api/v1/projects` | The projects: `{ projects: [{ id, name, designs, createdAt, updatedAt }] }` |
+| `POST /api/v1/projects` | The project called `{ name }`, made if there is none (capitals and spaces around the name do not count) → `{ project: { id, name }, created }`, `201` if it was made, `200` if it was there |
 | `GET /api/v1/designs` | List of designs |
-| `POST /api/v1/designs` | Create a design: `{ title?, preset?, designSystem?, designSystemUrl? }` (it goes into the project of the active design) |
+| `POST /api/v1/designs` | Create a design: `{ title?, projectId?, preset?, designSystem?, designSystemUrl? }` (without `projectId` it goes into the project of the active design) |
 | `GET /api/v1/designs/:id` | Design details, canvas contents, download links |
+| `PATCH /api/v1/designs/:id` | Rename a design and/or move it to another project: `{ title?, projectId? }` → `{ design }` |
 | `DELETE /api/v1/designs/:id` | Delete a design |
+| `POST /api/v1/designs/:id/duplicate` | Copy a design: `{ title?, projectId? }` → `201 { design, canvas }` |
 | `POST /api/v1/designs/:id/chat` | Send a message: `{ message, agent?, model?, attachments?, stream?, async? }` |
-| `POST /api/v1/uploads` | Upload an image (raw body or multipart field `file`) → `{ src }` |
+| `POST /api/v1/uploads` | Upload an image (raw body or multipart field `file`) → `{ src }`; `?project=<id>` shares it in that project only |
 | `POST /api/v1/videos` | Upload a video clip (raw body, or multipart field `file` up to 100 MB): `?design=&name=&folder=raw\|asset\|reference&shared=1` → `{ video, poster, duration, … }` |
 | `POST /api/v1/audio` | Upload music or a voice recording, the same way → `{ src, duration, name, folder }` |
-| `POST /api/v1/images/import` | Download an image from a public URL into the uploads: `{ url }` → `{ src, width, height }` (SVG becomes PNG) |
-| `POST /api/v1/images/svg` | Draw SVG markup into a PNG in the uploads: `{ svg, width? }` → `{ src, width, height }` |
+| `POST /api/v1/images/import` | Download an image from a public URL into the uploads: `{ url, projectId? }` → `{ src, width, height }` (SVG becomes PNG) |
+| `POST /api/v1/images/svg` | Draw SVG markup into a PNG in the uploads: `{ svg, width?, projectId? }` → `{ src, width, height }` |
 | `GET /api/v1/images/search` | Stock photos: `?query=&orientation=&count=` → `{ providers, photos }`; needs `PEXELS_API_KEY` or `UNSPLASH_ACCESS_KEY` |
 | `GET /api/v1/designs/:id/slides/:n.png` | Download one slide as PNG (`:n.svg` for SVG) |
 | `GET /api/v1/designs/:id/download` | Download all slides as a ZIP of PNGs |
 | `GET /api/v1/designs/:id/pptx` | Download all slides as one editable PowerPoint file (`.pptx`) |
 | `GET /api/v1/designs/:id/video` | Render the design as an MP4 video (each slide a scene); waits until done, so use a long timeout |
-| `POST /api/v1/designs/:id/video` | Render the MP4 as a job: `202 { job }` |
+| `POST /api/v1/designs/:id/voice-over` | Record a voice-over, one recording per scene, as a job: `{ scenes: [{ slide, text, say? }], engine?, voice?, fitScenes? }` → `202 { job }`, see [Voice-over and music](#voice-over-and-music) |
+| `POST /api/v1/designs/:id/music` | Make music as long as the video, as a job: `{ mood, energy?, bpm?, seed?, sfx?, volume?, lowerUnderVoice?, fadeIn?, fadeOut?, engine? }` → `202 { job }` |
+| `POST /api/v1/designs/:id/video` | Render the MP4 as a job: `{ loudness? }` → `202 { job }`; `loudness: false` leaves the sound as loud as it was mixed |
 | `GET /api/v1/jobs/:id` | State of a job; `DELETE` stops a running chat job |
 | `GET /api/v1/jobs/:id/file` | The MP4 of a finished video job (kept for 30 minutes) |
 | `POST /api/v1/mcp` | MCP server over HTTP, see [MCP over HTTP](#mcp-over-http) |
@@ -718,20 +727,69 @@ Things to know:
   those they are a member of, not the other users' projects.
 - **Attachments**: images only (PNG, JPEG, GIF, WebP, max. 10 MB, 6 per message). For text files,
   insert their contents into `message`.
+- **Projects and pictures**: an image given a project (`?project=` or `projectId`) is listed for every design
+  of that project and for no other. Without one it is listed in all projects of the owner.
+- **Moving and copying** work on the design in the address and leave the one that is open in the app
+  open. A design an agent, a voice-over or music job is working on cannot be renamed, moved, copied or
+  deleted (`409`).
 - **PNGs are rendered on the server** (no browser) with the same renderer as the view, then
   rasterized by resvg. They match the Download button in the UI: both draw with the fonts that come with
   Mini Canvas (`fonts/`: Noto Sans, Liberation Serif, Liberation Mono). Writing systems those do not
   have (such as Arabic or Japanese) use the fonts of the computer that draws. Emoji are taken from Noto Color Emoji
   (`fonts-noto-color-emoji` on Debian and Ubuntu); without that font they come out as empty boxes.
 - Status codes: `400` invalid body, `401` wrong key, `404` design/slide not found,
-  `409` the agent is working, `415` unsupported upload format, `422` the design system website
-  could not be read.
+  `409` something is working on the design, `415` unsupported upload format, `422` the design system website
+  could not be read, or the voice or music service is not set up, `501` ffmpeg or the local voice is not
+  installed.
+
+### Voice-over and music
+
+Together with a chat these make a whole video without opening the app. Each answers `202 { job }`; ask
+`GET /api/v1/jobs/:id` until `status` is `done` and start the next one then. Keep this order: the voice-over
+sets the length of the scenes, and the music is as long as the video.
+
+```bash
+post() { curl -s -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d "$2" "$API$1"; }
+job() { while s=$(curl -s -H "Authorization: Bearer $KEY" "$API/jobs/$1"); [ "$(jq -r .job.status <<<"$s")" = running ]; do sleep 5; done; echo "$s"; }
+
+# A project (the same one every time) with a design in it
+PID=$(post /projects '{"name":"Weekly tips"}' | jq -r .project.id)
+SID=$(post /designs "{\"title\":\"Tip 1\",\"preset\":\"ig-reels\",\"projectId\":\"$PID\"}" | jq -r .design.id)
+job "$(post /designs/$SID/chat '{"message":"Make a reel of 2 scenes about ...","async":true}' | jq -r .job.id)"
+
+# What is said in each scene; `say` = the same spelled as it is pronounced
+job "$(post /designs/$SID/voice-over '{"scenes":[
+  {"slide":1,"text":"Three tips for better coffee."},
+  {"slide":2,"text":"More on kopi.id","say":"More on kopi dot i d"}]}' | jq -r .job.id)"
+job "$(post /designs/$SID/music '{"mood":"calm","volume":0.5}' | jq -r .job.id)"
+
+VIDEO=$(job "$(post /designs/$SID/video '{}' | jq -r .job.id)" | jq -r .job.file)
+curl -s -H "Authorization: Bearer $KEY" -o tip-1.mp4 "$VIDEO"
+```
+
+- **Voice-over.** `engine` is `local` (Piper) or `api` (the paid service), `voice` a voice of it; left out, the
+  project's own voice is used, then the general settings. Silence at both ends of a recording is cut. The
+  recordings take the place of the whole voice-over track; each starts 0.2 s into its scene and never
+  runs into the next one. The result of the job is `{ total, scenes: [{ slide, src, duration, start, sceneDuration }] }`,
+  in seconds (`start` = second of the video).
+  - `fitScenes` (default `true`) makes each of these scenes as long as its recording + 0.6 s, rounded up to half a
+    second, and at least 2.5 s (the first slide) or 4.5 s (the others). Other scenes keep their length. Elements
+    that come in later than the new length are not seen, so let animations start early.
+  - With `fitScenes: false` the scenes keep their length. A recording that is too long is cut off at the end of its
+    scene; `cut` in the result says how many seconds are not heard.
+  - If one recording fails, the job ends with `error` and the design is exactly as it was.
+- **Music.** `mood` is `motion`, `calm`, `upbeat`, `corporate`, `cinematic`, `product`, `lofi`, `house` or `trap`. It takes the
+  place of everything on the music track. Defaults: `sfx: false` (`true` adds sound effects as a second
+  clip), `lowerUnderVoice: true`, `fadeIn: 0`, `fadeOut: 1`, and `volume` and `engine` from the settings. `motion` is always
+  made on this computer. Give the `seed` of a result to get that music again.
+- **One after another.** Recordings and music are made one job at a time on the whole server; a job that waits its turn is
+  `running` too. Until it is done, a chat on that design gets a `409`.
 
 ### MCP over HTTP
 
 `/api/v1/mcp` is an MCP server (Streamable HTTP, same API key) for agents such as Hermes or n8n's
-AI Agent. Its tools work on whole designs: `create_design`, `list_designs`, `generate` (returns a
-job), `get_status`, `export` (`png`, `zip`, `pptx`, `mp4`). Video and audio files are uploaded through the REST
+AI Agent. Its tools work on whole designs: `list_projects`, `create_design` (with `projectId` if you like), `list_designs`,
+`generate`, `add_voice_over` and `add_music` (each returns a job), `get_status`, `export` (`png`, `zip`, `pptx`, `mp4`). Video and audio files are uploaded through the REST
 endpoints above. (The stdio server in `mcp-server/` is another one: it edits single elements of
 the active design and is meant for the agent CLIs this app starts.)
 
@@ -832,12 +890,13 @@ A `401` reply means the key is wrong; `403` means the domain is not in `CANVAS_A
 | Task | Node settings |
 | --- | --- |
 | All requests | Header `Authorization` = `Bearer <key>` (save it as a *Header Auth* credential) |
-| Create a design | `POST https://canvas.example.com/api/v1/designs`, JSON body `{ "title": "...", "preset": "ig-feed" }` |
+| Get a project | `POST https://canvas.example.com/api/v1/projects`, JSON body `{ "name": "..." }`; use `project.id` |
+| Create a design | `POST https://canvas.example.com/api/v1/designs`, JSON body `{ "title": "...", "preset": "ig-feed", "projectId": "..." }` |
 | Send a chat | `POST .../designs/{{ $json.design.id }}/chat`, JSON body `{ "message": "...", "agent": "claude" }`; raise **Options → Timeout** to 600000 ms |
 | Attach an image | `POST .../uploads`, Body Content Type *Form-Data*, field `file` of type *n8n Binary File*; use the `src` from the reply in `attachments` |
 | Download the result | `GET` to `canvas.slides[0].png` from the chat reply, **Response Format** = *File* |
 | Upload raw video | `POST .../videos?design=<id>&name=clip.mp4`, Body Content Type *n8n Binary File* |
-| Long work as a job | Add `"async": true` to the chat body (or `POST .../video`), then loop *Wait* 10 s → `GET {{ $json.job.url }}` until `job.status` is not `running` |
+| Long work as a job | Add `"async": true` to the chat body (or `POST .../voice-over`, `.../music`, `.../video`), then loop *Wait* 10 s → `GET {{ $json.job.url }}` until `job.status` is not `running` |
 
 Notes:
 
@@ -995,7 +1054,9 @@ src/lib/videos.ts       video clips: upload, ffprobe check, conversion, poster, 
 src/lib/audio.ts        background music: upload, conversion to AAC, range serving
 src/lib/voice-script.ts the script for a voice-over, written by the agent CLI from the scenes
 src/lib/tts.ts          voice-over from a script: local engine (Piper) or a paid API, settings per project
+src/lib/voice-over.ts   a voice-over recorded and placed scene by scene (API)
 src/lib/music.ts        background music for a video: composed here or by a paid API; its settings
+src/lib/music-track.ts  music made for a design and put on it in one go (API)
 src/lib/music/          the composer: styles, arrangement, synth, drums, sound effects, mastering
 src/lib/cues.ts         what happens when in a video (scenes, entrances, clicks), for its sound
 src/lib/agent-settings.ts  the agent and model new designs start with
@@ -1005,7 +1066,7 @@ src/scripts/morph.ts    the morph transition: a scene that begins with what is l
 src/scripts/captions.ts subtitles as timed elements (shared by preview and export)
 src/lib/effects.ts      finishing effects the agent asks for by name (backdrop, dots, glow, shadow, corners, ripple, ...) and the clicking cursor
 src/lib/lint.ts         design checks for the agent: text fit, contrast, layout, and for video light, depth and timing
-src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music, voice-over)
+src/lib/export-video.ts design -> MP4 with ffmpeg (scenes, layers, animation frames, transitions, music, voice-over, loudness)
 src/scripts/animation.ts element animation, motion keyframes and the camera as pure functions of time (shared by preview and export)
 src/lib/video-jobs.ts   video export as a background job with progress
 src/lib/pptx/           importing a PowerPoint file: package, colors, outlines, text layout, tables, charts
