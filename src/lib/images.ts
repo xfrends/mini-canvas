@@ -124,7 +124,7 @@ async function assertPublic(url: URL): Promise<void> {
 }
 
 /** GET a public URL, following redirects by hand so every hop is checked; the body is capped at `maxBytes`. */
-async function fetchPublic(
+export async function fetchPublic(
   address: string,
   options: { headers?: Record<string, string>; maxBytes: number },
 ): Promise<{ bytes: Uint8Array; type: string }> {
