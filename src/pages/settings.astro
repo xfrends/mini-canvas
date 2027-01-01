@@ -1,7 +1,7 @@
 ---
 /**
- * Settings of the chat agents (which CLIs are installed, how to install and sign in to each, and
- * the agent a new design starts with), of speech to text and stock photos (lib/service-settings.ts), and of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
+ * Settings of the chat agents (which CLIs are installed, how to install and sign in to each, the LLM
+ * API that can work in their place, and the agent a new design starts with), of speech to text and stock photos (lib/service-settings.ts), and of the two sound generators: the voice-over (text to speech, lib/tts.ts) and the
  * music made on this computer (lib/music.ts). Opened from "Settings" in the menu of the start page.
  *
  * The voice settings here are used by every project. A project can only choose its own voice
@@ -9,11 +9,12 @@
  * back on the voice chosen here.
  *
  * Saving goes through POST /api/tts { action: "settings", scope: "general" } and
- * POST /api/music { action: "settings" }, and POST /api/services. An API key is never sent to this page.
+ * POST /api/music { action: "settings" }, and POST /api/services and /api/llm. An API key is never sent to this page.
  */
 import { readAgentDefault } from '../lib/agent-settings.ts';
-import { agentInstall, listAgents } from '../lib/agents.ts';
+import { agentInstall, listAgents, type CliId } from '../lib/agents.ts';
 import { isMainUser } from '../lib/context.ts';
+import { LLM_SERVICES, publicLlm } from '../lib/llm-settings.ts';
 import { getProjects } from '../lib/designs.ts';
 import { MOODS, MOOD_HINTS, MOOD_IDS, MUSIC_PROVIDERS, publicMusicSettings, readMusicSettings } from '../lib/music.ts';
 import { TRANSCRIBE_DEFAULT, publicServices, wantedTranscribeEngine } from '../lib/service-settings.ts';
@@ -128,7 +129,7 @@ const stockServices: { id: 'pexels' | 'unsplash'; label: string; state: KeyState
 // The chat agents: what is installed here, and how to get each one working. Signing in is done
 // in the CLI itself; Mini Canvas never sees or stores those credentials.
 const agentDefault = readAgentDefault();
-const agentGuides: Record<string, { docs: string; install: string[]; signIn: string; note: string }> = {
+const agentGuides: Record<CliId, { docs: string; install: string[]; signIn: string; note: string }> = {
   claude: {
     docs: 'https://code.claude.com/docs/en/overview',
     install: ['curl -fsSL https://claude.ai/install.sh | bash', 'npm install -g @anthropic-ai/claude-code'],
@@ -148,7 +149,32 @@ const agentGuides: Record<string, { docs: string; install: string[]; signIn: str
     note: 'It is installed as ~/.local/bin/agy: that folder must be on PATH.',
   },
 };
-const agents = await Promise.all((await listAgents()).map(async (agent) => ({ ...agent, ...(await agentInstall(agent.id)), guide: agentGuides[agent.id]! })));
+const agents = await listAgents();
+const clis = await Promise.all(agents.flatMap(({ id, ...agent }) => (id === 'api' ? [] : [(async () => ({ id, ...agent, ...(await agentInstall(id)), guide: agentGuides[id] }))()])));
+const notReady = (id: string) => (id === 'api' ? ' (not set up)' : ' (not installed)');
+
+const llm = publicLlm();
+const llmGuides: Record<string, Guide> = {
+  anthropic: {
+    keyUrl: 'https://platform.claude.com/settings/keys',
+    steps: [
+      ['Sign in to the Claude Console (this is not the same as a Claude subscription).', 'https://platform.claude.com/'],
+      ['Add a payment method and some credit: the API is billed per use.', 'https://platform.claude.com/settings/billing'],
+      ['Open API keys, press "Create Key" and copy it: it is shown only once.', 'https://platform.claude.com/settings/keys'],
+      'Paste it here as the API key. Model and address can stay empty.',
+    ],
+  },
+  openai: { keyUrl: voiceGuides.openai!.keyUrl, steps: [...voiceGuides.openai!.steps.slice(0, 3), 'Paste it here as the API key. Model and address can stay empty.'] },
+  compatible: {
+    keyUrl: 'https://openrouter.ai/settings/keys',
+    steps: [
+      'Any service with OpenAI\'s Chat Completions format works: OpenRouter, Gemini, or Ollama on your own network.',
+      ['For OpenRouter: sign in, add credit, and create a key.', 'https://openrouter.ai/settings/keys'],
+      'Fill in the address up to the version, e.g. https://openrouter.ai/api/v1, and the model the way the service writes it.',
+      'Choose a model that can use tools and look at pictures; without those it cannot work on a design.',
+    ],
+  },
+};
 const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa', 'Logat Sunda', 'Logat Batak', 'Logat Minang', 'Logat Bali', 'Logat Betawi', 'Melayu', 'American English', 'British English'];
 ---
 
@@ -179,6 +205,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
     <div class="layout">
       <nav class="toc" aria-label="On this page">
         <a href="#agents">AI agents</a>
+        <a href="#llm">LLM API</a>
         <a href="#voice">Voice-over generator</a>
         <a href="#music">Music generator</a>
         <a href="#subtitles">Subtitles</a>
@@ -191,11 +218,11 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
 
         <section id="agents">
           <h2>AI agents</h2>
-          <p class="muted">The Chat panel hands your message to an agent program (CLI) installed on this computer. Each one signs in by itself, in a terminal: Mini Canvas does not ask for, see or store their accounts or keys.</p>
+          <p class="muted">The Chat panel hands your message to an agent program (CLI) installed on this computer. Each one signs in by itself, in a terminal: Mini Canvas does not ask for, see or store their accounts or keys. Without any of them, an <a href="#llm">LLM API</a> can do the work.</p>
 
           <ul class="agents">
             {
-              agents.map((agent) => (
+              clis.map((agent) => (
                 <li class="card agent">
                   <div class="agent-head">
                     <strong>{agent.label}</strong>
@@ -228,7 +255,7 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
             <label class="field">
               <span>Agent</span>
               <select name="agent">
-                {agents.map((a) => <option value={a.id} selected={a.id === agentDefault.agent}>{a.label}{a.available ? '' : ' (not installed)'}</option>)}
+                {agents.map((a) => <option value={a.id} selected={a.id === agentDefault.agent}>{a.label}{a.available ? '' : notReady(a.id)}</option>)}
               </select>
             </label>
             <label class="field">
@@ -238,6 +265,66 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
             </label>
             <div class="actions">
               <button type="submit" class="primary">Save agent settings</button>
+              <span class="note" role="status"></span>
+            </div>
+          </form>
+        </section>
+
+        <section id="llm">
+          <h2>LLM API</h2>
+          <p class="muted">Works in place of an agent program: with your own key, Mini Canvas asks the service directly. Choose the agent "API" in the Chat panel. It is paid per use: a design takes many steps, and the model looks at pictures of it.</p>
+
+          <form id="llm-form" class="card" data-defaults={JSON.stringify(LLM_SERVICES)} data-stored={llm.service} data-ready={llm.ready ? '' : undefined}>
+            <p class={llm.ready ? 'state ok' : 'state off'}>{llm.ready ? `Ready: ${LLM_SERVICES[llm.service].label}${llm.keyHint ? `, key ${llm.keyHint}` : ', without a key'}.` : `Off: ${llm.missing}`}</p>
+            <label class="field">
+              <span>Service</span>
+              <select name="service">
+                {Object.entries(LLM_SERVICES).map(([id, s]) => <option value={id} selected={id === llm.service}>{s.label}</option>)}
+              </select>
+            </label>
+            <div class="guides" data-guides="llm">
+              {
+                Object.entries(llmGuides).map(([id, guide]) => (
+                  <details class="guide" data-guide={id}>
+                    <summary>How to get the API key</summary>
+                    <ol>
+                      {guide.steps.map((step) => (
+                        <li>{typeof step === 'string' ? step : <>{step[0]} <a href={step[1]} target="_blank" rel="noopener noreferrer">Open the page</a></>}</li>
+                      ))}
+                    </ol>
+                    <a class="keylink" href={guide.keyUrl} target="_blank" rel="noopener noreferrer">Create the API key</a>
+                  </details>
+                ))
+              }
+            </div>
+            <label class="field">
+              <span>API key</span>
+              <input name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder={llm.keyHint ? `Stored (${llm.keyHint}): leave empty to keep it` : 'Paste the key'} />
+            </label>
+            {llm.keyHint && <button type="button" class="link" data-remove-llm="apiKey">Remove the stored key</button>}
+            <label class="field">
+              <span>Model</span>
+              <input name="model" type="text" list="llm-models" maxlength="80" autocomplete="off" spellcheck="false" value={llm.model} />
+              <datalist id="llm-models"></datalist>
+              <small>Used when no other model is chosen in the Chat panel. It must be able to use tools and look at pictures.</small>
+            </label>
+            <label class="field">
+              <span>Service address</span>
+              <input name="apiUrl" type="text" autocomplete="off" spellcheck="false" value={llm.apiUrl} />
+            </label>
+            <label class="field">
+              <span>Web search key of Tavily (optional)</span>
+              <input name="searchKey" type="password" autocomplete="off" spellcheck="false" placeholder={llm.searchKeyHint ? `Stored (${llm.searchKeyHint}): leave empty to keep it` : 'Paste the key'} />
+              <small>Claude and OpenAI search the web themselves, billed by them. Any other service needs this key for it; without one the agent only reads pages. <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">Get a key</a></small>
+            </label>
+            {llm.searchKeyHint && <button type="button" class="link" data-remove-llm="searchKey">Remove the web search key</button>}
+            <label class="check">
+              <input name="guests" type="checkbox" checked={llm.guests} />
+              <span><strong>Allow invited users</strong><small>Their messages are billed to this key too. While this is off, they do not see the agent "API".</small></span>
+            </label>
+            <div class="actions">
+              <button type="submit" class="primary">Save LLM settings</button>
+              <button type="button" id="llm-test" class="link" disabled={!llm.ready}>Test the saved settings</button>
               <span class="note" role="status"></span>
             </div>
           </form>
@@ -536,6 +623,59 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
       agentSelect.addEventListener('change', () => fillModels(''));
       fillModels(agentForm.dataset.model ?? '');
       wire(agentForm, () => post('/api/agents', { agent: agentSelect.value, model: modelSelect.value || null }), false);
+
+      // ---------- LLM API ----------
+      const llmForm = document.querySelector<HTMLFormElement>('#llm-form')!;
+      const llmField = <T extends HTMLElement = HTMLInputElement>(name: string) => llmForm.querySelector<T>(`[name=${name}]`)!;
+      const llmService = llmField<HTMLSelectElement>('service');
+      const llmDefaults = JSON.parse(llmForm.dataset.defaults ?? '{}') as Record<string, { url: string; model: string }>;
+      const llmModels = document.querySelector<HTMLDataListElement>('#llm-models')!;
+      function showLlmService(changed: boolean): void {
+        const { url = '', model = '' } = llmDefaults[llmService.value] ?? {};
+        for (const [name, hint, example] of [['model', model, 'The model id, the way the service writes it'], ['apiUrl', url, 'e.g. https://openrouter.ai/api/v1']] as const) {
+          const input = llmField(name);
+          if (changed) input.value = '';
+          input.placeholder = hint ? `Default: ${hint}` : example;
+        }
+        showGuide('llm', llmService.value);
+        if (!changed) return;
+        llmModels.replaceChildren();
+        if (llmService.value !== llmForm.dataset.stored) llmField('apiKey').placeholder = 'Paste the key of this service';
+      }
+      llmService.addEventListener('change', () => showLlmService(true));
+      showLlmService(false);
+      // The models of the service, to choose from while typing.
+      if (llmForm.dataset.ready !== undefined) {
+        void fetch('/api/llm?models')
+          .then((res) => (res.ok ? (res.json() as Promise<{ models: { id: string; label: string }[] }>) : { models: [] }))
+          .then(({ models }) => llmModels.replaceChildren(...models.map((m) => new Option(m.label, m.id))))
+          .catch(() => undefined);
+      }
+      wire(
+        llmForm,
+        () => {
+          const keys = Object.fromEntries((['apiKey', 'searchKey'] as const).map((name) => [name, llmField(name).value.trim()] as const).filter(([, value]) => value));
+          return post('/api/llm', { service: llmService.value, model: llmField('model').value.trim(), apiUrl: llmField('apiUrl').value.trim(), guests: llmField('guests').checked, ...keys });
+        },
+        true,
+      );
+      for (const button of llmForm.querySelectorAll<HTMLButtonElement>('[data-remove-llm]')) {
+        button.addEventListener('click', async () => {
+          if (!window.confirm('Remove the stored API key?')) return;
+          if ((await post('/api/llm', { [button.dataset.removeLlm!]: '' })).ok) location.reload();
+        });
+      }
+      const llmTest = document.querySelector<HTMLButtonElement>('#llm-test')!;
+      llmTest.addEventListener('click', async () => {
+        const note = llmForm.querySelector<HTMLElement>('.note')!;
+        llmTest.disabled = true;
+        note.classList.remove('failed');
+        note.textContent = 'Asking the service…';
+        const { ok, error } = await post('/api/llm', { action: 'test' });
+        llmTest.disabled = false;
+        note.textContent = ok ? 'It works: the service answered.' : error;
+        note.classList.toggle('failed', !ok);
+      });
 
       // ---------- Voice ----------
       const voiceForm = document.querySelector<HTMLFormElement>('#voice-form')!;
@@ -896,6 +1036,26 @@ const dialects = ['Indonesia baku', 'Jakarta santai (bahasa gaul)', 'Logat Jawa'
     display: grid;
     gap: 4px;
     min-width: 0;
+  }
+
+  .check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .check input {
+    margin-top: 5px;
+    accent-color: var(--accent);
+  }
+
+  .check span {
+    display: grid;
+  }
+
+  .check strong {
+    font-size: 14px;
   }
 
   fieldset[hidden],

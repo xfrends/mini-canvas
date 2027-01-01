@@ -163,7 +163,7 @@ These always show the current state of the design and stop working when the link
 
 ## Values
 - preset (canvas size): ${presets.map((preset) => `"${preset.id}" = ${preset.width}x${preset.height} (${preset.label})`).join(', ')}. Default "thumbnail".
-- agent: ${agents.map((agent) => `"${agent.id}" (${agent.label}${agent.available ? '' : ', not installed'})`).join(', ')}.
+- agent: ${agents.map((agent) => `"${agent.id}" (${agent.label}${agent.available ? '' : ', not available'})`).join(', ')}.
   Omit "agent" and "model" to use the design's current agent; ask GET /agents for valid model ids.
 - model: a model id for the chosen agent, or null for that CLI's default model.
 - design id: a string such as "sabc123xyz", returned by POST /designs; use it as :id.
@@ -468,7 +468,7 @@ CANVAS_API_KEY=a-long-random-string`;
             <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
             <tbody>
               <tr><td><code>GET /</code></td><td>Summary of the endpoints.</td></tr>
-              <tr><td><code>GET /agents</code></td><td>Agent CLIs on this server and their models: <code>[{'{ id, label, command, available, models }'}]</code>.</td></tr>
+              <tr><td><code>GET /agents</code></td><td>Agents on this server (CLIs, and the LLM API set up in Settings) and their models: <code>[{'{ id, label, command, available, models }'}]</code>.</td></tr>
               <tr><td><code>GET /projects</code></td><td>The projects (groups of designs): <code>{'{ projects: [{ id, name, designs, createdAt, updatedAt }] }'}</code>.</td></tr>
               <tr><td><code>POST /projects</code></td><td>The project called <code>name</code>, made if there is none; capitals and spaces around the name do not count. Replies <code>{'{ project: { id, name }, created }'}</code>, <code>201</code> if it was made and <code>200</code> if it was there.</td></tr>
               <tr><td><code>GET /designs</code></td><td>All designs: <code>{'{ activeId, designs }'}</code>.</td></tr>
@@ -543,8 +543,8 @@ CANVAS_API_KEY=a-long-random-string`;
                 <tr>
                   <td><code>{agent.id}</code></td>
                   <td>{agent.label}</td>
-                  <td>{agent.available ? 'Installed' : 'Not installed'}</td>
-                  <td>{agent.models.length ? agent.models.map((model) => model.id).join(', ') : 'CLI default'}</td>
+                  <td>{agent.id === 'api' ? (agent.available ? 'Set up' : 'Not set up') : agent.available ? 'Installed' : 'Not installed'}</td>
+                  <td>{agent.models.length ? agent.models.map((model) => model.id).join(', ') : 'Its default'}</td>
                 </tr>
               ))}
             </tbody>

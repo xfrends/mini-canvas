@@ -13,7 +13,7 @@ interface DesignInfo {
   id: string;
   title: string;
   updatedAt: string;
-  /** This design's agent CLI, and its conversation id in that CLI (null = never chatted). */
+  /** This design's agent, and its conversation id with that agent (null = never chatted). */
   agent: string;
   model: string | null;
   claudeSessionId: string | null;
@@ -21,9 +21,10 @@ interface DesignInfo {
 interface AgentInfo {
   id: string;
   label: string;
+  /** Name of the program; '' = no program, the LLM API. */
   command: string;
   available: boolean;
-  /** Models that CLI offers (empty if the list could not be fetched). */
+  /** Models it offers (empty if the list could not be fetched). */
   models: { id: string; label: string }[];
 }
 interface DesignStore {
@@ -244,7 +245,7 @@ async function fetchAgents(): Promise<void> {
   }
   agentSelect.replaceChildren(
     ...agents.map((agent) => {
-      const option = new Option(agent.available ? agent.label : `${agent.label} (not installed)`, agent.id);
+      const option = new Option(agent.available ? agent.label : `${agent.label} (${agent.command ? 'not installed' : 'not set up'})`, agent.id);
       option.disabled = !agent.available;
       return option;
     }),
@@ -271,7 +272,7 @@ function syncAgent(): void {
   const none = !choice;
   agentSelect.disabled = none || Boolean(turnId);
   sendBtn.disabled = none;
-  sendBtn.title = none ? 'No agent CLI is installed (claude, codex, or agy)' : 'Send';
+  sendBtn.title = none ? 'No agent can be used: install one (claude, codex, or agy), or set up an LLM API in Settings' : 'Send';
   showNoAgent(none);
   syncModel();
 }
@@ -287,7 +288,8 @@ function showNoAgent(none: boolean): void {
     noAgentText.textContent = 'Could not load the list of agents from the server. Check that Mini Canvas is still running.';
     return;
   }
-  const commands = agents.length > 0 ? agents : [{ command: 'claude' }, { command: 'codex' }, { command: 'agy' }];
+  const clis = agents.filter((a) => a.command);
+  const commands = clis.length > 0 ? clis : [{ command: 'claude' }, { command: 'codex' }, { command: 'agy' }];
   noAgentText.replaceChildren(
     'Chat needs an agent CLI on this computer, but none was found. Install and sign in to one of ',
     ...commands.flatMap((a, i) => {
@@ -296,7 +298,7 @@ function showNoAgent(none: boolean): void {
       const sep = i === 0 ? [] : [i === commands.length - 1 ? ' or ' : ', '];
       return [...sep, code];
     }),
-    ', then click Check again. The canvas works without one.',
+    ', or set up an LLM API in Settings. Then click Check again. The canvas works without one.',
   );
 }
 
@@ -755,7 +757,7 @@ function createTurnRenderer() {
         addMessage('error', typeof ev.result === 'string' ? ev.result : 'The agent stopped with an error.');
       }
     },
-    /** Uniform events from the server for CLIs other than Claude Code (see lib/agents.ts). */
+    /** Uniform events from the server for agents other than Claude Code (see lib/agents.ts). */
     handleAgent(ev: any): void {
       if (ev.kind === 'text') {
         appendText(ev.text);
@@ -825,7 +827,7 @@ async function sendMessage(text: string, files: Attachment[]): Promise<void> {
   const message =
     text + texts.map((f) => `\n\n--- Attachment: ${f.name} ---\n${f.text}\n--- end of attachment ---`).join('');
   const attachments = images.map(({ src, width, height }) => ({ src, width, height }));
-  // A conversation cannot be carried between CLIs: say that the new agent starts from scratch.
+  // A conversation cannot be carried between agents: say that the new agent starts from scratch.
   if (active?.claudeSessionId && active.agent !== agent) {
     addMessage('note', `Switched to ${agentLabel(agent)}: the conversation starts fresh, the canvas stays.`);
   }

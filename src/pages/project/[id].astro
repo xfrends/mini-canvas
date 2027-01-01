@@ -234,7 +234,7 @@ const presets = Object.entries(PRESETS).map(([id, p]) => ({ id, ...p }));
           </header>
           <section class="pane chat" data-pane="chat" aria-label="Chat with the agent" hidden>
             <div id="messages" class="messages" aria-live="polite"></div>
-            <!-- Shown when no agent CLI can be used; outside #messages so switching designs keeps it (chat-view.ts). -->
+            <!-- Shown when no agent can be used; outside #messages so switching designs keeps it (chat-view.ts). -->
             <div id="no-agent" class="no-agent" role="status" hidden>
               <p id="no-agent-text"></p>
               <button id="no-agent-retry" type="button" class="btn">Check again</button>
