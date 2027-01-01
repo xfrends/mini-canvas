@@ -285,6 +285,18 @@ export async function placeUpload(src: string, wanted: string | null, shared = f
   }
 }
 
+/**
+ * Share a newly uploaded file (of no design in particular) with the designs of one project: it is in
+ * Assets there, and other projects do not see it. The caller checks that the user has that project.
+ */
+export async function shareInProject(src: string, projectId: string): Promise<void> {
+  await ready();
+  return change((store) => {
+    store.items[src] = 'asset';
+    store.scopes[src] = projectId;
+  });
+}
+
 /** A new folder in a top folder: the design's, or shared in the project. */
 export async function createFolder(parent: RootId, name: string, shared = false): Promise<{ id: string; name: string; parent: RootId }> {
   const at = await where();
