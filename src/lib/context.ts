@@ -32,6 +32,14 @@ export class NoDesignError extends AccessError {
   }
 }
 
+/** The user has no project with that id. */
+export class NoProjectError extends AccessError {
+  override readonly status = 404;
+  constructor() {
+    super('Project not found.');
+  }
+}
+
 // On globalThis so every copy of this module (dev server, HMR) shares one store.
 const runtime = globalThis as typeof globalThis & { __miniCanvasScope?: AsyncLocalStorage<Scope> };
 const scopes = (runtime.__miniCanvasScope ??= new AsyncLocalStorage<Scope>());

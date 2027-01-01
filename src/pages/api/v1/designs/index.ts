@@ -4,6 +4,7 @@
  *
  * POST body (all optional):
  *   title            design title
+ *   projectId        the project it goes into (404 if there is none); default: that of the active design
  *   preset           "thumbnail" | "ig-feed" | "ig-reels" | "youtube"
  *   designSystem     { name, colors: { background, text, primary, secondary, accent }, fontFamily?, notes? }
  *   designSystemUrl  website address; its colors and fonts are guessed from that site

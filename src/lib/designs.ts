@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { AGENT_IDS, MODEL_RE, type AgentId } from './agents.ts';
 import { readAgentDefault } from './agent-settings.ts';
 import { emptyCanvas, readCanvas, removeCanvas, resetCanvas, type CanvasState, type PresetId } from './canvas.ts';
-import { AccessError, MAIN_USER, NoDesignError, currentDesignId, currentUserId, setCurrentDesign } from './context.ts';
+import { AccessError, MAIN_USER, NoDesignError, NoProjectError, currentDesignId, currentUserId, setCurrentDesign } from './context.ts';
 import type { DesignSystem } from './design-system.ts';
 import { dataPath, readJson, writeJsonAtomic } from './store.ts';
 
@@ -101,7 +101,9 @@ const storeFile = () => dataPath('designs.json');
 const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const newProjectId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const now = () => new Date().toISOString();
-const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 60);
+export const MAX_PROJECT_NAME = 60;
+const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, MAX_PROJECT_NAME);
+const cleanTitle = (title: string) => title.replace(/\s+/g, ' ').trim().slice(0, 80);
 
 const blankProject = (name: string, ownerId: string): Project => ({ id: newProjectId(), name, ownerId, members: [], createdAt: now() });
 
@@ -294,6 +296,11 @@ export function activeDesignOf(userId: string): Promise<string | undefined> {
   return serial(async () => viewOf(await load(), userId).activeId || undefined);
 }
 
+/** True if the user of this request can open this project. */
+export function canOpenProject(id: string): Promise<boolean> {
+  return serial(async () => projectFor(await load(), id) !== undefined);
+}
+
 /** True if the user of this request can open this design. */
 export function canOpenDesign(id: string): Promise<boolean> {
   return serial(async () => designFor(await load(), id) !== undefined);
@@ -325,25 +332,27 @@ export function getActiveDesign(): Promise<Design> {
 }
 
 /**
- * New design = a new canvas that starts from a design system (required), in the project of the
- * design that is open; it becomes the active design right away.
+ * New design = a new canvas that starts from a design system (required), in project `projectId`
+ * (left out = the project of the design that is open); it becomes the active design right away.
+ * Throws NoProjectError, and makes nothing, if this user has no such project.
  */
 export function createDesign(
   designSystem: DesignSystem,
-  options: { title?: string; preset?: PresetId } = {},
+  options: { title?: string; preset?: PresetId; projectId?: string } = {},
 ): Promise<DesignStore> {
   return serial(async () => {
     const store = await load();
     const user = currentUserId();
     const view = viewOf(store, user);
-    let projectId = view.designs.find((s) => s.id === view.activeId)?.projectId ?? view.projects.find((p) => p.ownerId === user)?.id;
+    if (options.projectId !== undefined && !projectFor(store, options.projectId)) throw new NoProjectError();
+    let projectId = options.projectId ?? view.designs.find((s) => s.id === view.activeId)?.projectId ?? view.projects.find((p) => p.ownerId === user)?.id;
     if (!projectId) {
       const project = blankProject(FIRST_PROJECT, user);
       store.projects.push(project);
       projectId = project.id;
     }
     const created = blankDesign(projectId);
-    const title = options.title?.replace(/\s+/g, ' ').trim().slice(0, 80);
+    const title = cleanTitle(options.title ?? '');
     if (title) created.title = title;
     store.designs.push(created);
     await resetCanvas(created.id, emptyCanvas(options.preset, designSystem));
@@ -362,7 +371,7 @@ export function importDesign(projectId: string, title: string, canvas: CanvasSta
     const store = await load();
     if (!projectFor(store, projectId)) return null;
     const created = blankDesign(projectId);
-    created.title = title.replace(/\s+/g, ' ').trim().slice(0, 80) || UNTITLED;
+    created.title = cleanTitle(title) || UNTITLED;
     store.designs.push(created);
     await resetCanvas(created.id, canvas);
     open(store, created.id);
@@ -488,16 +497,37 @@ export function getProjects(): Promise<ProjectList> {
 /** A problem with a project whose message is safe to show to the user. */
 export class ProjectError extends Error {}
 
+async function addProject(store: Store, name: string): Promise<Project> {
+  const user = currentUserId();
+  if (store.projects.filter((p) => p.ownerId === user).length >= MAX_PROJECTS) throw new ProjectError(`You already have ${MAX_PROJECTS} projects.`);
+  const project = blankProject(cleanName(name) || 'New project', user);
+  store.projects.push(project);
+  await save(store);
+  return project;
+}
+
 /** A new, empty project, owned by this user. */
 export function createProject(name: string): Promise<ProjectList & { id: string }> {
   return serial(async () => {
     const store = await load();
+    const { id } = await addProject(store, name);
+    return { id, ...summaries(store) };
+  });
+}
+
+/**
+ * The project called `name` (capitals and spaces around it do not count), made if there is none.
+ * Looking and making are one step, so two requests at once get the same project. A project of
+ * this user's own goes before one they were let into.
+ */
+export function ensureProject(name: string): Promise<{ project: Project; created: boolean }> {
+  return serial(async () => {
+    const store = await load();
     const user = currentUserId();
-    if (store.projects.filter((p) => p.ownerId === user).length >= MAX_PROJECTS) throw new ProjectError(`You already have ${MAX_PROJECTS} projects.`);
-    const project = blankProject(cleanName(name) || 'New project', user);
-    store.projects.push(project);
-    await save(store);
-    return { id: project.id, ...summaries(store) };
+    const wanted = cleanName(name).toLowerCase();
+    const same = store.projects.filter((p) => canOpen(p, user) && cleanName(p.name).toLowerCase() === wanted);
+    const found = same.find((p) => p.ownerId === user) ?? same[0];
+    return found ? { project: found, created: false } : { project: await addProject(store, name), created: true };
   });
 }
 

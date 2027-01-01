@@ -2,7 +2,7 @@
  * What the API for other applications can do, shared by its two doors: the REST endpoints
  * (/api/v1/...) and the MCP endpoint (/api/v1/mcp). Problems are thrown as ApiError.
  *
- * Long work can run as a job: it goes on when the client disconnects, and the client asks for
+ * Long work runs as a job: it goes on when the client disconnects, and the client asks for
  * its state with the job's id. Jobs live in this server process only (a restart forgets them).
  */
 import { z } from 'zod';
@@ -12,8 +12,19 @@ import { emptyCanvas, presetSchema, readCanvas } from './canvas.ts';
 import { ChatRejected, prepareChat, runChat, type ChatEventName, type ChatInput, type PreparedChat } from './chat-runner.ts';
 import { ExtractError, extractDesignSystem } from './design-extract.ts';
 import { DEFAULT_COLORS, designSystemSchema, type DesignSystem } from './design-system.ts';
-import { setCurrentDesign } from './context.ts';
-import { canOpenDesign, createDesign, getDesigns, readDesignCanvas } from './designs.ts';
+import { AccessError, setCurrentDesign } from './context.ts';
+import {
+  MAX_PROJECT_NAME,
+  PROJECT_ID_RE,
+  ProjectError,
+  canOpenDesign,
+  canOpenProject,
+  createDesign,
+  ensureProject,
+  getDesigns,
+  getProjects,
+  readDesignCanvas,
+} from './designs.ts';
 import { json } from './http.ts';
 import { exportStatus, startExport } from './video-jobs.ts';
 import { VideoError, videoToolsAvailable } from './videos.ts';
@@ -28,6 +39,17 @@ export class ApiError extends Error {
   }
 }
 
+/** Run `task`; what the libraries refuse in words for the user becomes an ApiError. */
+async function refusals<T>(task: () => Promise<T>): Promise<T> {
+  try {
+    return await task();
+  } catch (err) {
+    if (err instanceof VideoError || err instanceof AccessError) throw new ApiError(err.message, err.status);
+    if (err instanceof ProjectError) throw new ApiError(err.message, 400);
+    throw err;
+  }
+}
+
 /** The JSON answer for an ApiError; anything else is thrown on. */
 export function errorResponse(err: unknown): Response {
   if (err instanceof ApiError) return json({ error: err.message }, err.status);
@@ -36,10 +58,37 @@ export function errorResponse(err: unknown): Response {
 
 const NO_DESIGN = 'Design not found.';
 
+// ---------- Projects ----------
+
+export const projectSchema = z.object({
+  name: z
+    .string()
+    .transform((name) => name.replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(1).max(MAX_PROJECT_NAME)),
+});
+
+/** The projects the API can reach, most recently worked on first. */
+export async function listProjects() {
+  const { projects } = await getProjects();
+  return { projects: projects.map(({ id, name, designs, createdAt, updatedAt }) => ({ id, name, designs, createdAt, updatedAt })) };
+}
+
+/** The project with this name; made if there is none. */
+export async function projectByName(name: string) {
+  const { project, created } = await refusals(() => ensureProject(name));
+  return { project: { id: project.id, name: project.name }, created };
+}
+
+/** Refuse an id that is not one of this user's projects (404), before anything is stored for it. */
+export async function requireProject(id: string): Promise<void> {
+  if (!PROJECT_ID_RE.test(id) || !(await canOpenProject(id))) throw new ApiError('Project not found.', 404);
+}
+
 // ---------- Designs ----------
 
 export const createDesignSchema = z.object({
   title: z.string().max(200).optional(),
+  projectId: z.string().max(100).optional(),
   preset: presetSchema.optional(),
   designSystem: designSystemSchema.optional(),
   designSystemUrl: z.string().trim().min(1).max(500).optional(),
@@ -53,8 +102,9 @@ const DEFAULT_DESIGN_SYSTEM: DesignSystem = {
   notes: '',
 };
 
-/** Create a design (it becomes the active one). */
+/** Create a design, in project `projectId` or else the one of the active design (it becomes the active one). */
 export async function createFromApi(input: z.infer<typeof createDesignSchema>, origin: string) {
+  if (input.projectId !== undefined) await requireProject(input.projectId);
   let designSystem = input.designSystem ?? DEFAULT_DESIGN_SYSTEM;
   if (!input.designSystem && input.designSystemUrl) {
     try {
@@ -64,7 +114,7 @@ export async function createFromApi(input: z.infer<typeof createDesignSchema>, o
       throw new ApiError(`designSystemUrl: ${err instanceof ExtractError ? err.message : 'Failed to read the website.'}`, 422);
     }
   }
-  const store = await createDesign(designSystem, { title: input.title, preset: input.preset });
+  const store = await refusals(() => createDesign(designSystem, { title: input.title, preset: input.preset, projectId: input.projectId }));
   const design = store.designs.find((s) => s.id === store.activeId)!;
   return { design: designView(design, store.activeId), canvas: canvasView(origin, design.id, await readCanvas()) };
 }

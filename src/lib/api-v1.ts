@@ -11,6 +11,7 @@ export const busy = () => json({ error: 'The agent is still working. Try again o
 export function designView(design: Design, activeId: string) {
   return {
     id: design.id,
+    projectId: design.projectId,
     title: design.title,
     agent: design.agent,
     model: design.model,
